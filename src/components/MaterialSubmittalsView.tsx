@@ -175,7 +175,7 @@ export function MaterialSubmittalsView({
         status,
         approval_code: approvalCode,
         consultant_comments: defaultComment || rec.consultant_comments || `Reviewed and stamped ${approvalCode}.`,
-        reviewed_by: user?.name || 'Ing. Christian Borg (Enser Ltd)',
+        reviewed_by: user?.name || '',
         reviewed_date: new Date().toISOString().slice(0, 10),
       });
       setNotice({ type: 'success', text: `Submittal ${rec.number || rec.id?.slice(0, 8)} updated to ${approvalCode}.` });
@@ -373,7 +373,7 @@ export function MaterialSubmittalsView({
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search material, manufacturer, model, spec section, drawing ref (e.g. 2618-L-LTG-01)..."
+            placeholder="Search material, manufacturer, model, spec section, drawing ref..."
             className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500"
           />
         </div>
@@ -550,7 +550,7 @@ export function MaterialSubmittalsView({
                                 status: rec.status || 'Approved',
                                 approval_code: rec.approval_code || 'Code A - Approved',
                                 consultant_comments: rec.consultant_comments || '',
-                                reviewed_by: rec.reviewed_by || user?.name || 'Ing. Christian Borg (Enser Ltd)',
+                                reviewed_by: rec.reviewed_by || user?.name || '',
                               });
                             }}
                             className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[11px] cursor-pointer"
@@ -696,7 +696,7 @@ export function MaterialSubmittalsView({
                     list="project-drawings-datalist"
                     value={form.drawing_ref}
                     onChange={e => setForm(f => ({ ...f, drawing_ref: e.target.value }))}
-                    placeholder="e.g. 2618-L-LTG-01"
+                    placeholder="Drawing reference"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
                   />
                   <datalist id="project-drawings-datalist">
@@ -788,7 +788,7 @@ export function MaterialSubmittalsView({
                   rows={2}
                   value={form.description}
                   onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
-                  placeholder="Describe compliance with Enser Ltd specification clauses, ratings, IP class, and installation location..."
+                  placeholder="Describe compliance with project specification clauses, ratings, IP class, and installation location..."
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
