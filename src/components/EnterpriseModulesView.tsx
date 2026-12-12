@@ -4,6 +4,7 @@
  * styled in the unified Blueprint Paper (#f6f4ee) + Safety Amber (#d97706) + Slate (#0f172a) design system.
  */
 import React, { useState, useEffect, useCallback } from 'react';
+import { SpreadsheetImport } from './SpreadsheetImport';
 import {
   FileSpreadsheet,
   Plus,
@@ -519,6 +520,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          <SpreadsheetImport kind="boq" projectId={selectedProject} onImported={loadData}/>
           <input
             ref={boqFileInputRef}
             type="file"
@@ -1923,8 +1925,9 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ se
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetProject = selectedProject && selectedProject !== 'ALL' ? selectedProject : 'bov-st-venera-2618';
+    const targetProject = selectedProject && selectedProject !== 'ALL' ? selectedProject : '';
     try {
+      if (!targetProject) throw new Error('Select a project before creating a record.');
       await api.post('/api/inventory', { ...addForm, project_id: targetProject });
       setShowAdd(false);
       setAddForm({ sku: '', material: '', category: 'MEP Material', unit: 'Unit', storage_location: 'Site Store', current_stock: 0, min_stock_level: 5, unit_cost: 0 });
@@ -2008,6 +2011,7 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ se
           >
             <Plus className="w-4 h-4" /> Add Store Item
           </button>
+          <SpreadsheetImport kind="inventory" projectId={selectedProject} onImported={load}/>
         </div>
       </div>
 
@@ -4918,8 +4922,9 @@ const WorkflowRegisterWorkspace: React.FC<{
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetProject = (selectedProject && selectedProject !== 'ALL') ? selectedProject : 'bov-st-venera-2618';
+    const targetProject = selectedProject && selectedProject !== 'ALL' ? selectedProject : '';
     try {
+      if (!targetProject) throw new Error('Select a project before creating a record.');
       await api.post(`/api/${moduleKey}`, {
         project_id: targetProject,
         ...form,
@@ -5501,8 +5506,9 @@ const CommissioningAndHandoverWorkspace: React.FC<{
 
   const handleCreateTest = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetProject = selectedProject && selectedProject !== 'ALL' ? selectedProject : 'bov-st-venera-2618';
+    const targetProject = selectedProject && selectedProject !== 'ALL' ? selectedProject : '';
     try {
+      if (!targetProject) throw new Error('Select a project before creating a record.');
       await api.post('/api/commissioning_tests', {
         ...testForm,
         project_id: targetProject,
@@ -5532,8 +5538,9 @@ const CommissioningAndHandoverWorkspace: React.FC<{
 
   const handleCreateHandover = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetProject = selectedProject && selectedProject !== 'ALL' ? selectedProject : 'bov-st-venera-2618';
+    const targetProject = selectedProject && selectedProject !== 'ALL' ? selectedProject : '';
     try {
+      if (!targetProject) throw new Error('Select a project before creating a record.');
       await api.post('/api/handover_items', {
         ...handoverForm,
         project_id: targetProject,
