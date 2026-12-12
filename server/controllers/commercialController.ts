@@ -2000,7 +2000,7 @@ export function registerCommercialController(app: Express): void {
     const openRfis = rfis.filter(r => !['closed', 'answered'].includes((r.status || '').toLowerCase())).length;
     const openNcrs = ncrs.filter(n => !['closed', 'rectified'].includes((n.status || '').toLowerCase())).length;
     const pendingSubmittals = submittals.filter(s => !['approved', 'closed'].includes((s.status || '').toLowerCase())).length;
-    const poCommittedValue = purchaseOrders.reduce((sum, po) => sum + (Number(po.amount) || 0), 0);
+    const poCommittedValue = purchaseOrders.filter(po => !['cancelled', 'canceled', 'draft', 'rejected'].includes(String(po.status || '').trim().toLowerCase())).reduce((sum, po) => sum + (Number(po.amount) || 0), 0);
     const boqTenderValue = boqItems.reduce((sum, b) => sum + (Number(b.tender_amount) || 0), 0);
     const boqInstalledValue = boqItems.reduce((sum, b) => sum + ((Number(b.installed_quantity) || 0) * (Number(b.tender_rate) || 0)), 0);
     const boqCertifiedValue = boqItems.reduce((sum, b) => sum + ((Number(b.certified_quantity) || 0) * (Number(b.tender_rate) || 0)), 0);
