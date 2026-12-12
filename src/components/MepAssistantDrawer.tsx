@@ -90,10 +90,10 @@ export function MepAssistantDrawer({
         {
           id: 'welcome',
           role: 'assistant',
-          text: `👋 **Welcome to the MEP Project Copilot!**\n\nI am grounded directly in the uploaded **CAD Drawings, Technical Specifications, DB Schedules, Material Submittals, and BOQ** for **${activeProjName}**:\n- 📐 **CAD Drawings & DB Schedules** (\`2618-S-ELE-01\`, \`2618-L-LTG-01\`, \`DB1\`, \`UP1\`, \`DB2\`, \`UP2\`)\n- 📋 **Material & Equipment Submittals** (Consultant approval codes, manufacturers, models & spec sections)\n- 📑 **Tender Specifications & PDFs** (Enser Ltd full technical spec & master programme)\n- 💰 **Contract value, budget & trade BOQ breakdowns**\n- ⚠️ **Open RFIs, snags, punch list defects & programme tasks**\n\nAsk me any question about a drawing, circuit schedule, cable specification, or material submittal below!`,
+          text: `Ask Octo about the available records for **${activeProjName}**.`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           suggestedFollowups: [
-            "What do the drawings and DB schedules (DB1, UP1, 2618-L-LTG-01) specify?",
+            "What do the drawings and DB schedules specify?",
             "What is the status of all Material Submittals and approval codes?",
             "What is the total budget and trade breakdown?",
             "What documents, drawings, and specifications are indexed?",
@@ -233,7 +233,7 @@ export function MepAssistantDrawer({
         text: `Conversation cleared. Ready for your questions about **${activeProjName}** drawings, specifications, material submittals, and BOQ!`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         suggestedFollowups: [
-          "What do the drawings and DB schedules (DB1, UP1, 2618-L-LTG-01) specify?",
+          "What do the drawings and DB schedules specify?",
           "What is the status of all Material Submittals and approval codes?",
           "What is the total budget and trade breakdown?",
         ]
@@ -243,7 +243,7 @@ export function MepAssistantDrawer({
 
   // Quick prompt chips
   const QUICK_PROMPTS = [
-    { label: "📐 Drawings & DBs", q: "What do the drawings and DB schedules (2618-S-ELE-01, 2618-L-LTG-01, DB1, UP1) specify for this project?" },
+    { label: "📐 Drawings & DBs", q: "What do the drawings and DB schedules specify for this project?" },
     { label: "📋 Submittals", q: "Show all Material Submittals, their manufacturers, model numbers, spec sections, and consultant approval codes." },
     { label: "📑 Docs & Specs", q: "What contracts, tender specifications, or drawings have been uploaded and indexed for this project?" },
     { label: "💰 Budget & BOQ", q: "What is the total project budget, contract value, and trade BOQ breakdown?" },
