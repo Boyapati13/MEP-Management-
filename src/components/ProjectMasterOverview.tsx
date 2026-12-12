@@ -137,7 +137,7 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
           <div>
             <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">Lead Consultant</span>
             <span className="text-xs font-semibold text-slate-800 mt-0.5 block truncate">
-              {proj.consultant || 'Enser Ltd'}
+              {proj.consultant || 'Not specified'}
             </span>
           </div>
 
