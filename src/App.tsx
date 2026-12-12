@@ -24,6 +24,7 @@ import {
 import {
   STATUS_COLORS, PRIORITY_COLORS, GEOFENCE_COLORS, INSTRUCTION_TYPES
 } from './types';
+import { SpreadsheetImport } from './components/SpreadsheetImport';
 import { WorkerMobileShell } from './components/WorkerMobileShell';
 import { ProjectControlTower } from './components/ProjectControlTower';
 import { ProjectMasterOverview } from './components/ProjectMasterOverview';
@@ -1807,7 +1808,7 @@ function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void
           <h1 className="text-2xl font-bold text-gray-900">Employee Registration &amp; Workforce</h1>
           <p className="text-xs text-gray-500 mt-0.5">Register site employees, assign geofenced work sites, and issue mobile attendance logins.</p>
         </div>
-        <button onClick={() => setShowCreate(true)} className={btnPrimary}><Plus size={16} />Register Employee</button>
+        <div className="flex flex-wrap gap-2"><SpreadsheetImport kind="employees" projectId={selectedProject} onImported={load}/><button onClick={() => setShowCreate(true)} className={btnPrimary}><Plus size={16} />Register Employee</button></div>
       </div>
       <div className="relative">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
