@@ -345,21 +345,15 @@ export function registerOperationsController(app: Express): void {
       db.exec("BEGIN IMMEDIATE");
       transactionOpen = true;
       db.exec("PRAGMA defer_foreign_keys = ON");
-    db.prepare("DELETE FROM project_memberships WHERE project_id=?").run(id);
-    db.prepare("DELETE FROM project_companies WHERE project_id=?").run(id);
-    db.prepare("DELETE FROM notifications WHERE project_id=?").run(id);
-    db.prepare("DELETE FROM clarification_messages WHERE clarification_id IN (SELECT id FROM clarifications WHERE project_id=?)").run(id);
-    db.prepare("DELETE FROM clarifications WHERE project_id=?").run(id);
-    db.prepare("DELETE FROM progress_submissions WHERE project_id=?").run(id);
-    db.prepare("DELETE FROM progress_reports WHERE project_id=?").run(id);
-    db.prepare("DELETE FROM document_transmittals WHERE project_id=?").run(id);
-    db.prepare("DELETE FROM transmittals WHERE project_id=?").run(id);
-    db.prepare("DELETE FROM work_packages WHERE project_id=?").run(id);
+    const tableExists = (name: string) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
+    if (tableExists("clarification_messages") && tableExists("clarifications")) {
+      db.prepare("DELETE FROM clarification_messages WHERE clarification_id IN (SELECT id FROM clarifications WHERE project_id=?)").run(id);
+    }
     // A few TABLE_CONFIG keys (e.g. "drawings", "daily_logs") are URL
     // aliases for a real table under a different name ("documents",
     // "dailylogs") rather than real tables of their own - resolve those
     // before deleting, and de-duplicate so each real table is only hit once.
-    const realTables = new Set<string>();
+    const realTables = new Set<string>(["project_memberships", "project_companies", "notifications", "clarifications", "progress_submissions", "progress_reports", "document_transmittals", "transmittals", "work_packages", "site_material_receipts", "stock_movements", "inventory_items"]);
     for (const table of Object.keys(TABLE_CONFIG)) {
       realTables.add(table === "drawings" ? "documents" : table === "daily_logs" ? "dailylogs" : table === "boq" ? "boq_items" : table === "wbs" ? "wbs_items" : table === "actions" ? "project_actions" : table === "decisions" ? "project_decisions" : table === "project_risks" ? "risks" : table);
     }

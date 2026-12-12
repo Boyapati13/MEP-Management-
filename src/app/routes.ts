@@ -74,7 +74,7 @@ export interface DomainConfig {
 export const DOMAINS: DomainConfig[] = [
   {
     id: 'dashboard',
-    label: 'Overview',
+    label: 'Home',
     pillar: 'Executive Cockpit',
     icon: LayoutDashboard,
     description: 'Executive Cockpit, Attention Radar & Key Performance Metrics',
@@ -82,7 +82,7 @@ export const DOMAINS: DomainConfig[] = [
   },
   {
     id: 'commercial',
-    label: 'Commercial & Cost',
+    label: 'Commercial',
     pillar: 'Pillar 1: Financial Control',
     icon: Receipt,
     description: 'BOQ, 6-Column Job Costing, Purchase Orders & Change Variations',
@@ -91,7 +91,7 @@ export const DOMAINS: DomainConfig[] = [
   },
   {
     id: 'delivery',
-    label: 'Field & Operations',
+    label: 'Site & Planning',
     pillar: 'Pillar 2: Field Delivery',
     icon: HardHat,
     description: 'Programme Schedule, Work Packages, Mobile Workforce & Site Logs',
@@ -99,7 +99,7 @@ export const DOMAINS: DomainConfig[] = [
   },
   {
     id: 'technical',
-    label: 'Technical & Quality',
+    label: 'Engineering',
     pillar: 'Pillar 3: Quality & Engineering',
     icon: FileCheck2,
     description: 'Drawing Redlines, CSI Submittals, RFIs, QA/QC Inspections & Handover',
@@ -107,7 +107,7 @@ export const DOMAINS: DomainConfig[] = [
   },
   {
     id: 'controls',
-    label: 'Governance & Risk',
+    label: 'Project Controls',
     pillar: 'Pillar 4: Project Governance',
     icon: Sliders,
     description: '5x5 Risk Matrix, Actions Register & Governance Decisions',
@@ -115,68 +115,68 @@ export const DOMAINS: DomainConfig[] = [
   },
   {
     id: 'settings',
-    label: 'Admin & Setup',
+    label: 'Settings',
     pillar: 'System Configuration',
     icon: SettingsIcon,
     description: 'Project Setup, Company Directory, Role Security & Audit Trail',
-    defaultRoute: 'setup-checklist',
+    defaultRoute: 'admin-profile',
     allowedRoles: ['Admin', 'ProjectManager']
   }
 ];
 
 export const ROUTE_ITEMS: RouteItem[] = [
   // Executive & Portfolio
-  { id: 'dashboard', label: 'Executive Control Tower', icon: LayoutDashboard, domain: 'dashboard' },
-  { id: 'projects', label: 'Projects Portfolio', icon: Briefcase, domain: 'dashboard' },
-  { id: 'project-detail', label: 'Work Packages & WBS', icon: Layers, domain: 'dashboard' },
+  { id: 'dashboard', label: 'Home', icon: LayoutDashboard, domain: 'dashboard' },
+  { id: 'projects', label: 'Projects', icon: Briefcase, domain: 'dashboard' },
+  { id: 'project-detail', label: 'Work Packages', icon: Layers, domain: 'dashboard' },
 
   // Pillar 1: Commercial & Financial Control
-  { id: 'boq', label: 'BOQ & Job Costing', icon: FileSpreadsheet, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager'] },
+  { id: 'boq', label: 'BOQ & Costs', icon: FileSpreadsheet, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager'] },
   { id: 'selections', label: 'Selections & Allowances', icon: Sliders, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
-  { id: 'procurement', label: 'Procurement & POs', icon: Package, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
-  { id: 'inventory', label: 'Site Inventory & Stores', icon: Layers, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
-  { id: 'procurement-risk', label: 'Lead-Time & Supply Risk', icon: Truck, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
+  { id: 'procurement', label: 'Material Orders', icon: Package, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
+  { id: 'inventory', label: 'Inventory', icon: Layers, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
+  { id: 'procurement-risk', label: 'Delivery Risks', icon: Truck, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
   { id: 'change_orders', label: 'Variations & Claims', icon: Receipt, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager'] },
   { id: 'payroll', label: 'Payroll & Timesheets', icon: DollarSign, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager'] },
 
   // Pillar 2: Field & Site Operations
-  { id: 'tasks', label: 'Master Schedule (Gantt)', icon: CalendarCheck, domain: 'delivery' },
-  { id: 'messages', label: 'Project Correspondence', icon: MessageSquare, domain: 'delivery', badgeKey: 'unread_messages' },
-  { id: 'workforce', label: 'Live Site Attendance', icon: Users, domain: 'delivery' },
-  { id: 'workers', label: 'Personnel & Trade Roster', icon: HardHat, domain: 'delivery' },
-  { id: 'worker-assignments', label: 'Crew & Site Assignments', icon: Users, domain: 'delivery' },
-  { id: 'site-instructions', label: 'Field Directives', icon: ClipboardList, domain: 'delivery' },
-  { id: 'punch-clock', label: 'GPS Punch Terminal', icon: Clock, domain: 'delivery' },
-  { id: 'attendance-exceptions', label: 'Geofence & OT Exceptions', icon: AlertTriangle, domain: 'delivery' },
-  { id: 'shift-templates', label: 'Shift & Roster Templates', icon: Clock, domain: 'delivery' },
-  { id: 'leave', label: 'Leave & Absence Calendar', icon: CalendarCheck, domain: 'delivery' },
-  { id: 'leave-approvals', label: 'Leave Approval Queue', icon: CheckCircle, domain: 'delivery' },
-  { id: 'updates', label: 'Site Daily Logs', icon: ClipboardList, domain: 'delivery' },
-  { id: 'progress', label: 'Progress & Milestones', icon: TrendingUp, domain: 'delivery' },
-  { id: 'sites', label: 'Site Geofences & Maps', icon: MapPinned, domain: 'delivery' },
-  { id: 'equipment', label: 'Plant & Equipment Register', icon: Wrench, domain: 'delivery' },
-  { id: 'octo-inbox', label: 'WhatsApp Field Ingestion', icon: ClipboardList, domain: 'delivery', allowedRoles: ['Admin', 'ProjectManager'] },
+  { id: 'tasks', label: 'Schedule', icon: CalendarCheck, domain: 'delivery' },
+  { id: 'messages', label: 'Messages', icon: MessageSquare, domain: 'delivery', badgeKey: 'unread_messages' },
+  { id: 'workforce', label: 'Attendance', icon: Users, domain: 'delivery' },
+  { id: 'workers', label: 'Employees', icon: HardHat, domain: 'delivery' },
+  { id: 'worker-assignments', label: 'Assignments', icon: Users, domain: 'delivery' },
+  { id: 'site-instructions', label: 'Site Instructions', icon: ClipboardList, domain: 'delivery' },
+  { id: 'punch-clock', label: 'Clock In / Out', icon: Clock, domain: 'delivery' },
+  { id: 'attendance-exceptions', label: 'Attendance Exceptions', icon: AlertTriangle, domain: 'delivery' },
+  { id: 'shift-templates', label: 'Shifts', icon: Clock, domain: 'delivery' },
+  { id: 'leave', label: 'Leave', icon: CalendarCheck, domain: 'delivery' },
+  { id: 'leave-approvals', label: 'Leave Approvals', icon: CheckCircle, domain: 'delivery' },
+  { id: 'updates', label: 'Daily Logs', icon: ClipboardList, domain: 'delivery' },
+  { id: 'progress', label: 'Progress', icon: TrendingUp, domain: 'delivery' },
+  { id: 'sites', label: 'Sites', icon: MapPinned, domain: 'delivery' },
+  { id: 'equipment', label: 'Equipment', icon: Wrench, domain: 'delivery' },
+  { id: 'octo-inbox', label: 'Inbox', icon: ClipboardList, domain: 'delivery', allowedRoles: ['Admin', 'ProjectManager'] },
 
   // Pillar 3: Technical & Quality Engineering
-  { id: 'documents', label: 'Plans & Drawing Studio', icon: FolderKanban, domain: 'technical' },
-  { id: 'submittals', label: 'Material Submittals', icon: FileCheck2, domain: 'technical' },
-  { id: 'rfis', label: 'RFIs & Clarifications', icon: HelpCircle, domain: 'technical' },
-  { id: 'inspections', label: 'QA/QC Inspections (WIR)', icon: ShieldCheck, domain: 'technical' },
-  { id: 'ncrs', label: 'Non-Conformance (NCR)', icon: AlertTriangle, domain: 'technical' },
-  { id: 'field-notes', label: 'Field Notes & Snag Creator', icon: NotebookPen, domain: 'technical' },
-  { id: 'punchlist', label: 'Snagging & Punch List', icon: CheckSquare, domain: 'technical' },
-  { id: 'commissioning', label: 'Testing & Commissioning', icon: Award, domain: 'technical' },
-  { id: 'handover', label: 'Handover & O&M Dossiers', icon: FileText, domain: 'technical' },
+  { id: 'documents', label: 'Drawings & Documents', icon: FolderKanban, domain: 'technical' },
+  { id: 'submittals', label: 'Submittals', icon: FileCheck2, domain: 'technical' },
+  { id: 'rfis', label: 'RFIs', icon: HelpCircle, domain: 'technical' },
+  { id: 'inspections', label: 'Inspections', icon: ShieldCheck, domain: 'technical' },
+  { id: 'ncrs', label: 'Non-Conformances', icon: AlertTriangle, domain: 'technical' },
+  { id: 'field-notes', label: 'Field Notes', icon: NotebookPen, domain: 'technical' },
+  { id: 'punchlist', label: 'Snags', icon: CheckSquare, domain: 'technical' },
+  { id: 'commissioning', label: 'Commissioning', icon: Award, domain: 'technical' },
+  { id: 'handover', label: 'Handover', icon: FileText, domain: 'technical' },
 
   // Pillar 4: Project Governance & Controls
-  { id: 'risks', label: '5x5 Risk Heat Map', icon: Flame, domain: 'controls' },
-  { id: 'actions', label: 'Actions Register', icon: ListTodo, domain: 'controls' },
-  { id: 'decisions', label: 'Decisions Log', icon: CheckSquare, domain: 'controls' },
+  { id: 'risks', label: 'Risks', icon: Flame, domain: 'controls' },
+  { id: 'actions', label: 'Actions', icon: ListTodo, domain: 'controls' },
+  { id: 'decisions', label: 'Decisions', icon: CheckSquare, domain: 'controls' },
 
   // System Administration
-  { id: 'admin-profile', label: 'Admin Profile & Hierarchy', icon: UserCog, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
-  { id: 'setup-checklist', label: 'Readiness Checklist', icon: CheckSquare, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
-  { id: 'companies', label: 'Company Hierarchy', icon: Building, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
-  { id: 'users', label: 'Users & 8-Role RBAC', icon: UserCog, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
-  { id: 'audit', label: 'Immutable Audit Trail', icon: History, domain: 'settings', allowedRoles: ['Admin'] }
+  { id: 'admin-profile', label: 'Profile', icon: UserCog, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
+  { id: 'setup-checklist', label: 'Setup', icon: CheckSquare, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
+  { id: 'companies', label: 'Companies', icon: Building, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
+  { id: 'users', label: 'Users', icon: UserCog, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
+  { id: 'audit', label: 'Activity History', icon: History, domain: 'settings', allowedRoles: ['Admin'] }
 ];
