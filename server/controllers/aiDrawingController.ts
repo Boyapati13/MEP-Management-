@@ -35,7 +35,7 @@ import {
   externalRecordDto,
   canAccessRecord,
 } from "../middleware/auth";
-import { auditSafeValue, writeAudit, createNotification } from "../services/auditService";
+import { auditSafeValue, writeAudit, createNotification, broadcastRealtimeEvent } from "../services/auditService";
 import {
   normaliseHeader,
   extractDocumentText,
@@ -704,6 +704,7 @@ ${question}`;
         typeof markup_data === "string" ? markup_data : JSON.stringify(markup_data),
         req.params.id
       );
+      writeAudit(req.user!.user_id, "documents", req.params.id, doc.project_id, "update_markups", null, { updated: true });
       res.json({ ok: true, id: req.params.id });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -1599,6 +1600,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         targetProjectId,
         req.user!.user_id
       );
+      writeAudit(req.user!.user_id, "projects", result.projectId, result.projectId, "upload_contractor_doc", null, { filename: file.originalname });
 
       res.status(201).json({
         success: true,
@@ -1759,6 +1761,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
 
       const serialized = JSON.stringify(parsedMarkup);
       db.prepare("UPDATE documents SET markup_data = ? WHERE id = ?").run(serialized, docId);
+      writeAudit(req.user!.user_id, "documents", docId, existing.project_id, "update_markup_shapes", null, { shapes_count: shapes.length });
 
       const updatedDoc = rowToDict(db.prepare("SELECT * FROM documents WHERE id = ?").get(docId));
       res.json({
@@ -1872,6 +1875,16 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
       } catch {}
 
       const updatedDoc = rowToDict(db.prepare("SELECT * FROM documents WHERE id = ?").get(docId));
+      writeAudit(req.user!.user_id, "documents", docId, existing.project_id, "new_version", { revision: existing.revision }, { revision: newRevision, change_summary: changeSummary });
+      broadcastRealtimeEvent({
+        type: "mutation",
+        userId: req.user!.user_id,
+        module: "project_updates",
+        recordId: docId,
+        projectId: existing.project_id,
+        action: "new_version",
+        timestamp: nowIso,
+      });
       const revisions = db
         .prepare("SELECT * FROM document_revisions WHERE document_id = ? ORDER BY created_at DESC")
         .all(docId)
@@ -2008,6 +2021,27 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
       } catch {}
 
       const created = rowToDict(db.prepare("SELECT * FROM drawing_markings WHERE id = ?").get(markingId));
+      writeAudit(req.user!.user_id, "drawing_markings", markingId, doc.project_id, "create", null, { document_id: docId, pin_number: pinNumber, title });
+      broadcastRealtimeEvent({
+        type: "mutation",
+        userId: req.user!.user_id,
+        module: "documents",
+        recordId: docId,
+        projectId: doc.project_id,
+        action: "add_marking",
+        timestamp: nowIso,
+      });
+      if (linkedTaskId) {
+        broadcastRealtimeEvent({
+          type: "mutation",
+          userId: req.user!.user_id,
+          module: "tasks",
+          recordId: linkedTaskId,
+          projectId: doc.project_id,
+          action: "update_from_marking",
+          timestamp: nowIso,
+        });
+      }
       res.status(201).json(created);
     } catch (err: any) {
       res.status(500).json({ error: err?.message || "Failed to save drawing site marking" });
@@ -2037,6 +2071,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
       `).run(title, description, markingType, status, progressPercent, nowIso, markingId);
 
       const updated = rowToDict(db.prepare("SELECT * FROM drawing_markings WHERE id = ?").get(markingId));
+      writeAudit(req.user!.user_id, "drawing_markings", markingId, existing.project_id, "update", existing, updated);
       res.json(updated);
     } catch (err: any) {
       res.status(500).json({ error: err?.message || "Failed to update site marking" });
@@ -2046,7 +2081,9 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
   app.delete("/api/drawing-markings/:markingId", authRequired, (req: Request, res: Response) => {
     try {
       const markingId = String(req.params.markingId);
+      const existing = rowToDict(db.prepare("SELECT * FROM drawing_markings WHERE id = ?").get(markingId));
       db.prepare("DELETE FROM drawing_markings WHERE id = ?").run(markingId);
+      writeAudit(req.user!.user_id, "drawing_markings", markingId, existing?.project_id || "SYSTEM", "delete", existing || null, null);
       res.json({ deleted: true });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || "Failed to delete site marking" });
@@ -2201,6 +2238,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
               site_supervisor_name = COALESCE(?, site_supervisor_name)
           WHERE id = ?
         `).run(project_manager_id || null, project_manager_name || null, site_supervisor_id || null, site_supervisor_name || null, project_id);
+        writeAudit(req.user!.user_id, "projects", project_id, project_id, "assign_project_leadership", null, { project_manager_id, site_supervisor_id });
         res.json({ success: true });
         return;
       }
@@ -2220,6 +2258,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
             site_id
           );
         }
+        writeAudit(req.user!.user_id, "sites", site_id, "SYSTEM", "assign_site_supervisor", null, { supervisor_id, supervisor_name });
         res.json({ success: true });
         return;
       }
@@ -2238,6 +2277,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
                 role_on_site = COALESCE(?, role_on_site)
             WHERE id = ?
           `).run(name || null, trade || null, project_id || null, site_id || null, supervisor_id || null, supervisor_name || null, role_on_site || null, id);
+          writeAudit(req.user!.user_id, "workers", id, project_id || "SYSTEM", "assign_worker_hierarchy", null, { site_id, supervisor_id });
           res.json({ success: true, id });
           return;
         } else {

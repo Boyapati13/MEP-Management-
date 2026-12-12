@@ -5,6 +5,8 @@ import {
   CheckCircle2, XCircle, Clock, RefreshCw, Camera, UploadCloud, Eye, Trash2, Image
 } from 'lucide-react';
 import { sitesApi, workPackagesApi, workersApi, tasksApi, api } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
+import { CrossModuleLinks, RecordChatter, StageRibbon } from './OdooAssemblyKit';
 
 interface TaskDetailModalProps {
   open: boolean;
@@ -162,6 +164,15 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId }: Tas
     }
   }, [activeTab, task?.id]);
 
+  useRealtimeRefresh(
+    () => {
+      if (open && task?.id && activeTab === 'readiness') {
+        api.get<any>(`/api/tasks/${task.id}/readiness`).then(setReadiness).catch(() => {});
+      }
+    },
+    { modules: ['tasks', 'submittals', 'procurement'], projectId, enabled: Boolean(open && task?.id) }
+  );
+
   if (!open) return null;
 
 
@@ -309,6 +320,30 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId }: Tas
 
         {/* Modal Form Body */}
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto flex-1 space-y-4">
+          {/* Odoo-style Stage Pipeline & Cross-Module Drilldowns */}
+          <div className="space-y-2 pb-2 border-b border-gray-100 dark:border-slate-800">
+            <StageRibbon
+              stages={['Not Started', 'In Progress', 'Blocked', 'Ready for Verification', 'Completed', 'Closed']}
+              currentStage={formData.status}
+              onSelectStage={(stage) => setFormData(d => ({ ...d, status: stage, progress: stage === 'Completed' || stage === 'Closed' ? 100 : d.progress }))}
+            />
+            {(formData.drawing_ref || formData.boq_ref || formData.procurement_item_id) && (
+              <CrossModuleLinks
+                compact
+                links={[
+                  ...(formData.drawing_ref
+                    ? [{ label: `Drawing: ${formData.drawing_ref}`, route: 'documents', param: formData.drawing_ref, tone: 'indigo' as const }]
+                    : []),
+                  ...(formData.boq_ref
+                    ? [{ label: `BOQ: ${formData.boq_ref}`, route: 'boq', param: formData.boq_ref, tone: 'amber' as const }]
+                    : []),
+                  ...(formData.procurement_item_id
+                    ? [{ label: `PO / Procurement: ${formData.procurement_item_id}`, route: 'procurement', param: formData.procurement_item_id, tone: 'emerald' as const }]
+                    : []),
+                ]}
+              />
+            )}
+          </div>
           {/* TAB 1: SCOPE */}
           {activeTab === 'scope' && (
             <div className="space-y-4">
@@ -828,6 +863,15 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId }: Tas
                 </div>
               )}
             </div>
+          )}
+
+          {task?.id && (
+            <RecordChatter
+              projectId={projectId}
+              moduleName="tasks"
+              recordId={task.id}
+              recordTitle={formData.title || task.title}
+            />
           )}
 
           {/* Modal Footer */}

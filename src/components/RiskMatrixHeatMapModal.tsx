@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   X, AlertTriangle, ShieldAlert, ShieldCheck, CheckCircle2,
   TrendingUp, ArrowUpRight, Flame, Target, User
 } from 'lucide-react';
 import { risksApi } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 interface RiskMatrixHeatMapModalProps {
   open?: boolean;
@@ -16,15 +17,7 @@ export const RiskMatrixHeatMapModal: React.FC<RiskMatrixHeatMapModalProps> = ({ 
   const [loading, setLoading] = useState(true);
   const [selectedCell, setSelectedCell] = useState<{ prob: number; imp: number } | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      loadMatrix();
-    }
-  }, [projectId, open]);
-
-  if (!open) return null;
-
-  const loadMatrix = async () => {
+  const loadMatrix = useCallback(async () => {
     try {
       setLoading(true);
       const res = await risksApi.matrix(projectId);
@@ -34,7 +27,21 @@ export const RiskMatrixHeatMapModal: React.FC<RiskMatrixHeatMapModalProps> = ({ 
     } finally {
       setLoading(false);
     }
-  };
+  }, [projectId]);
+
+  useEffect(() => {
+    if (open) {
+      loadMatrix();
+    }
+  }, [projectId, open, loadMatrix]);
+
+  useRealtimeRefresh(loadMatrix, {
+    modules: ['project_risks', 'risks'],
+    projectId,
+    enabled: Boolean(open),
+  });
+
+  if (!open) return null;
 
   const getCellColor = (prob: number, imp: number) => {
     const score = prob * imp;

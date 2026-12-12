@@ -55,6 +55,7 @@ import { api, projectsApi, procurementApi, risksApi } from '../api';
 import { ProcurementProgrammeRiskView } from './ProcurementProgrammeRiskView';
 import { ContractorDocUploadModal } from './ContractorDocUploadModal';
 import { exportFormalDocumentPdf } from '../utils/printDocument';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 interface EnterpriseModuleProps {
   page: string;
@@ -1906,6 +1907,8 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ se
   useEffect(() => {
     load();
   }, [load]);
+
+  useRealtimeRefresh(load, { modules: ['companies'] });
 
   useEffect(() => {
     const onRealtime = (ev: any) => {
@@ -5452,6 +5455,8 @@ const CommissioningAndHandoverWorkspace: React.FC<{
     load();
   }, [load]);
 
+  useRealtimeRefresh(load, { modules: ['companies'] });
+
   useEffect(() => {
     const handler = (ev: any) => {
       const tbl = ev?.detail?.module || ev?.detail?.table;
@@ -6026,6 +6031,8 @@ const CompaniesDirectoryWorkspace: React.FC = () => {
     load();
   }, [load]);
 
+  useRealtimeRefresh(load, { modules: ['companies'] });
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     await api.post('/api/companies', form);
@@ -6117,7 +6124,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
     trade: 'Electrical',
     company: 'Enser Ltd',
     email: '',
-    project_id: projects[0]?.id || 'bov-st-venera-2618',
+    project_id: projects[0]?.id || '',
   });
 
   const loadUsers = useCallback(() => {
@@ -6128,6 +6135,8 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
+
+  useRealtimeRefresh(loadUsers, { modules: ['users', 'admin'] });
 
   const handleAuthorizeMainAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -6177,7 +6186,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
         trade: 'Electrical',
         company: 'Enser Ltd',
         email: '',
-        project_id: projects[0]?.id || 'bov-st-venera-2618',
+        project_id: projects[0]?.id || '',
       });
       loadUsers();
     } catch (err: any) {

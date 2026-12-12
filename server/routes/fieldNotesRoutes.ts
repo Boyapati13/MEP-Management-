@@ -82,15 +82,7 @@ export function registerFieldNotesRoutes(
         now
       );
 
-      writeAudit(req.user, projectId, "field_notes", id, "CREATE", { title: finalTitle, category: b.category || "Site Walk" });
-      broadcastRealtimeEvent({
-        type: "mutation",
-        userId: req.user.user_id,
-        module: "field_notes",
-        recordId: id,
-        projectId,
-        action: "CREATE",
-      });
+      writeAudit(req.user.user_id, "field_notes", id, projectId, "CREATE", null, { title: finalTitle, category: b.category || "Site Walk" });
 
       const created = db.prepare("SELECT * FROM field_notes WHERE id = ?").get(id);
       res.status(201).json(created);
@@ -127,15 +119,7 @@ export function registerFieldNotesRoutes(
         existing.id
       );
 
-      writeAudit(req.user, existing.project_id, "field_notes", existing.id, "UPDATE", { status: b.status || existing.status });
-      broadcastRealtimeEvent({
-        type: "mutation",
-        userId: req.user.user_id,
-        module: "field_notes",
-        recordId: existing.id,
-        projectId: existing.project_id,
-        action: "UPDATE",
-      });
+      writeAudit(req.user.user_id, "field_notes", existing.id, existing.project_id, "UPDATE", { status: existing.status }, { status: b.status || existing.status });
       res.json(db.prepare("SELECT * FROM field_notes WHERE id = ?").get(existing.id));
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -151,15 +135,7 @@ export function registerFieldNotesRoutes(
         return res.status(403).json({ error: "Forbidden" });
       }
       db.prepare("DELETE FROM field_notes WHERE id = ?").run(existing.id);
-      writeAudit(req.user, existing.project_id, "field_notes", existing.id, "DELETE", { title: existing.title });
-      broadcastRealtimeEvent({
-        type: "mutation",
-        userId: req.user.user_id,
-        module: "field_notes",
-        recordId: existing.id,
-        projectId: existing.project_id,
-        action: "DELETE",
-      });
+      writeAudit(req.user.user_id, "field_notes", existing.id, existing.project_id, "DELETE", { title: existing.title }, null);
       res.json({ deleted: true, id: existing.id });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -208,15 +184,7 @@ export function registerFieldNotesRoutes(
         throw txErr;
       }
 
-      writeAudit(req.user, note.project_id, "punchlist", punchId, "CREATE_FROM_NOTE", { note_id: note.id, item: snagText });
-      broadcastRealtimeEvent({
-        type: "mutation",
-        userId: req.user.user_id,
-        module: "punchlist",
-        recordId: punchId,
-        projectId: note.project_id,
-        action: "CREATE",
-      });
+      writeAudit(req.user.user_id, "punchlist", punchId, note.project_id, "CREATE_FROM_NOTE", null, { note_id: note.id, item: snagText });
       broadcastRealtimeEvent({
         type: "mutation",
         userId: req.user.user_id,
@@ -290,7 +258,7 @@ export function registerFieldNotesRoutes(
         return res.status(400).json({ error: "No valid non-empty snag descriptions provided" });
       }
 
-      writeAudit(req.user, projectId, "punchlist", createdIds[0], "BATCH_CREATE", {
+      writeAudit(req.user.user_id, "punchlist", createdIds[0], projectId, "BATCH_CREATE", null, {
         count: createdIds.length,
         list_title: b.list_title || "Site Walk Snag List",
       });

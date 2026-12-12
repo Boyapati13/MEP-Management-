@@ -36,7 +36,7 @@ import {
   externalRecordDto,
   canAccessRecord,
 } from "../middleware/auth";
-import { auditSafeValue, writeAudit, createNotification, registerSseClient, getActiveSseClientCount } from "../services/auditService";
+import { auditSafeValue, writeAudit, createNotification, registerSseClient, getActiveSseClientCount, broadcastRealtimeEvent } from "../services/auditService";
 import {
   normaliseHeader,
   extractDocumentText,
@@ -180,6 +180,7 @@ export function registerOperationsController(app: Express): void {
         ON CONFLICT(user_id, project_id) DO UPDATE SET access_role=excluded.access_role, active=excluded.active
       `).run(m.user_id, req.params.id, m.access_role || "Member", m.active ? 1 : 0);
     }
+    writeAudit(req.user!.user_id, "project_memberships", req.params.id, req.params.id, "update_members", null, { count: members.length });
     res.json({ ok: true });
   });
 
@@ -729,6 +730,7 @@ export function registerOperationsController(app: Express): void {
     }
     const projectId = req.query.project_id as string;
     const entityType = (req.query.entity_type || req.query.module) as string;
+    const recordIdFilter = (req.query.record_id as string) || "";
     const limit = Math.min(500, Math.max(1, parseInt((req.query.limit as string) || "500", 10) || 500));
     const { where, params } = projectScopeSql(req.user!, projectId, "id");
     if (!where) {
@@ -743,6 +745,10 @@ export function registerOperationsController(app: Express): void {
     if (entityType) {
       auditWhere += ` AND audit_logs.module = ?`;
       queryParams.push(entityType);
+    }
+    if (recordIdFilter) {
+      auditWhere += ` AND audit_logs.record_id = ?`;
+      queryParams.push(recordIdFilter);
     }
     queryParams.push(limit);
     const rows = db.prepare(`
@@ -1013,6 +1019,9 @@ export function registerOperationsController(app: Express): void {
     }
 
     writeAudit(req.user!.user_id, "tasks", task.id, task.project_id, "complete_with_evidence", task, { status: "Completed", progress: 100, evidence_url: !!finalPhoto });
+    if (finalPhoto) {
+      broadcastRealtimeEvent({ type: "mutation", userId: req.user!.user_id, module: "documents", recordId: task.id, projectId: task.project_id, action: "auto_archive_evidence", timestamp: new Date().toISOString() });
+    }
     const updated = db.prepare("SELECT * FROM tasks WHERE id=?").get(task.id) as any;
     res.json(rowToDict(updated));
   });

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   FileCheck2, Plus, Calendar, DollarSign, Clock, User, X, CheckCircle2,
   TrendingDown, TrendingUp, AlertCircle
 } from 'lucide-react';
 import { projectDecisionsApi } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 interface ProjectDecisionsRegisterProps {
   projectId: string;
@@ -25,21 +26,24 @@ export const ProjectDecisionsRegister: React.FC<ProjectDecisionsRegisterProps> =
     status: 'Approved'
   });
 
-  useEffect(() => {
-    loadDecisions();
-  }, [projectId]);
-
-  const loadDecisions = async () => {
+  const loadDecisions = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await projectDecisionsApi.list({ project_id: projectId });
+      setDecisions([]);
+      const res = await projectDecisionsApi.list(projectId && projectId !== 'ALL' ? { project_id: projectId } : undefined);
       setDecisions(res || []);
     } catch (err) {
       console.error('Failed to load project decisions:', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [projectId]);
+
+  useEffect(() => {
+    loadDecisions();
+  }, [loadDecisions]);
+
+  useRealtimeRefresh(loadDecisions, { modules: ['project_decisions', 'decisions'], projectId });
 
   const handleCreateDecision = async (e: React.FormEvent) => {
     e.preventDefault();

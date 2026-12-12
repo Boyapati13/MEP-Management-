@@ -18,6 +18,7 @@ import {
   Image as ImageIcon
 } from 'lucide-react';
 import { api, documentsApi, projectsApi } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 interface ProjectDocumentsSectionProps {
   projectId: string;
@@ -61,6 +62,8 @@ export const ProjectDocumentsSection: React.FC<ProjectDocumentsSectionProps> = (
   useEffect(() => {
     loadDocuments();
   }, [loadDocuments]);
+
+  useRealtimeRefresh(loadDocuments, { modules: ['documents', 'drawings'], projectId });
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

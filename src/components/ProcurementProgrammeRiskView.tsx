@@ -19,6 +19,7 @@ import {
   Truck
 } from 'lucide-react';
 import { api } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 interface ProcurementProgrammeRiskViewProps {
   projectId: string;
@@ -53,6 +54,8 @@ export const ProcurementProgrammeRiskView: React.FC<ProcurementProgrammeRiskView
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useRealtimeRefresh(loadData, { modules: ['procurement', 'purchase_orders', 'tasks'], projectId });
 
   if (loading) {
     return (

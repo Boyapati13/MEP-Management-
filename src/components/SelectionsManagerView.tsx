@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Sliders,
   DollarSign,
@@ -28,6 +28,8 @@ import {
   FileCheck2
 } from 'lucide-react';
 import { selectionsApi, api } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
+import { CrossModuleLinks, StageRibbon } from './OdooAssemblyKit';
 
 interface Choice {
   id: string;
@@ -129,10 +131,17 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
     technical_specs: '',
   });
 
-  async function loadData() {
-    if (!projectId) return;
+  const loadData = useCallback(async () => {
+    if (!projectId || projectId === 'ALL' || projectId === 'all') {
+      setCategories([]);
+      setMetrics(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError('');
+    setCategories([]);
+    setMetrics(null);
     try {
       const data = await selectionsApi.getProjectSelections(projectId);
       setCategories(data.categories || []);
@@ -142,11 +151,16 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
     } finally {
       setLoading(false);
     }
-  }
+  }, [projectId]);
 
   useEffect(() => {
     loadData();
-  }, [projectId]);
+  }, [loadData]);
+
+  useRealtimeRefresh(loadData, {
+    modules: ['selections', 'change_orders', 'boq_items'],
+    projectId,
+  });
 
   async function handleSeedDefaults() {
     try {
@@ -518,20 +532,18 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
                       {category.trade}
                     </span>
-                    {category.boq_ref && (
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                        {category.boq_ref}
-                      </span>
-                    )}
-                    {category.status === 'Approved' ? (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 flex items-center gap-1">
-                        <CheckCircle2 size={12} /> Approved &amp; Locked
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 flex items-center gap-1">
-                        <Clock size={12} /> Pending Client Choice
-                      </span>
-                    )}
+                    <CrossModuleLinks
+                      compact
+                      links={[
+                        ...(category.boq_ref ? [{ label: `BOQ: ${category.boq_ref}`, route: 'boq', param: category.boq_ref, tone: 'amber' as const }] : []),
+                        ...(category.task_id ? [{ label: 'Linked Task', route: 'tasks', param: category.task_id, tone: 'blue' as const }] : []),
+                        ...(category.change_order_id ? [{ label: 'Variation Claim (VoR)', route: 'change_orders', param: category.change_order_id, tone: 'purple' as const }] : []),
+                      ]}
+                    />
+                    <StageRibbon
+                      stages={['Draft', 'Pending Client Choice', 'Selected', 'Approved']}
+                      currentStage={category.status}
+                    />
 
                     {category.cutoff_date && (
                       <span
@@ -630,9 +642,10 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                       <FileCheck2 size={13} /> ⚡ Convert to Change Order Variation
                     </button>
                   ) : (
-                    <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                      <Check size={13} /> Linked to Variation Claim (VoR)
-                    </span>
+                    <CrossModuleLinks
+                      compact
+                      links={[{ label: 'View Linked Variation Claim (VoR)', route: 'change_orders', param: category.change_order_id, tone: 'emerald' }]}
+                    />
                   )}
                 </div>
               )}

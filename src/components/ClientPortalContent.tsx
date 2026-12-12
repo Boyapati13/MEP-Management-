@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, CalendarDays, CheckCircle2, FileText, Loader2, Milestone, RefreshCw, TrendingUp, Printer } from 'lucide-react';
 import { api } from '../api';
 import { SelectionsManagerView } from './SelectionsManagerView';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 type ClientTab = 'overview' | 'programme' | 'progress' | 'documents' | 'clarifications' | 'selections';
 
@@ -37,6 +38,8 @@ export function ClientPortalContent({ tab, projectId }: Props) {
   useEffect(() => {
     load();
   }, [projectId, tab]);
+
+  useRealtimeRefresh(() => { load(); }, { projectId, enabled: Boolean(projectId) });
 
   if (!projectId) {
     return <Empty message="Select a project to open the client portal." />;

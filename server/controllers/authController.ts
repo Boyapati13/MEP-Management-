@@ -37,7 +37,7 @@ import {
   externalRecordDto,
   canAccessRecord,
 } from "../middleware/auth";
-import { auditSafeValue, writeAudit, createNotification } from "../services/auditService";
+import { auditSafeValue, writeAudit, createNotification, broadcastRealtimeEvent } from "../services/auditService";
 import {
   normaliseHeader,
   extractDocumentText,
@@ -91,7 +91,7 @@ export function registerAuthController(app: Express): void {
   });
 
   // Health & Readiness Observability
-  let appVersion = "1.5.1";
+  let appVersion = "1.5.2";
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
     if (pkg?.version) appVersion = String(pkg.version);
@@ -412,11 +412,26 @@ export function registerAuthController(app: Express): void {
       return;
     }
     db.prepare("UPDATE notifications SET is_read=1 WHERE id=?").run(req.params.id);
+    broadcastRealtimeEvent({
+      type: "notification",
+      targetUserId: req.user!.user_id,
+      module: "notifications",
+      recordId: req.params.id,
+      action: "read",
+      timestamp: new Date().toISOString(),
+    });
     res.json({ ok: true });
   });
 
   app.put("/api/notifications/read-all", authRequired, (req, res) => {
     db.prepare("UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0").run(req.user!.user_id);
+    broadcastRealtimeEvent({
+      type: "notification",
+      targetUserId: req.user!.user_id,
+      module: "notifications",
+      action: "read_all",
+      timestamp: new Date().toISOString(),
+    });
     res.json({ ok: true });
   });
 

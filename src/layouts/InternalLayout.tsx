@@ -8,7 +8,9 @@ import {
   DOMAINS, ROUTE_ITEMS, NavigationDomain
 } from '../app/routes';
 import { AppearanceModal, AppearanceSettings } from '../components/AppearanceModal';
-import { api, subscribeRealtimeEvents } from '../api';
+import { api } from '../api';
+import { LiveSyncStatusPill } from '../components/OdooAssemblyKit';
+import { useRealtimeRefresh, useRealtimeStatus } from '../hooks/useRealtimeRefresh';
 import { AppLocale, applyLocale, getSavedLocale, formatMoney, tLabel, tDomain } from '../utils/i18n';
 
 interface InternalLayoutProps {
@@ -40,7 +42,7 @@ export function InternalLayout({
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [appearanceModalOpen, setAppearanceModalOpen] = useState(false);
   const [locale, setLocale] = useState<AppLocale>(() => getSavedLocale());
-  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const { isOnline } = useRealtimeStatus();
   const [notifications, setNotifications] = useState<any[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [liveToast, setLiveToast] = useState<{ title: string; message: string } | null>(null);
@@ -48,17 +50,6 @@ export function InternalLayout({
   useEffect(() => {
     applyLocale(locale);
   }, [locale]);
-
-  useEffect(() => {
-    const onOnline = () => setIsOnline(true);
-    const onOffline = () => setIsOnline(false);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, []);
 
   const loadNotifications = React.useCallback(async () => {
     try {
@@ -72,32 +63,20 @@ export function InternalLayout({
   }, [loadNotifications]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
-  const [sseConnected, setSseConnected] = useState(false);
-  const [lastLiveEvent, setLastLiveEvent] = useState<{ module?: string; action?: string; timestamp?: string } | null>(null);
 
-  useEffect(() => {
-    const unsubscribe = subscribeRealtimeEvents(
-      (evt) => {
-        if (evt.type === 'mutation' || evt.type === 'notification') {
-          setLastLiveEvent({
-            module: evt.module,
-            action: evt.action || evt.title,
-            timestamp: evt.timestamp,
-          });
-          if (evt.type === 'notification' && (!evt.targetUserId || evt.targetUserId === user?.user_id)) {
-            loadNotifications();
-            setLiveToast({
-              title: evt.title || 'Live Update',
-              message: evt.message || `${evt.module || 'Project'} updated`,
-            });
-            setTimeout(() => setLiveToast(null), 4500);
-          }
-        }
-      },
-      (connected) => setSseConnected(connected)
-    );
-    return unsubscribe;
-  }, []);
+  useRealtimeRefresh(
+    (evt) => {
+      if (evt.type === 'notification' && (!evt.targetUserId || evt.targetUserId === user?.user_id)) {
+        loadNotifications();
+        setLiveToast({
+          title: evt.title || 'Live Update',
+          message: evt.message || `${evt.module || 'Project'} updated`,
+        });
+        setTimeout(() => setLiveToast(null), 4500);
+      }
+    },
+    { debounceMs: 50 }
+  );
   // Accordion navigation: only the active section is expanded so the menu stays short and scannable
   const [expandedDomains, setExpandedDomains] = useState<Record<string, boolean>>({
     [activeDomain]: true,
@@ -675,25 +654,10 @@ export function InternalLayout({
                   <option value="es">ES</option>
                   <option value="fr">FR</option>
                 </select>
-                <div
-                  className={`hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded text-[11px] font-mono font-semibold border ${
-                    sseConnected
-                      ? 'bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
-                      : 'bg-slate-50 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
-                  }`}
-                  title={
-                    lastLiveEvent
-                      ? `Live Event Bus Active · Last sync: ${lastLiveEvent.module || 'system'} (${lastLiveEvent.action || 'update'})`
-                      : 'Real-Time Server-Sent Events (SSE) Telemetry Stream'
-                  }
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      sseConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
-                    }`}
-                  />
-                  <span>{sseConnected ? tLabel(locale, 'liveSync') : tLabel(locale, 'syncing')}</span>
-                </div>
+                <LiveSyncStatusPill
+                  labelLive={tLabel(locale, 'liveSync')}
+                  labelSyncing={tLabel(locale, 'syncing')}
+                />
 
                 <button
                   type="button"

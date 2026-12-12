@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ListChecks, Plus, CheckCircle2, AlertTriangle, Clock,
   Calendar, User, Trash2, Edit3, X, Filter
 } from 'lucide-react';
 import { projectActionsApi } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 interface ProjectActionsRegisterProps {
   projectId: string;
@@ -23,21 +24,24 @@ export const ProjectActionsRegister: React.FC<ProjectActionsRegisterProps> = ({ 
     source_type: 'Site Walk'
   });
 
-  useEffect(() => {
-    loadActions();
-  }, [projectId]);
-
-  const loadActions = async () => {
+  const loadActions = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await projectActionsApi.list({ project_id: projectId });
+      setActions([]);
+      const res = await projectActionsApi.list(projectId && projectId !== 'ALL' ? { project_id: projectId } : undefined);
       setActions(res || []);
     } catch (err) {
       console.error('Failed to load project actions:', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [projectId]);
+
+  useEffect(() => {
+    loadActions();
+  }, [loadActions]);
+
+  useRealtimeRefresh(loadActions, { modules: ['project_actions', 'actions'], projectId });
 
   const handleCreateAction = async (e: React.FormEvent) => {
     e.preventDefault();

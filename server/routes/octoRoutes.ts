@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { broadcastRealtimeEvent } from '../services/auditService';
 
 // Keep untrusted chat content separate from approved construction records.
 export function registerOctoRoutes(app: any, db: DatabaseSync, auth: any, access: any, audit: any) {
@@ -42,6 +43,17 @@ export function registerOctoRoutes(app: any, db: DatabaseSync, auth: any, access
       (id,group_id,project_id,message_id,sender,body,sent_at,received_at,category) VALUES (?,?,?,?,?,?,?,?,?)`)
       .run(id, b.group_id, mapping.project_id, b.message_id, b.sender, b.body, new Date(b.sent_at).toISOString(), new Date().toISOString(), category);
     const row = db.prepare('SELECT id FROM octo_inbox WHERE group_id=? AND message_id=?').get(b.group_id, b.message_id);
+    if (result.changes) {
+      broadcastRealtimeEvent({
+        type: 'mutation',
+        userId: 'octo-integration',
+        module: 'octo_inbox',
+        recordId: id,
+        projectId: mapping.project_id,
+        action: 'create',
+        timestamp: new Date().toISOString(),
+      });
+    }
     return res.status(result.changes ? 201 : 200).json({ ...row, duplicate: !result.changes });
   });
 
@@ -92,6 +104,17 @@ export function registerOctoRoutes(app: any, db: DatabaseSync, auth: any, access
       return res.status(409).json({ error: 'Review could not be saved; refresh and try again' });
     }
     audit(req.user!.user_id, 'octo_inbox', row.id, row.project_id, b.action, { status: row.status }, { record_id: recordId, record_type: recordId ? b.record_type : null, text: recordId ? b.text.trim() : null });
+    if (recordId) {
+      broadcastRealtimeEvent({
+        type: 'mutation',
+        userId: req.user!.user_id,
+        module: b.record_type === 'task' ? 'tasks' : 'dailylogs',
+        recordId,
+        projectId: row.project_id,
+        action: 'create',
+        timestamp: now,
+      });
+    }
     res.json({ ok: true, record_id: recordId });
   });
 }

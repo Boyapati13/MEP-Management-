@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   X, Briefcase, CheckCircle2, Clock, AlertTriangle, Users,
   FileText, DollarSign, Layers, ChevronRight, AlertCircle, ShoppingBag, ShieldAlert
 } from 'lucide-react';
 import { workPackagesApi } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
+import { RecordChatter } from './OdooAssemblyKit';
 
 interface WorkPackageCommandCenterModalProps {
   open?: boolean;
@@ -25,15 +27,7 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
   const [activeTab, setActiveTab] = useState<'overview' | 'tasks' | 'claims' | 'blockers' | 'procurement'>('overview');
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      loadData();
-    }
-  }, [workPackageId, open]);
-
-  if (!open) return null;
-
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
       const res = await workPackagesApi.commandCenter(workPackageId);
@@ -44,7 +38,20 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
     } finally {
       setLoading(false);
     }
-  };
+  }, [workPackageId]);
+
+  useEffect(() => {
+    if (open) {
+      loadData();
+    }
+  }, [workPackageId, open, loadData]);
+
+  useRealtimeRefresh(loadData, {
+    modules: ['work_packages', 'tasks', 'procurement', 'change_orders', 'blockers'],
+    enabled: Boolean(open && workPackageId),
+  });
+
+  if (!open) return null;
 
   if (loading) {
     return (
@@ -393,6 +400,15 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
               )}
             </div>
           )}
+
+          <div className="mt-4">
+            <RecordChatter
+              projectId={wp.project_id}
+              moduleName="work_packages"
+              recordId={wp.id}
+              recordTitle={wp.name}
+            />
+          </div>
         </div>
 
         {/* Modal Footer */}

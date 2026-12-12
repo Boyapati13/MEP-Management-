@@ -35,7 +35,8 @@ import { InternalLayout } from './layouts/InternalLayout';
 import { SubcontractorLayout } from './layouts/SubcontractorLayout';
 import { exportFormalDocumentPdf } from './utils/printDocument';
 import { ClientPortalLayout } from './layouts/ClientPortalLayout';
-import { NavigationDomain } from './app/routes';
+import { NavigationDomain, ROUTE_ITEMS } from './app/routes';
+import { RealtimeProvider, useRealtimeRefresh } from './hooks/useRealtimeRefresh';
 import { ProcurementProgrammeRiskView } from './components/ProcurementProgrammeRiskView';
 import { AdminSetupChecklist } from './components/AdminSetupChecklist';
 import { FieldNotesAndSnagCreatorView } from './components/FieldNotesAndSnagCreatorView';
@@ -854,6 +855,19 @@ function AppShell() {
     navigate(routeId as Page);
   }, [navigate]);
 
+  useEffect(() => {
+    const onMepNavigate = (e: any) => {
+      const detail = e?.detail;
+      if (!detail?.route) return;
+      const routeId = String(detail.route);
+      const matched = ROUTE_ITEMS.find(r => r.id === routeId);
+      if (matched?.domain) setActiveDomain(matched.domain);
+      navigate(routeId as Page, detail.param || '');
+    };
+    window.addEventListener('mep-navigate', onMepNavigate as EventListener);
+    return () => window.removeEventListener('mep-navigate', onMepNavigate as EventListener);
+  }, [navigate]);
+
   const role = user?.role || '';
   const isSaasVendor =
     user?.username === 'admin' ||
@@ -1062,6 +1076,7 @@ function WorkforceDashboardPage() {
   }, [selectedProject]);
 
   useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
+  useRealtimeRefresh(load, { modules: ['attendance', 'workers', 'sites', 'workforce'], projectId: selectedProject });
 
   if (loading && !data) return <div className="flex justify-center py-20"><Spinner size={32} /></div>;
 
@@ -1445,6 +1460,7 @@ function SitesPage({ navigate }: { navigate: (p: Page, param?: string) => void }
   }, [selectedProject]);
 
   useEffect(() => { load(); }, [load]);
+  useRealtimeRefresh(load, { modules: ['sites'], projectId: selectedProject });
 
   async function createSite(e: FormEvent) {
     e.preventDefault();
@@ -1762,6 +1778,7 @@ function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void
   }, [selectedProject]);
 
   useEffect(() => { load(); }, [load]);
+  useRealtimeRefresh(load, { modules: ['workers', 'sites'], projectId: selectedProject });
 
   const filtered = workers.filter(w => !search || w.name.toLowerCase().includes(search.toLowerCase()) || (w.trade||'').toLowerCase().includes(search.toLowerCase()));
 
@@ -2215,6 +2232,7 @@ function SiteInstructionsPage({ navigate }: { navigate: (p: Page, param?: string
   }, [selectedProject]);
 
   useEffect(() => { load(); }, [load]);
+  useRealtimeRefresh(load, { modules: ['site_instructions'], projectId: selectedProject });
 
   const filtered = instructions.filter(i =>
     (!search || i.title.toLowerCase().includes(search.toLowerCase()) || i.instruction_number?.includes(search)) &&
@@ -3072,6 +3090,7 @@ function ProjectDashboardPage({ navigate }: { navigate: (page: Page, param?: str
   useEffect(() => {
     loadData();
   }, [loadData]);
+  useRealtimeRefresh(loadData);
 
   const activeProjects = portfolio.filter(p => p.status === 'Active');
   const delayedProjects = portfolio.filter(p => p.status === 'Delayed' || p.health === 'RED');
@@ -3454,6 +3473,7 @@ function ProjectsPage({ navigate }: { navigate: (page: Page, param?: string) => 
   useEffect(() => {
     loadProjects();
   }, [loadProjects]);
+  useRealtimeRefresh(loadProjects, { modules: ['projects'] });
 
   const filtered = projects.filter(p => {
     const matchesSearch =
@@ -3912,6 +3932,7 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
   useEffect(() => {
     loadProjectDetails();
   }, [loadProjectDetails]);
+  useRealtimeRefresh(loadProjectDetails, { projectId: activeProjectId });
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -4511,6 +4532,7 @@ function ProjectUpdatesPage({ navigate }: { navigate: (page: Page, param?: strin
   useEffect(() => {
     loadUpdates();
   }, [loadUpdates]);
+  useRealtimeRefresh(loadUpdates, { modules: ['progress_reports', 'daily_logs', 'updates'], projectId: selectedProject });
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -4848,6 +4870,7 @@ export default function App() {
   }, [user, selectedProject]);
 
   useEffect(() => { loadProjects(); }, [loadProjects]);
+  useRealtimeRefresh(loadProjects, { modules: ['projects'], enabled: Boolean(user) });
 
   if (loading) {
     return (
@@ -4867,7 +4890,9 @@ export default function App() {
     <ToastProvider>
       <AuthContext.Provider value={{ user, setUser, logout }}>
         <ProjectContext.Provider value={{ projects, selectedProject, setSelectedProject, reload: loadProjects }}>
-          {user ? <AppShell /> : showSignIn ? <LoginPage /> : <PublicLandingPage onSignIn={() => setShowSignIn(true)} />}
+          <RealtimeProvider enabled={Boolean(user)}>
+            {user ? <AppShell /> : showSignIn ? <LoginPage /> : <PublicLandingPage onSignIn={() => setShowSignIn(true)} />}
+          </RealtimeProvider>
         </ProjectContext.Provider>
       </AuthContext.Provider>
     </ToastProvider>

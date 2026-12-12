@@ -296,6 +296,12 @@ export function registerControlTowerController(app: Express): void {
       present_workers: presentWorkers.slice(0, 20),
     };
 
+    const rfiScope = projectScopeSql(req.user!, projectId, 'project_id');
+    const openRfisCount = (db.prepare(`SELECT COUNT(*) as c FROM rfis WHERE status NOT IN ('Closed', 'Answered') AND ${rfiScope.where}`).get(...rfiScope.params) as any)?.c || 0;
+    const pendingSubmittalsCount = (db.prepare(`SELECT COUNT(*) as c FROM submittals WHERE status NOT IN ('Approved', 'Closed') AND ${rfiScope.where}`).get(...rfiScope.params) as any)?.c || 0;
+    const overduePosCount = (db.prepare(`SELECT COUNT(*) as c FROM purchase_orders WHERE expected_delivery < ? AND status NOT IN ('Received', 'Delivered', 'Closed', 'Cancelled') AND ${rfiScope.where}`).get(today, ...rfiScope.params) as any)?.c || 0;
+    const todayLogsCount = (db.prepare(`SELECT COUNT(*) as c FROM dailylogs WHERE date = ? AND ${rfiScope.where}`).get(today, ...rfiScope.params) as any)?.c || 0;
+
     res.json({
       today,
       radar,
@@ -305,6 +311,10 @@ export function registerControlTowerController(app: Express): void {
         total_urgent_instructions: urgentInstructions.length,
         total_overdue_tasks: overdueTasks.length,
         total_attention_items: attentionItems.length,
+        open_rfis: openRfisCount,
+        pending_submittals: pendingSubmittalsCount,
+        overdue_pos: overduePosCount,
+        today_daily_logs: todayLogsCount,
       },
     });
   });

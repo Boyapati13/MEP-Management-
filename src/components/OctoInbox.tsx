@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 type Props = { projectId: string; isAdmin: boolean };
 export function OctoInbox({ projectId, isAdmin }: Props) {
@@ -27,6 +28,7 @@ export function OctoInbox({ projectId, isAdmin }: Props) {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [projectId, status, refresh, valid]);
+  useRealtimeRefresh(() => setRefresh(n => n + 1), { modules: ['octo', 'octo_messages', 'tasks', 'daily_logs'], projectId, enabled: valid });
   async function run(fn: () => Promise<any>) {
     setBusy(true); setError('');
     try { await fn(); setSelected(null); setRefresh(n => n + 1); }

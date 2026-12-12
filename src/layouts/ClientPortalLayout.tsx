@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Building2, LogOut, Eye, Calendar, TrendingUp, FileText, MessageSquare, Sparkles, Sliders } from 'lucide-react';
+import { LiveSyncStatusPill } from '../components/OdooAssemblyKit';
 
 export type ClientTab = 'overview' | 'programme' | 'progress' | 'documents' | 'clarifications' | 'selections';
 
@@ -47,6 +48,7 @@ export function ClientPortalLayout({
         </div>
 
         <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3">
+          <LiveSyncStatusPill darkSurface />
           <select
             aria-label="Select assigned client project"
             value={selectedProject}

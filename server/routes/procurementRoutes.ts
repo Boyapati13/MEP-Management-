@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { canViewProgrammeProcurementRisk } from '../auth/policies';
 import { evaluateProcurementImpact } from '../services/procurementRisk';
-import { writeAudit } from '../services/auditService';
+import { writeAudit, broadcastRealtimeEvent } from '../services/auditService';
 
 export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequired: any, hasProjectAccess: any) {
   app.get('/api/procurement/programme-impact', authRequired, (req: Request, res: Response) => {
@@ -179,6 +179,30 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
           crypto.randomUUID(), mr.project_id, disciplineCategory, `${materialName} (${poNumber})`, poAmount, poAmount, today
         );
       }
+
+      writeAudit(user.user_id, 'purchase_orders', poId, mr.project_id, 'create_po', null, {
+        po_number: poNumber,
+        material_request_id: mr.id,
+        amount: poAmount,
+      });
+      broadcastRealtimeEvent({
+        type: 'mutation',
+        userId: user.user_id,
+        module: 'material_requests',
+        recordId: mr.id,
+        projectId: mr.project_id,
+        action: 'create_po',
+        timestamp: new Date().toISOString(),
+      });
+      broadcastRealtimeEvent({
+        type: 'mutation',
+        userId: user.user_id,
+        module: 'costs',
+        recordId: existingCost?.id || poId,
+        projectId: mr.project_id,
+        action: 'sync_po_cost',
+        timestamp: new Date().toISOString(),
+      });
 
       const createdPo = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(poId);
       res.status(201).json({

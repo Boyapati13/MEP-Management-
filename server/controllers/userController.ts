@@ -341,6 +341,7 @@ export function registerUserController(app: Express): void {
           ON CONFLICT(user_id, project_id) DO UPDATE SET active=1, access_role=excluded.access_role
         `).run(req.params.id, pid, roleName);
       }
+      writeAudit(req.user!.user_id, "users", req.params.id, "SYSTEM", "update_project_memberships", null, { project_ids: projectIds });
       res.json({ ok: true });
       return;
     }
@@ -353,6 +354,7 @@ export function registerUserController(app: Express): void {
         ON CONFLICT(user_id, project_id) DO UPDATE SET access_role=excluded.access_role, active=excluded.active
       `).run(req.params.id, m.project_id, m.access_role || "Member", m.active ? 1 : 0);
     }
+    writeAudit(req.user!.user_id, "users", req.params.id, "SYSTEM", "update_project_memberships", null, { memberships });
     res.json({ ok: true });
   });
 
@@ -364,6 +366,7 @@ export function registerUserController(app: Express): void {
     }
     const projectId = (req.query.project_id as string) || "";
     const moduleFilter = (req.query.module as string) || "";
+    const recordIdFilter = (req.query.record_id as string) || "";
     const params: any[] = [];
     let where = "1=1";
     if (projectId && projectId !== "ALL") {
@@ -373,6 +376,10 @@ export function registerUserController(app: Express): void {
     if (moduleFilter) {
       where += " AND a.module = ?";
       params.push(moduleFilter);
+    }
+    if (recordIdFilter) {
+      where += " AND a.record_id = ?";
+      params.push(recordIdFilter);
     }
     const rows = db.prepare(`
       SELECT a.*, COALESCE(u.name, u.username, a.user_id) as user_name, u.role as user_role, p.name as project_name
@@ -388,4 +395,113 @@ export function registerUserController(app: Express): void {
 
   app.get("/api/audit_logs", authRequired, handleGetAuditLogs);
   app.get("/api/audit", authRequired, handleGetAuditLogs);
+
+  // Unified Odoo-style per-record Chatter (audit_logs + status history + comments + linked messages)
+  app.get("/api/chatter/:module/:recordId", authRequired, (req: Request, res: Response) => {
+    try {
+      const { module, recordId } = req.params;
+      const items: any[] = [];
+
+      const audits = db.prepare(`
+        SELECT a.id, a.user_id, COALESCE(u.name, u.username, a.user_id) as actor_name,
+               u.role as actor_role, a.action, a.old_value, a.new_value, a.created_at
+        FROM audit_logs a
+        LEFT JOIN users u ON u.id = a.user_id
+        WHERE a.record_id = ? AND (? = 'all' OR a.module = ?)
+        ORDER BY a.created_at DESC
+        LIMIT 100
+      `).all(recordId, module, module) as any[];
+
+      for (const a of audits) {
+        items.push({
+          id: `audit-${a.id}`,
+          kind: "audit",
+          actor_name: a.actor_name,
+          actor_role: a.actor_role || "System",
+          action: a.action,
+          summary: `${a.action.replace(/_/g, " ")}`,
+          old_value: a.old_value,
+          new_value: a.new_value,
+          created_at: a.created_at,
+        });
+      }
+
+      if (module === "tasks") {
+        const hist = db.prepare(`
+          SELECT id, changed_by as actor_name, from_status, to_status, notes, changed_at as created_at
+          FROM task_status_history WHERE task_id = ? ORDER BY changed_at DESC LIMIT 50
+        `).all(recordId) as any[];
+        for (const h of hist) {
+          items.push({
+            id: `hist-${h.id}`,
+            kind: "status_change",
+            actor_name: h.actor_name || "System",
+            actor_role: "Workflow",
+            action: "status_change",
+            summary: `Stage changed: ${h.from_status || "New"} -> ${h.to_status}${h.notes ? ` (${h.notes})` : ""}`,
+            created_at: h.created_at,
+          });
+        }
+      }
+
+      if (module === "clarifications") {
+        const comments = db.prepare(`
+          SELECT id, user_name as actor_name, company_name as actor_role, comment_text, created_at
+          FROM clarification_comments WHERE clarification_id = ? ORDER BY created_at DESC LIMIT 50
+        `).all(recordId) as any[];
+        for (const c of comments) {
+          items.push({
+            id: `cmt-${c.id}`,
+            kind: "comment",
+            actor_name: c.actor_name,
+            actor_role: c.actor_role || "Member",
+            action: "comment",
+            summary: c.comment_text,
+            created_at: c.created_at,
+          });
+        }
+      }
+
+      if (module === "site_instructions") {
+        const updates = db.prepare(`
+          SELECT id, user_name as actor_name, update_type, content, created_at
+          FROM site_instruction_updates WHERE instruction_id = ? ORDER BY created_at DESC LIMIT 50
+        `).all(recordId) as any[];
+        for (const u of updates) {
+          items.push({
+            id: `siu-${u.id}`,
+            kind: "comment",
+            actor_name: u.actor_name,
+            actor_role: u.update_type || "Update",
+            action: "comment",
+            summary: u.content,
+            created_at: u.created_at,
+          });
+        }
+      }
+
+      try {
+        const msgs = db.prepare(`
+          SELECT id, sender_name as actor_name, sender_role as actor_role, subject, body, created_at
+          FROM project_messages WHERE linked_item_id = ? ORDER BY created_at DESC LIMIT 50
+        `).all(recordId) as any[];
+        for (const m of msgs) {
+          items.push({
+            id: `msg-${m.id}`,
+            kind: "message",
+            actor_name: m.actor_name,
+            actor_role: m.actor_role,
+            action: "message",
+            summary: m.subject ? `${m.subject}: ${m.body}` : m.body,
+            created_at: m.created_at,
+          });
+        }
+      } catch {}
+
+      items.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+      res.json(items.slice(0, 100));
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || "Failed to load chatter" });
+    }
+  });
 }

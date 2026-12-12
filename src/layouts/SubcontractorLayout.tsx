@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Building2, LogOut, HardHat, CheckSquare, FileText, TrendingUp, DollarSign, Sparkles } from 'lucide-react';
+import { LiveSyncStatusPill } from '../components/OdooAssemblyKit';
 
 export type SubcontractorTab = 'home' | 'work' | 'technical' | 'progress' | 'commercial';
 
@@ -46,6 +47,7 @@ export function SubcontractorLayout({
         </div>
 
         <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3">
+          <LiveSyncStatusPill darkSurface />
           <select
             value={selectedProject}
             onChange={(e) => { setActiveTab('home'); onSelectProject(e.target.value); }}

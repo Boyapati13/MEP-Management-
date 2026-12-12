@@ -4,6 +4,7 @@ import {
   Phone, Mail, Briefcase, Layers, CheckCircle2, RefreshCw, X, FolderPlus, Edit3
 } from 'lucide-react';
 import { api } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 interface AdminProfileHierarchyViewProps {
   selectedProject?: string;
@@ -114,6 +115,11 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
   useEffect(() => {
     loadHierarchy();
   }, [loadHierarchy]);
+
+  useRealtimeRefresh(loadHierarchy, {
+    modules: ['users', 'projects', 'sites', 'workers', 'companies', 'admin'],
+    projectId: selectedProject,
+  });
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();

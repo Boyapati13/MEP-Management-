@@ -2,7 +2,7 @@
  * MEP Management Platform — V1.4.1 Admin Project Setup & Onboarding Checklist
  * Provides clear readiness visibility for operational launch.
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   CheckCircle2,
   Circle,
@@ -17,6 +17,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { api } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 interface SetupItem {
   id: string;
@@ -38,6 +39,13 @@ export const AdminSetupChecklist: React.FC<AdminSetupChecklistProps> = ({
 }) => {
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<SetupItem[]>([]);
+
+  const [refreshTick, setRefreshTick] = useState(0);
+  const triggerRefresh = useCallback(() => setRefreshTick(t => t + 1), []);
+  useRealtimeRefresh(triggerRefresh, {
+    modules: ['work_packages', 'tasks', 'sites', 'workers', 'project_risks'],
+    projectId,
+  });
 
   useEffect(() => {
     async function evaluateReadiness() {
@@ -104,7 +112,7 @@ export const AdminSetupChecklist: React.FC<AdminSetupChecklistProps> = ({
     if (projectId) {
       evaluateReadiness();
     }
-  }, [projectId]);
+  }, [projectId, refreshTick]);
 
   const completedCount = items.filter(i => i.completed).length;
   const progressPercent = items.length > 0 ? Math.round((completedCount / items.length) * 100) : 0;

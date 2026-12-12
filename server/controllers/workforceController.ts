@@ -764,6 +764,7 @@ export function registerWorkforceController(app: Express): void {
     const now = new Date().toISOString();
     db.prepare('INSERT INTO shift_templates (id,project_id,name,start_time,end_time,grace_minutes,break_minutes,regular_hours,ot_threshold_hours,status,created_at,working_days_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(id, project_id, name, start_time, end_time, grace_minutes??15, break_minutes??60, regular_hours??8, ot_threshold_hours??8, 'Active', now, workingDays);
+    writeAudit(req.user!.user_id, 'shift_templates', id, project_id, 'create', null, { name, start_time, end_time });
     res.status(201).json(db.prepare('SELECT * FROM shift_templates WHERE id=?').get(id));
   });
 
@@ -776,6 +777,7 @@ export function registerWorkforceController(app: Express): void {
     const workingDays = working_days_json === undefined ? null : JSON.stringify(parseWorkingDays(working_days_json));
     db.prepare('UPDATE shift_templates SET name=COALESCE(?,name),start_time=COALESCE(?,start_time),end_time=COALESCE(?,end_time),grace_minutes=COALESCE(?,grace_minutes),break_minutes=COALESCE(?,break_minutes),regular_hours=COALESCE(?,regular_hours),ot_threshold_hours=COALESCE(?,ot_threshold_hours),status=COALESCE(?,status),working_days_json=COALESCE(?,working_days_json) WHERE id=?')
       .run(name||null, start_time||null, end_time||null, grace_minutes??null, break_minutes??null, regular_hours??null, ot_threshold_hours??null, status||null, workingDays, req.params.id);
+    writeAudit(req.user!.user_id, 'shift_templates', req.params.id, tmpl.project_id, 'update', tmpl, { name, start_time, end_time, status });
     res.json(db.prepare('SELECT * FROM shift_templates WHERE id=?').get(req.params.id));
   });
 
@@ -851,6 +853,7 @@ export function registerWorkforceController(app: Express): void {
     const now = new Date().toISOString();
     db.prepare('INSERT INTO public_holidays (id,project_id,site_id,country_code,holiday_date,name,paid,created_at) VALUES (?,?,?,?,?,?,?,?)')
       .run(id, project_id, site_id||null, country_code||null, holiday_date, name, paid === false ? 0 : 1, now);
+    writeAudit(req.user!.user_id, 'public_holidays', id, project_id, 'create', null, { holiday_date, name });
     res.status(201).json(db.prepare('SELECT * FROM public_holidays WHERE id=?').get(id));
   });
 
@@ -981,6 +984,7 @@ export function registerWorkforceController(app: Express): void {
     db.prepare('UPDATE site_instructions SET started_at=? WHERE id=?').run(new Date().toISOString(), req.params.id);
     const result = advanceInstruction(req.params.id, 'In Progress', req.user!.user_id, req.user!.name, 'Started', req.body.comment||'Work started');
     if (result.error) { res.status(400).json(result); return; }
+    writeAudit(req.user!.user_id, 'site_instructions', req.params.id, instr.project_id, 'start', instr, { comment: req.body.comment || null });
     res.json(result.instruction);
   });
 
@@ -997,6 +1001,7 @@ export function registerWorkforceController(app: Express): void {
     }
     const result = advanceInstruction(req.params.id, 'Ready for Verification', req.user!.user_id, req.user!.name, 'Evidence', comment||'Evidence submitted');
     if (result.error) { res.status(400).json(result); return; }
+    writeAudit(req.user!.user_id, 'site_instructions', req.params.id, instr.project_id, 'evidence', instr, { attachment_name: attachment_name || null, comment: comment || null });
     res.json(result.instruction);
   });
 
@@ -1043,6 +1048,7 @@ export function registerWorkforceController(app: Express): void {
     const now = new Date().toISOString();
     db.prepare('INSERT INTO site_instruction_updates (id,instruction_id,user_id,user_name,update_type,content,created_at) VALUES (?,?,?,?,?,?,?)')
       .run(id, req.params.id, req.user!.user_id, req.user!.name, update_type||'Comment', content, now);
+    writeAudit(req.user!.user_id, 'site_instructions', req.params.id, instr.project_id, 'comment', null, { update_id: id, update_type: update_type || 'Comment' });
     res.status(201).json(db.prepare('SELECT * FROM site_instruction_updates WHERE id=?').get(id));
   });
 
@@ -1263,6 +1269,7 @@ export function registerWorkforceController(app: Express): void {
     const now = new Date().toISOString();
     db.prepare(`INSERT INTO payroll_periods (id,project_id,period_name,period_start,period_end,status,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)`)
       .run(id, project_id, period_name, period_start, period_end, 'Open', req.user!.user_id, now);
+    writeAudit(req.user!.user_id, 'payroll_periods', id, project_id, 'create', null, { period_name, period_start, period_end });
     res.status(201).json(db.prepare('SELECT * FROM payroll_periods WHERE id=?').get(id));
   });
 

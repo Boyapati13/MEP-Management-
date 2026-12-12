@@ -23,6 +23,7 @@ import {
   X
 } from 'lucide-react';
 import { api, selectionsApi, tasksApi } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 export type CalendarViewType = 'month' | 'week' | 'day';
 
@@ -166,6 +167,15 @@ export function CalendarProgrammeView({
   // Milestones State
   const [milestones, setMilestones] = useState<MilestoneEvent[]>([]);
   const [loadingMilestones, setLoadingMilestones] = useState(false);
+  const [milestoneRefreshTick, setMilestoneRefreshTick] = useState(0);
+
+  useRealtimeRefresh(
+    () => {
+      setMilestoneRefreshTick(t => t + 1);
+      onRefreshTasks?.();
+    },
+    { modules: ['tasks', 'purchase_orders', 'inspections', 'selections'], projectId }
+  );
 
   // Day Overflow Popover
   const [overflowDate, setOverflowDate] = useState<string | null>(null);
@@ -257,7 +267,7 @@ export function CalendarProgrammeView({
 
     loadMilestones();
     return () => { isMounted = false; };
-  }, [projectId]);
+  }, [projectId, milestoneRefreshTick]);
 
   // All distinct trades in current tasks
   const availableTrades = useMemo(() => {

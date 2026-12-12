@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { exportFormalDocumentPdf } from '../utils/printDocument';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
+import { CrossModuleLinks, RecordChatter, StageRibbon } from './OdooAssemblyKit';
 
 interface MaterialSubmittalsViewProps {
   projectId: string;
@@ -37,8 +39,10 @@ export function MaterialSubmittalsView({
   user,
   onSubmittalsChanged,
 }: MaterialSubmittalsViewProps) {
-  const activeProjectId = projectId && projectId !== 'ALL' ? projectId : (projects[0]?.id || 'bov-st-venera-2618');
+  const isAllProjects = !projectId || projectId === 'ALL' || projectId === 'all';
+  const activeProjectId = isAllProjects ? '' : projectId;
   const activeProject = projects.find(p => p.id === activeProjectId);
+  const targetCreateProjectId = activeProjectId || projects[0]?.id || '';
 
   const [submittals, setSubmittals] = useState<any[]>([]);
   const [drawings, setDrawings] = useState<any[]>([]);
@@ -79,13 +83,16 @@ export function MaterialSubmittalsView({
   });
 
   const loadData = useCallback(async () => {
-    if (!activeProjectId) return;
     setLoading(true);
+    setSubmittals([]);
+    setDrawings([]);
+    setBoqItems([]);
     try {
+      const qs = activeProjectId ? `?project_id=${encodeURIComponent(activeProjectId)}` : '';
       const [subRes, docRes, boqRes] = await Promise.all([
-        api.get<any[]>(`/api/submittals?project_id=${activeProjectId}`).catch(() => []),
-        api.get<any[]>(`/api/documents?project_id=${activeProjectId}`).catch(() => []),
-        api.get<any[]>(`/api/boq_items?project_id=${activeProjectId}`).catch(() => []),
+        api.get<any[]>(`/api/submittals${qs}`).catch(() => []),
+        activeProjectId ? api.get<any[]>(`/api/documents${qs}`).catch(() => []) : Promise.resolve([]),
+        activeProjectId ? api.get<any[]>(`/api/boq_items${qs}`).catch(() => []) : Promise.resolve([]),
       ]);
       setSubmittals(Array.isArray(subRes) ? subRes : []);
       setDrawings(Array.isArray(docRes) ? docRes : []);
@@ -98,6 +105,11 @@ export function MaterialSubmittalsView({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useRealtimeRefresh(loadData, {
+    modules: ['submittals', 'material_submittals', 'boq_items', 'documents'],
+    projectId: activeProjectId || undefined,
+  });
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -117,8 +129,12 @@ export function MaterialSubmittalsView({
     e.preventDefault();
     setNotice(null);
     try {
+      if (!targetCreateProjectId) {
+        setNotice({ type: 'error', text: 'Please select a project before creating a submittal.' });
+        return;
+      }
       await api.post('/api/submittals', {
-        project_id: activeProjectId,
+        project_id: targetCreateProjectId,
         ...form,
         item: form.title,
         lead_time_weeks: Number(form.lead_time_weeks || 3),
@@ -478,17 +494,18 @@ export function MaterialSubmittalsView({
                         <div className="text-[11px] font-medium text-slate-700">
                           {rec.spec_section || 'Standard MEP Specification'}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                          {rec.drawing_ref && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono text-[10px] font-bold">
-                              <Layers size={10} /> Dwg: {rec.drawing_ref}
-                            </span>
-                          )}
-                          {rec.boq_ref && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-mono text-[10px] font-bold">
-                              BOQ: {rec.boq_ref}
-                            </span>
-                          )}
+                        <div className="mt-1.5">
+                          <CrossModuleLinks
+                            compact
+                            links={[
+                              ...(rec.drawing_ref
+                                ? [{ label: `Dwg: ${rec.drawing_ref}`, route: 'documents', param: rec.drawing_ref, tone: 'indigo' as const }]
+                                : []),
+                              ...(rec.boq_ref
+                                ? [{ label: `BOQ: ${rec.boq_ref}`, route: 'boq', param: rec.boq_ref, tone: 'amber' as const }]
+                                : []),
+                            ]}
+                          />
                         </div>
                         {rec.attachment_data && (
                           <div className="mt-1.5">
@@ -799,7 +816,7 @@ export function MaterialSubmittalsView({
       {/* Consultant Review / Approval Code Modal */}
       {reviewTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <span className="text-[10px] font-mono font-bold uppercase text-indigo-600">
@@ -811,6 +828,36 @@ export function MaterialSubmittalsView({
                 <X size={18} />
               </button>
             </div>
+
+            <StageRibbon
+              stages={['Draft', 'Submitted', 'Under Review', 'Approved', 'Revise & Resubmit', 'Rejected', 'Closed']}
+              currentStage={reviewTarget.status || 'Submitted'}
+              onSelectStage={async (stage) => {
+                const codeMap: Record<string, string> = {
+                  Approved: 'Code A - Approved',
+                  'Revise & Resubmit': 'Code C - Revise & Resubmit',
+                  Rejected: 'Code D - Rejected',
+                  'Under Review': 'Under Review',
+                  Submitted: 'Submitted',
+                  Draft: 'Draft',
+                  Closed: 'Closed',
+                };
+                const nextCode = codeMap[stage] || stage;
+                await handleQuickReview(reviewTarget, stage, nextCode, reviewForm.consultant_comments);
+                setReviewTarget((prev: any) => (prev ? { ...prev, status: stage, approval_code: nextCode } : null));
+              }}
+            />
+
+            <CrossModuleLinks
+              links={[
+                ...(reviewTarget.drawing_ref
+                  ? [{ label: `Drawing: ${reviewTarget.drawing_ref}`, route: 'documents', param: reviewTarget.drawing_ref, tone: 'indigo' as const }]
+                  : []),
+                ...(reviewTarget.boq_ref
+                  ? [{ label: `BOQ Item: ${reviewTarget.boq_ref}`, route: 'boq', param: reviewTarget.boq_ref, tone: 'amber' as const }]
+                  : []),
+              ]}
+            />
 
             <form onSubmit={handleSubmitReviewModal} className="space-y-3.5 text-xs">
               <div>
@@ -873,6 +920,14 @@ export function MaterialSubmittalsView({
                 </button>
               </div>
             </form>
+
+            <RecordChatter
+              projectId={reviewTarget.project_id || activeProjectId}
+              moduleName="submittals"
+              recordId={reviewTarget.id}
+              recordTitle={reviewTarget.title || reviewTarget.number}
+              onNotePosted={loadData}
+            />
           </div>
         </div>
       )}

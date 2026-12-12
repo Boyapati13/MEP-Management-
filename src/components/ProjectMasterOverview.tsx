@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { projectsApi, sitesApi, workPackagesApi, tasksApi } from '../api';
 import { WorkPackageCommandCenterModal } from './WorkPackageCommandCenterModal';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 interface ProjectMasterOverviewProps {
   projectId: string;
@@ -48,6 +49,8 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useRealtimeRefresh(loadData, { projectId });
 
   if (loading && !data) {
     return (

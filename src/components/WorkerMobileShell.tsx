@@ -13,6 +13,8 @@ import {
   STATUS_COLORS, PRIORITY_COLORS, GEOFENCE_COLORS
 } from '../types';
 import { nativeService, type GpsResult } from '../services/native';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
+import { LiveSyncStatusPill } from './OdooAssemblyKit';
 
 interface Props {
   onExitMobile?: () => void;
@@ -126,6 +128,10 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
   useEffect(() => {
     loadWorkerData();
   }, [loadWorkerData]);
+
+  useRealtimeRefresh(loadWorkerData, {
+    modules: ['attendance', 'tasks', 'site_instructions', 'leave', 'sites'],
+  });
 
   // Live elapsed punch timer
   useEffect(() => {
@@ -334,6 +340,7 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
         </div>
 
         <div className="flex items-center gap-1.5">
+          <LiveSyncStatusPill darkSurface compactOnMobile />
           {onExitMobile && (
             <button
               onClick={onExitMobile}

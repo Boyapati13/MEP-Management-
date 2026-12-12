@@ -35,7 +35,7 @@ import {
   externalRecordDto,
   canAccessRecord,
 } from "../middleware/auth";
-import { auditSafeValue, writeAudit, createNotification } from "../services/auditService";
+import { auditSafeValue, writeAudit, createNotification, broadcastRealtimeEvent } from "../services/auditService";
 import {
   normaliseHeader,
   extractDocumentText,
@@ -272,6 +272,7 @@ export function registerCommercialController(app: Express): void {
         INSERT INTO project_companies (id, project_id, company_id, role_in_project, created_at)
         VALUES (?, ?, ?, ?, ?)
       `).run(id, req.params.id, company_id, role_in_project || "Subcontractor", now);
+      writeAudit(req.user!.user_id, "project_companies", id, req.params.id, "create", null, { company_id, role_in_project: role_in_project || "Subcontractor" });
       res.status(201).json({ id, project_id: req.params.id, company_id, role_in_project, created_at: now });
     } catch (err: any) {
       res.status(400).json({ error: err.message });
@@ -285,6 +286,7 @@ export function registerCommercialController(app: Express): void {
         return;
       }
       db.prepare("DELETE FROM project_companies WHERE project_id=? AND company_id=?").run(req.params.id, req.params.companyId);
+      writeAudit(req.user!.user_id, "project_companies", req.params.companyId, req.params.id, "delete", { company_id: req.params.companyId }, null);
       res.json({ ok: true });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -821,6 +823,7 @@ export function registerCommercialController(app: Express): void {
         VALUES (?, ?, ?, ?, ?, ?, ?)
       `).run(id, req.params.id, req.user!.user_id, req.user!.name, req.user!.company_name || req.user!.company || req.user!.role, text, now);
 
+      writeAudit(req.user!.user_id, "clarifications", req.params.id, existing.project_id, "comment", null, { comment_id: id, text });
       res.status(201).json({ id, clarification_id: req.params.id, user_name: req.user!.name, comment_text: text, message: text, created_at: now });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -884,6 +887,16 @@ export function registerCommercialController(app: Express): void {
       );
 
       db.prepare("UPDATE clarifications SET status='Converted to RFI' WHERE id=?").run(id);
+      writeAudit(req.user!.user_id, "rfis", rfiId, clarification.project_id, "create_from_clarification", null, { rfi_number: rfiNum, clarification_id: id });
+      broadcastRealtimeEvent({
+        type: "mutation",
+        userId: req.user!.user_id,
+        module: "clarifications",
+        recordId: id,
+        projectId: clarification.project_id,
+        action: "convert_to_rfi",
+        timestamp: new Date().toISOString(),
+      });
 
       const createdRfi = db.prepare("SELECT * FROM rfis WHERE id=?").get(rfiId);
       res.status(201).json({
@@ -938,6 +951,16 @@ export function registerCommercialController(app: Express): void {
       );
 
       db.prepare("UPDATE clarifications SET status='Converted to Variation' WHERE id=?").run(id);
+      writeAudit(req.user!.user_id, "change_orders", coId, clarification.project_id, "create_from_clarification", null, { co_number: coNum, clarification_id: id });
+      broadcastRealtimeEvent({
+        type: "mutation",
+        userId: req.user!.user_id,
+        module: "clarifications",
+        recordId: id,
+        projectId: clarification.project_id,
+        action: "convert_to_variation",
+        timestamp: new Date().toISOString(),
+      });
 
       const createdCo = db.prepare("SELECT * FROM change_orders WHERE id=?").get(coId);
       res.status(201).json({
@@ -1208,6 +1231,7 @@ export function registerCommercialController(app: Express): void {
         INSERT INTO progress_report_photos (id, report_id, title, caption, trade, location, photo_data, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).run(id, req.params.id, title || "Site Progress Photo", caption || "", trade || "MEP", location || "", photo_data, now);
+      writeAudit(req.user!.user_id, "progress_reports", req.params.id, report.project_id, "add_photo", null, { photo_id: id, title: title || "Site Progress Photo" });
       res.status(201).json({ id, report_id: req.params.id, title, caption, trade, location, created_at: now });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1231,6 +1255,7 @@ export function registerCommercialController(app: Express): void {
         return;
       }
       db.prepare("DELETE FROM progress_report_photos WHERE id=?").run(req.params.photoId);
+      writeAudit(req.user!.user_id, "progress_reports", report.id, report.project_id, "delete_photo", { photo_id: req.params.photoId }, null);
       res.json({ ok: true });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -1958,6 +1983,14 @@ export function registerCommercialController(app: Express): void {
     const rfis = db.prepare('SELECT status FROM rfis WHERE project_id=?').all(projectId) as any[];
     const snags = db.prepare('SELECT status FROM punchlist WHERE project_id=?').all(projectId) as any[];
     const ncrs = db.prepare('SELECT status FROM ncrs WHERE project_id=?').all(projectId) as any[];
+    const boqItems = db.prepare('SELECT tender_amount, installed_quantity, certified_quantity, tender_rate FROM boq_items WHERE project_id=?').all(projectId) as any[];
+    const purchaseOrders = db.prepare('SELECT amount, status FROM purchase_orders WHERE project_id=?').all(projectId) as any[];
+    const submittals = db.prepare('SELECT status FROM submittals WHERE project_id=?').all(projectId) as any[];
+    const dailyLogs = db.prepare('SELECT date FROM dailylogs WHERE project_id=? ORDER BY date DESC').all(projectId) as any[];
+    const materialRequests = db.prepare('SELECT status FROM material_requests WHERE project_id=?').all(projectId) as any[];
+    const changeOrders = db.prepare('SELECT status, cost_impact FROM change_orders WHERE project_id=?').all(projectId) as any[];
+    const todayIso = new Date().toISOString().split('T')[0];
+    const presentTodayCount = (db.prepare('SELECT COUNT(*) as c FROM attendance WHERE project_id=? AND work_date=? AND punch_out IS NULL').get(projectId, todayIso) as any)?.c || 0;
 
     const completedTasks = tasks.filter(t => ['completed', 'closed'].includes((t.status || '').toLowerCase())).length;
     const inProgressTasks = tasks.filter(t => ['in progress', 'under review'].includes((t.status || '').toLowerCase())).length;
@@ -1966,6 +1999,12 @@ export function registerCommercialController(app: Express): void {
     const openSnags = snags.filter(s => !['closed', 'complete verified'].includes((s.status || '').toLowerCase())).length;
     const openRfis = rfis.filter(r => !['closed', 'answered'].includes((r.status || '').toLowerCase())).length;
     const openNcrs = ncrs.filter(n => !['closed', 'rectified'].includes((n.status || '').toLowerCase())).length;
+    const pendingSubmittals = submittals.filter(s => !['approved', 'closed'].includes((s.status || '').toLowerCase())).length;
+    const poCommittedValue = purchaseOrders.reduce((sum, po) => sum + (Number(po.amount) || 0), 0);
+    const boqTenderValue = boqItems.reduce((sum, b) => sum + (Number(b.tender_amount) || 0), 0);
+    const boqInstalledValue = boqItems.reduce((sum, b) => sum + ((Number(b.installed_quantity) || 0) * (Number(b.tender_rate) || 0)), 0);
+    const boqCertifiedValue = boqItems.reduce((sum, b) => sum + ((Number(b.certified_quantity) || 0) * (Number(b.tender_rate) || 0)), 0);
+    const pendingChangeOrders = changeOrders.filter(c => (c.status || '').toLowerCase() === 'pending').length;
 
     let health = (openNcrs > 2 || openSnags > 10) ? 'RED' : (openSnags > 0 || openRfis > 3) ? 'AMBER' : 'GREEN';
 
@@ -1991,6 +2030,19 @@ export function registerCommercialController(app: Express): void {
         open_snags: openSnags,
         open_rfis: openRfis,
         open_ncrs: openNcrs,
+        boq_count: boqItems.length,
+        boq_tender_value: boqTenderValue,
+        boq_installed_value: boqInstalledValue,
+        boq_certified_value: boqCertifiedValue,
+        purchase_orders_count: purchaseOrders.length,
+        po_committed_value: poCommittedValue,
+        submittals_count: submittals.length,
+        pending_submittals: pendingSubmittals,
+        daily_logs_count: dailyLogs.length,
+        latest_daily_log_date: dailyLogs[0]?.date || null,
+        present_today_count: presentTodayCount,
+        material_requests_count: materialRequests.length,
+        pending_change_orders: pendingChangeOrders,
       },
       tasks: tasks.slice(0, 30),
       work_packages: workPackages,

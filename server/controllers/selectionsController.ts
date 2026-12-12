@@ -191,6 +191,7 @@ export function registerSelectionsController(app: Express): void {
       );
 
       const updated = rowToDict(db.prepare("SELECT * FROM selection_categories WHERE id = ?").get(categoryId));
+      writeAudit(req.user!.user_id, "selections", categoryId, existing.project_id, "UPDATE_SELECTION_CATEGORY", existing, updated);
       res.json(updated);
     } catch (err: any) {
       console.error("Error updating selection category:", err);
@@ -211,6 +212,7 @@ export function registerSelectionsController(app: Express): void {
 
       db.prepare("DELETE FROM selection_choices WHERE category_id = ?").run(categoryId);
       db.prepare("DELETE FROM selection_categories WHERE id = ?").run(categoryId);
+      writeAudit(req.user!.user_id, "selections", categoryId, existing.project_id, "DELETE_SELECTION_CATEGORY", existing, null);
 
       res.json({ success: true, message: "Category and options deleted" });
     } catch (err: any) {
@@ -285,6 +287,7 @@ export function registerSelectionsController(app: Express): void {
       }
 
       const created = rowToDict(db.prepare("SELECT * FROM selection_choices WHERE id = ?").get(id));
+      writeAudit(req.user!.user_id, "selections", id, category.project_id, "CREATE_SELECTION_CHOICE", null, { category_id: categoryId, title });
       res.status(201).json(created);
     } catch (err: any) {
       console.error("Error creating choice:", err);
@@ -354,6 +357,7 @@ export function registerSelectionsController(app: Express): void {
       );
 
       const updated = rowToDict(db.prepare("SELECT * FROM selection_choices WHERE id = ?").get(choiceId));
+      writeAudit(req.user!.user_id, "selections", choiceId, category.project_id, "UPDATE_SELECTION_CHOICE", choice, updated);
       res.json(updated);
     } catch (err: any) {
       console.error("Error updating choice:", err);
@@ -381,6 +385,7 @@ export function registerSelectionsController(app: Express): void {
       }
 
       db.prepare("DELETE FROM selection_choices WHERE id = ?").run(choiceId);
+      writeAudit(req.user!.user_id, "selections", choiceId, category.project_id, "DELETE_SELECTION_CHOICE", choice, null);
       res.json({ success: true, message: "Choice deleted" });
     } catch (err: any) {
       console.error("Error deleting choice:", err);

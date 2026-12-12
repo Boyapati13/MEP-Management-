@@ -4,6 +4,8 @@ import {
   XCircle, LogOut, Search, Trash2, ArrowRight
 } from 'lucide-react';
 import { api } from '../api';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
+import { LiveSyncStatusPill } from './OdooAssemblyKit';
 
 interface SaasVendorPortalProps {
   user: any;
@@ -43,6 +45,8 @@ export const SaasVendorPortal: React.FC<SaasVendorPortalProps> = ({ user, logout
   useEffect(() => {
     loadLicensedCompanies();
   }, [loadLicensedCompanies]);
+
+  useRealtimeRefresh(loadLicensedCompanies, { modules: ['admin', 'users', 'companies'] });
 
   const handleGrantPermission = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,6 +147,7 @@ export const SaasVendorPortal: React.FC<SaasVendorPortalProps> = ({ user, logout
           </div>
 
           <div className="flex items-center gap-3">
+            <LiveSyncStatusPill darkSurface />
             <div className="text-right hidden sm:block">
               <p className="text-xs font-bold text-white leading-tight">{user?.name || 'Administrator'}</p>
               <p className="text-[11px] font-mono text-sky-300">{user?.email || 'admin@mepfieldhub.com'}</p>

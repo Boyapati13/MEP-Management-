@@ -2,7 +2,7 @@ import { Express, Request, Response } from "express";
 import crypto from "crypto";
 import { db, rowToDict } from "../db/connection";
 import { authRequired, hasProjectAccess, AuthenticatedUser } from "../middleware/auth";
-import { writeAudit } from "../services/auditService";
+import { writeAudit, broadcastRealtimeEvent } from "../services/auditService";
 
 type Channel = "team" | "subcontractor" | "client";
 const ALL_CHANNELS: Channel[] = ["team", "subcontractor", "client"];
@@ -354,6 +354,15 @@ export function registerMessagesController(app: Express): void {
       db.prepare("UPDATE project_messages SET is_unread = 0 WHERE id = ? AND project_id = ?").run(msg.id, ctx.projectId);
       db.prepare("INSERT OR REPLACE INTO project_message_reads (message_id, user_id, read_at) VALUES (?, ?, ?)")
         .run(msg.id, ctx.user.user_id, new Date().toISOString());
+      broadcastRealtimeEvent({
+        type: "mutation",
+        userId: ctx.user.user_id,
+        module: "project_messages",
+        recordId: msg.id,
+        projectId: ctx.projectId,
+        action: "read",
+        timestamp: new Date().toISOString(),
+      });
       res.json({ success: true });
     } catch (err: any) {
       res.status(500).json({ error: err.message || "Failed to update read status" });
