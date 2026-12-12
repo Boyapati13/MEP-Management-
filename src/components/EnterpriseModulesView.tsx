@@ -2394,7 +2394,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         const reader = new FileReader();
         reader.onload = () => {
           const baseName = f.name.replace(/\.[^.]+$/, '');
-          const codeMatch = baseName.match(/(2618-[A-Z0-9-]+|[A-Z]{2,4}-[A-Z0-9-]+)/i);
+          const codeMatch = baseName.match(/([A-Z]{2,4}-[A-Z0-9-]+)/i);
           const docNum = codeMatch ? codeMatch[1].toUpperCase() : baseName.slice(0, 24).toUpperCase();
           resolve({
             name: baseName,
@@ -2548,7 +2548,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         setMarkupShapes(Array.isArray(meta?.shapes) ? meta.shapes : []);
       }
 
-      const docNum = doc.document_number || (doc.name ? (doc.name.match(/2618-[A-Z]-[A-Z]{3}-\d{2}/) || [])[0] : '');
+      const docNum = doc.document_number || (doc.name ? (doc.name.match(/[A-Z0-9]+-[A-Z0-9-]+/i) || [])[0] : '');
       const matched = Array.isArray(allTasks)
         ? allTasks.filter((t: any) => t.drawing_ref === docNum || (docNum && (t.title?.includes(docNum) || t.description?.includes(docNum))))
         : [];
@@ -2854,7 +2854,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
 
   const drawingDocs = docs.filter(
     (d: any) =>
-      (d.document_number?.startsWith('2618-') && !d.document_number?.endsWith('-FULL')) ||
+
       d.category === 'Plan' ||
       d.category === 'Schematic' ||
       d.category === 'Drawing' ||
@@ -2866,7 +2866,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
 
   const displayedDocs = docs.filter((d: any) => {
     const isDrawing =
-      (d.document_number?.startsWith('2618-') && !d.document_number?.endsWith('-FULL')) ||
+
       d.category === 'Plan' ||
       d.category === 'Schematic' ||
       d.category === 'Drawing' ||
@@ -2904,13 +2904,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     <div className="space-y-6">
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-200">
-            CDE &amp; Plans &amp; Drawing Studio
-          </span>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">Controlled Documents &amp; Engineering Drawings</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Common Data Environment for Enser Ltd CAD drawings (2618 series), project contracts, submittals, and client approvals.
-          </p>
+          <h1 className="text-xl font-semibold text-slate-900">Drawings &amp; Documents</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {canManage && (
@@ -2921,13 +2915,13 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold border border-slate-300 transition-colors cursor-pointer"
               >
                 <Eye size={14} className="text-amber-600" />
-                {extracting ? 'Scanning Stored Docs...' : 'Review Setup Suggestions'}
+                {extracting ? 'Scanning Stored Docs...' : 'Review project setup'}
               </button>
               <button
                 onClick={() => setShowContractorModal(true)}
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
               >
-                <Sparkles size={14} /> Upload &amp; Review Contract/BOQ
+                <Sparkles size={14} /> Review contract / BOQ
               </button>
             </>
           )}
@@ -2939,7 +2933,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
           >
-            <Plus size={15} /> Upload Separate Drawings / Docs
+            <Plus size={15} /> Upload documents
           </button>
         </div>
       </div>
@@ -2956,7 +2950,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            All Controlled Documents ({docs.length})
+            All ({docs.length})
           </button>
           <button
             type="button"
@@ -2968,7 +2962,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
             }`}
           >
             <Eye size={13} />
-            Engineering Drawings ({drawingDocs.length})
+            Drawings ({drawingDocs.length})
           </button>
           <button
             type="button"
@@ -2979,7 +2973,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                 : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
             }`}
           >
-            Contracts &amp; Tender Schedule
+            Contracts &amp; BOQ
           </button>
         </div>
 
@@ -2989,7 +2983,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
             type="text"
             value={docSearch}
             onChange={e => setDocSearch(e.target.value)}
-            placeholder="Search drawings or docs..."
+            placeholder="Search documents..."
             className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl bg-slate-50"
           />
         </div>
@@ -3002,10 +2996,10 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
             <div>
               <h3 className="font-bold text-amber-950 text-sm flex items-center gap-2">
                 <Sparkles size={16} className="text-amber-600" />
-                Review Extracted Setup Suggestions (Review-Only — Project Not Overwritten Yet)
+                Review proposed project changes
               </h3>
               <p className="text-xs text-amber-800 mt-0.5">
-                Current Project: <strong>{activeProject?.name}</strong>. Approve the extracted fields below to apply them via <code>PUT /api/projects/{selectedProject}</code>.
+                Current Project: <strong>{activeProject?.name}</strong>. Review and confirm the fields before updating this project.
               </p>
             </div>
             <button onClick={() => setSetupSuggestions(null)} className="text-amber-700 hover:text-amber-950 cursor-pointer">
@@ -3051,105 +3045,6 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         </div>
       )}
 
-      {/* Original Enser Ltd CAD Drawing Sheets Visual Grid + Original PDFs */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                ORIGINAL ENSER LTD CAD SHEETS (JOB 2618)
-              </span>
-              <span className="text-[11px] font-semibold text-slate-500">
-                BOV Operations Centre, Level 2 Area K, St. Venera • 1:100 @ A1 &amp; A2
-              </span>
-            </div>
-            <h2 className="text-sm font-bold text-slate-900 mt-1">
-              Original Engineering Drawings &amp; Distribution Board Schedules ({drawingDocs.length} Sheets)
-            </h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href="/original_drawings/BOV-St-Venera-2618-Original-Tender-and-Drawings.pdf#page=58"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition-colors"
-            >
-              <FileText size={13} /> Open Original Drawings PDF (Pages 52–67)
-            </a>
-            <a
-              href="/original_drawings/BOV-St-Venera-2618-Original-Master-Programme.pdf"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition-colors"
-            >
-              <FileText size={13} /> Open Original Master Programme PDF
-            </a>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-          {drawingDocs.map((sheet: any) => {
-            const meta = getDrawingMeta(sheet);
-            return (
-              <div
-                key={sheet.id}
-                onClick={() => openDrawingViewer(sheet)}
-                className="group rounded-xl border border-slate-200 hover:border-blue-500 bg-slate-50/60 hover:bg-white shadow-2xs hover:shadow-md transition-all overflow-hidden flex flex-col cursor-pointer"
-              >
-                <div className="relative h-44 bg-white border-b border-slate-200 overflow-hidden flex items-center justify-center p-1.5">
-                  {sheet.attachment_data ? (
-                    <img
-                      src={sheet.attachment_data}
-                      alt={sheet.name}
-                      loading="lazy"
-                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
-                    />
-                  ) : (
-                    <Eye size={28} className="text-slate-300" />
-                  )}
-                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-900/90 text-white shadow-xs">
-                    {sheet.document_number}
-                  </span>
-                  <div className="absolute top-2 right-2 flex items-center gap-1">
-                    <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-emerald-600/95 text-white">
-                      {sheet.revision || 'Rev 0'}
-                    </span>
-                    {meta?.pdfPage && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-blue-600/90 text-white">
-                        PDF p.{meta.pdfPage}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="p-3 flex-1 flex flex-col justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-slate-900 line-clamp-1" title={sheet.name}>
-                      {sheet.name}
-                    </p>
-                    <p className="text-[10px] text-slate-500 mt-0.5">
-                      {sheet.discipline} • {meta?.scale || '1:100 (A1)'} • Enser Ltd
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/70">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 group-hover:text-blue-700">
-                      <Eye size={12} /> Inspect &amp; Mark Sheet
-                    </span>
-                    <button
-                      type="button"
-                      onClick={e => openNewVersionModal(sheet, e)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold cursor-pointer"
-                      title="Upload New Revision / Version"
-                    >
-                      <GitBranch size={10} /> + New Version
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Documents & Drawings Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <table className="w-full text-left border-collapse">
@@ -3177,7 +3072,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               displayedDocs.map((doc: any) => {
                 const isClientVisible = doc.visibility === 'Client' || doc.visibility === 'All' || (Number(doc.client_visible) === 1 && doc.status === 'Approved');
                 const isDrawing =
-                  (doc.document_number?.startsWith('2618-') && !doc.document_number?.endsWith('-FULL')) ||
+
                   doc.category === 'Plan' ||
                   doc.category === 'Schematic' ||
                   doc.category === 'Drawing' ||
@@ -3287,16 +3182,16 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
             <div className="bg-slate-950 px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4 flex-shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <span className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-blue-600/30 text-blue-400 border border-blue-500/30 flex-shrink-0">
-                  {selectedDrawing.document_number || '2618 SHEET'}
+                  {selectedDrawing.document_number || 'Drawing'}
                 </span>
                 <div className="min-w-0">
                   <h3 className="text-base font-bold text-white truncate">
                     {selectedDrawing.name || selectedDrawing.title}
                   </h3>
                   <p className="text-xs text-slate-400 flex items-center gap-2 truncate">
-                    <span>Enser Ltd Consulting Engineers</span>
+                    <span>{selectedDrawing.author || activeProject?.name || ''}</span>
                     <span>•</span>
-                    <span>Job 2618 (BOV St. Venera)</span>
+                    <span>{activeProject?.code || ''}</span>
                     <span>•</span>
                     <span className="text-amber-400">{selectedDrawing.discipline || 'Engineering'}</span>
                     <span>•</span>
@@ -4051,7 +3946,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="bg-slate-900/90 p-2.5 rounded-xl border border-slate-800">
                       <span className="text-[10px] text-slate-500 uppercase font-semibold">Sheet Number</span>
-                      <p className="font-mono font-bold text-blue-400 mt-0.5">{selectedDrawing.document_number || '2618-S-ELE-01'}</p>
+                      <p className="font-mono font-bold text-blue-400 mt-0.5">{selectedDrawing.document_number || '—'}</p>
                     </div>
                     <div className="bg-slate-900/90 p-2.5 rounded-xl border border-slate-800 flex items-center justify-between">
                       <div>
@@ -4495,7 +4390,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   <input
                     value={docForm.document_number}
                     onChange={e => setDocForm(s => ({ ...s, document_number: e.target.value }))}
-                    placeholder="2618-L-LTG-01"
+                    placeholder="Drawing number"
                     className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-xl"
                   />
                 </div>
