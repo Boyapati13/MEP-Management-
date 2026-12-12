@@ -1,4 +1,5 @@
 import { Express } from "express";
+import { registerSpreadsheetImportRoutes } from "./spreadsheetImportRoutes";
 import { registerAuthController } from "../controllers/authController";
 import { registerUserController } from "../controllers/userController";
 import { registerOperationsController } from "../controllers/operationsController";
@@ -17,6 +18,7 @@ import { authRequired, hasProjectAccess } from "../middleware/auth";
 import { writeAudit } from "../services/auditService";
 
 export function registerAllServerRoutes(app: Express): void {
+  registerSpreadsheetImportRoutes(app, db, authRequired, hasProjectAccess);
   registerAuthController(app);
   registerUserController(app);
   registerOperationsController(app);
