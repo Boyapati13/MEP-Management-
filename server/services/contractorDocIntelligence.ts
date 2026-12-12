@@ -95,14 +95,14 @@ export function normalizeDate(str?: string): string | undefined {
   if (!str) return undefined;
   const cleaned = str.trim();
   // Match YYYY-MM-DD
-  if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) return cleaned;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) { const d = new Date(cleaned); return Number.isFinite(d.getTime()) && d.toISOString().slice(0,10) === cleaned ? cleaned : undefined; }
   // Match DD/MM/YYYY or DD-MM-YYYY
   const dmy = cleaned.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{4})$/);
   if (dmy) {
     const day = dmy[1].padStart(2, "0");
     const month = dmy[2].padStart(2, "0");
     const year = dmy[3];
-    return `${year}-${month}-${day}`;
+    return normalizeDate(`${year}-${month}-${day}`);
   }
   // Match Month DD, YYYY
   const parsed = Date.parse(cleaned);
@@ -236,7 +236,7 @@ export function extractContractorDocumentIntelligence(rawText: string, filename:
 
     // Main Contractor
     if (!mainContractor) {
-      const m = line.match(/^(?:main\s*contractor|prime\s*contractor|general\s*contractor|contractor)\s*[:\-–]\s*(.+)$/i);
+      const m = line.match(/^(?:main\s*contractor|prime\s*contractor|general\s*contractor)\s*[:\-–]\s*(.+)$/i);
       if (m && m[1].length > 2) {
         mainContractor = m[1].trim();
         excerpts["mainContractor"] = line;
@@ -369,26 +369,9 @@ export function extractContractorDocumentIntelligence(rawText: string, filename:
     else if (/[$]|\bUSD\b/i.test(rawText)) currency = "USD";
   }
 
-  // Clean fallback project name from filename only when no explicit title was found
-  if (!projectName) {
-    const cleanFn = filename.replace(/\.[^/.]+$/, "").replace(/[_\-]+/g, " ").trim();
-    if (cleanFn) {
-      projectName = cleanFn;
-      excerpts["projectName"] = `Derived from filename: ${filename}`;
-    }
-  }
-
-  // Extract real BOQ items first (never synthesizes fake rows)
+  // Contract metadata must be explicit, not inferred from filenames or partial BOQ totals.
   const tradesArray = Array.from(detectedTrades);
   const boqItems = extractBoqItemsFromText(rawText, filename, tradesArray, budget);
-  if (budget === undefined && boqItems.length > 0) {
-    const boqTotal = boqItems.reduce((sum, item) => sum + (Number(item.tender_amount) || 0), 0);
-    if (boqTotal > 0) {
-      budget = Math.round(boqTotal * 100) / 100;
-      excerpts["budget"] = `Sum of ${boqItems.length} parsed BOQ lines`;
-    }
-  }
-
   // Only mark High confidence when key fields actually came from the document
   const foundCount = [projectName, client, budget, startDate, endDate, location].filter(Boolean).length;
   const confidence: ExtractedContractorData["confidence"] =
@@ -478,7 +461,8 @@ export function extractBoqItemsFromText(
       const desc = row.description || row.itemdescription || row.scope || row.name || "";
       if (!desc || desc.length < 3 || /^total|subtotal/i.test(desc)) continue;
       const inferred = inferDisciplineAndSystem(desc, trades[0] || "MEP");
-      const qty = parseNumClean(row.tenderquantity || row.quantity || row.qty) || 1;
+      const qty = parseNumClean(row.tenderquantity || row.quantity || row.qty);
+      if (!(qty > 0) || !(row.unit || row.uom)) continue;
       const rate = parseNumClean(row.tenderrate || row.rate || row.unitrate || row.price);
       const amount = parseNumClean(row.tenderamount || row.amount || row.total || row.value) || (qty * rate);
       const calcRate = rate > 0 ? rate : (qty > 0 ? Math.round((amount / qty) * 100) / 100 : amount);
@@ -492,7 +476,7 @@ export function extractBoqItemsFromText(
         row.specifications ||
         row.notes ||
         row.remarks ||
-        `${disc} — ${sys} | ${desc} (Standard: BS EN / ASHRAE / IEC Compliant, UOM: ${uom})`;
+        "";
       items.push({
         item_number: row.itemnumber || row.itemno || row.item || row.code || `${items.length + 1}.01`,
         description: desc,
@@ -518,7 +502,8 @@ export function extractBoqItemsFromText(
       if (m) {
         const code = m[1];
         const desc = m[2].replace(/[\-–—:\s]+$/, "").trim();
-        const qty = m[3] ? parseFloat(m[3]) : 1;
+        const qty = m[3] ? parseFloat(m[3]) : 0;
+        if (!(qty > 0) || !m[4]) continue;
         const unit = m[4] || "";
         const amount = parseNumClean(m[5]);
         if (desc.length >= 5 && amount > 0) {
@@ -635,7 +620,7 @@ export function applyContractorIntelligenceAndVerify(
     projectId = crypto.randomUUID();
     const pCode = isMeaningfulValue(extracted.projectCode) ? extracted.projectCode! : "";
     const pBudget = typeof extracted.budget === "number" && extracted.budget > 0 ? extracted.budget : 0;
-    const pStart = extracted.startDate || now.split("T")[0];
+    const pStart = extracted.startDate || null;
     const pEnd = extracted.endDate || "";
     const pClient = isMeaningfulValue(extracted.client) ? extracted.client! : "";
     const pLocation = isMeaningfulValue(extracted.location) ? extracted.location! : "";
@@ -663,10 +648,10 @@ export function applyContractorIntelligenceAndVerify(
       extracted.scopeDescription || "",
       0,
       pCode || null,
-      extracted.currency || "EUR",
+      extracted.currency || null,
       pBudget,
-      extracted.contractType || "Lump Sum",
-      extracted.stage || "Construction",
+      extracted.contractType || null,
+      extracted.stage || null,
       pMain,
       pConsultant,
       pLocation,
@@ -712,7 +697,7 @@ export function applyContractorIntelligenceAndVerify(
   }
 
   let companyId: string | undefined;
-  let companyName = extracted.subcontractor || extracted.mainContractor;
+  let companyName = extracted.subcontractor;
   if (companyName) {
     const existingComp = db.prepare("SELECT id, name FROM companies WHERE LOWER(name)=LOWER(?)").get(companyName) as any;
     if (existingComp) {
@@ -755,7 +740,7 @@ export function applyContractorIntelligenceAndVerify(
         trade,
         `Complete MEP execution of ${trade} works according to approved contractor contract document.`,
         companyId || null,
-        extracted.budget ? Math.round(extracted.budget / extracted.trades.length) : 0,
+        0,
         "Planned",
         now
       );
@@ -780,9 +765,9 @@ export function applyContractorIntelligenceAndVerify(
   for (let idx = 0; idx < extracted.milestones.length; idx++) {
     const m = extracted.milestones[idx];
     const trade = m.trade || "General";
-    const wpId = wpMap.get(trade.toUpperCase()) || allCurrentWps[0]?.id || null;
-    const tStart = m.startDate || extracted.startDate || now.split("T")[0];
-    const tEnd = m.endDate || extracted.endDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+    const wpId = wpMap.get(trade.toUpperCase()) || null;
+    const tStart = m.startDate || null;
+    const tEnd = m.endDate || null;
     const existingTask = existingTasksByTitle.get(m.title.toLowerCase());
 
     if (!existingTask) {
@@ -797,7 +782,7 @@ export function applyContractorIntelligenceAndVerify(
         projectId,
         m.title,
         trade,
-        companyName || "MEP Site Team",
+        null,
         tStart,
         tEnd,
         0,
@@ -818,8 +803,8 @@ export function applyContractorIntelligenceAndVerify(
         WHERE id = ?
       `).run(
         trade,
-        m.startDate || extracted.startDate || null,
-        m.endDate || extracted.endDate || null,
+        m.startDate || null,
+        m.endDate || null,
         m.priority || "Medium",
         wpId,
         companyId || null,
@@ -828,17 +813,6 @@ export function applyContractorIntelligenceAndVerify(
       createdTasks.push({ id: existingTask.id, title: m.title, trade, status: existingTask.status || "Not Started" });
     }
   }
-
-  // Sequence Master Schedule tasks across the project's contract timeline by MEP phase
-  try {
-    const seqResult = resequenceProjectSchedule(db, projectId);
-    if (seqResult.tasks.length > 0) {
-      createdTasks.length = 0;
-      for (const t of seqResult.tasks) {
-        createdTasks.push({ id: t.id, title: t.title, trade: t.trade, status: t.status || "Not Started" });
-      }
-    }
-  } catch {}
 
   // 5. ARCHIVE OR UPDATE DOCUMENT IN REPOSITORY
   const baseDocName = fileMeta.name.replace(/\.[^/.]+$/, "");
@@ -857,7 +831,7 @@ export function applyContractorIntelligenceAndVerify(
     const nextRev = `Rev-${nextRevNum}`;
     db.prepare(`
       UPDATE documents
-      SET revision = ?, date_added = ?, attachment_name = ?, attachment_data = ?, uploaded_by = ?, status = 'Approved'
+      SET revision = ?, date_added = ?, attachment_name = ?, attachment_data = ?, uploaded_by = ?, status = 'Draft'
       WHERE id = ?
     `).run(nextRev, now, fileMeta.name, dataUrl, userId, documentId);
   } else {
@@ -877,7 +851,7 @@ export function applyContractorIntelligenceAndVerify(
       fileMeta.name,
       dataUrl,
       userId,
-      "Approved",
+      "Draft",
       "Internal"
     );
   }
@@ -936,14 +910,14 @@ export function applyContractorIntelligenceAndVerify(
   `);
 
   const todayIso = now.split("T")[0];
-  const reqDateIso = extracted.startDate || new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0];
+  const reqDateIso = null;
 
   for (const bItem of boqToInsert) {
     const descKey = bItem.description.toLowerCase();
     const specText =
       bItem.specification ||
       `${bItem.discipline} — ${bItem.system} | ${bItem.description} (BOQ #${bItem.item_number}, UOM: ${bItem.unit})`;
-    const wpIdForTrade = wpMap.get((bItem.discipline || "").toUpperCase()) || allCurrentWps[0]?.id || null;
+    const wpIdForTrade = wpMap.get((bItem.discipline || "").toUpperCase()) || null;
     const existingBoqId = existingBoqByDesc.get(descKey);
 
     if (!existingBoqId) {
@@ -1004,7 +978,7 @@ export function applyContractorIntelligenceAndVerify(
           bItem.item_number,
           bId,
           bItem.item_number,
-          companyName || "Approved MEP Vendor",
+          null,
           wpIdForTrade,
           userId,
           "Draft"
@@ -1145,7 +1119,7 @@ export function applyContractorIntelligenceAndVerify(
       packages: verifiedWps.map(w => ({ id: w.id, code: w.code, name: w.name, discipline: w.discipline }))
     },
     programme_tasks: {
-      status: verifiedDoc ? "VERIFIED" : "FAILED",
+      status: verifiedTasks.length ? "VERIFIED" : "SKIPPED",
       count: verifiedTasks.length,
       tasks: verifiedTasks.map(t => ({ id: t.id, title: t.title, trade: t.trade, status: t.status }))
     },
@@ -1156,9 +1130,9 @@ export function applyContractorIntelligenceAndVerify(
       category: "Contract & Legal"
     },
     overall_readiness: {
-      status: projectVerified && verifiedDoc ? "READY" : "PARTIAL",
-      percentage: 100,
-      summary: `Contractor document processed successfully. Complete information populated across Project Master (${fieldsUpdated.length} fields), Company Directory, ${verifiedWps.length} Work Packages, and ${verifiedTasks.length} Schedule Tasks.`
+      status: "PARTIAL",
+      percentage: 0,
+      summary: `Contractor document stored; review required. Records available across Project Master (${fieldsUpdated.length} fields), Company Directory, ${verifiedWps.length} Work Packages, and ${verifiedTasks.length} Schedule Tasks.`
     }
   };
 
