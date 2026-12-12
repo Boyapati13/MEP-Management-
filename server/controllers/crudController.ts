@@ -1111,160 +1111,33 @@ export function registerCrudController(app: Express): void {
         )
       `);
 
-      db.prepare("DELETE FROM tasks WHERE project_id = ?").run(projectId);
-
+      const linked = db.prepare("SELECT boq_item_id FROM tasks WHERE project_id=? AND boq_item_id IS NOT NULL").all(projectId) as any[];
+      const seen = new Set(linked.map(row => String(row.boq_item_id)));
       let converted = 0;
-      for (const item of boqItems) {
-        const num = String(item.item_number || '').trim();
-        const desc = String(item.description || '').trim();
-
-        // Work Package logic
-        let wpId = 'wp-02';
-        if (num.startsWith('1.') || num.startsWith('2.') || num.startsWith('3.') || num.startsWith('4.') || num.startsWith('5.')) {
-          wpId = 'wp-01';
-        } else if (num.startsWith('E-01') || num.startsWith('E-02')) {
-          wpId = 'wp-02';
-        } else if (num.startsWith('E-03') || num.startsWith('E-04') || num.startsWith('E-05') || num.startsWith('E-06') || num.startsWith('E-07')) {
-          wpId = 'wp-03';
-        } else if (num.startsWith('E-08.09') || num.startsWith('E-08.13') || num.startsWith('E-08.14') || num.startsWith('E-08.15') || num.startsWith('E-08.16') || num.startsWith('E-10') || num.startsWith('E-11') || num.startsWith('E-12') || num.startsWith('E-14')) {
-          wpId = 'wp-04';
-        } else if (num.startsWith('E-08.01') || num.startsWith('E-08.02') || num.startsWith('E-08.03') || num.startsWith('E-08.04') || num.startsWith('E-08.05') || num.startsWith('E-08.06') || num.startsWith('E-08.08') || num.startsWith('E-15') || num.startsWith('E-16')) {
-          wpId = 'wp-05';
-        } else if (num.startsWith('E-17')) {
-          wpId = 'wp-03';
-        } else if (num.startsWith('E-18') || num.startsWith('E-20') || num.startsWith('E-22')) {
-          wpId = 'wp-02';
-        } else if (num.startsWith('D-01') || num.startsWith('D-02') || num.startsWith('D-03') || num.startsWith('D-04') || num.startsWith('D-05') || num.startsWith('D-06') || num.startsWith('D-07') || num.startsWith('D-08') || num.startsWith('D-09') || num.startsWith('D-23')) {
-          wpId = 'wp-06';
-        } else if (num.startsWith('D-12') || num.startsWith('D-13') || num.startsWith('D-14') || num.startsWith('D-16') || num.startsWith('D-17') || num.startsWith('D-19')) {
-          wpId = 'wp-07';
-        } else if (num.startsWith('UPS')) {
-          wpId = 'wp-08';
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const item of boqItems) {
+          if (seen.has(String(item.id))) continue;
+          const num = String(item.item_number || "").trim();
+          const desc = String(item.description || "").trim();
+          if (!desc) continue;
+          insertTask.run(crypto.randomUUID(), projectId, num ? `[${num}] ${desc}` : desc,
+            item.discipline || null, null, null, null, null, 0, 0, "Pending", "Medium",
+            0, 0, null, null, num || null, item.id,
+            `${desc}${item.tender_quantity != null && item.unit ? ` (Quantity: ${item.tender_quantity} ${item.unit})` : ""}`);
+          seen.add(String(item.id));
+          converted++;
         }
-
-        // Drawing Ref logic
-        let dwgRef = '2618-S-ELE-01';
-        if (num.startsWith('E-01') || num.startsWith('E-02') || num.startsWith('E-03') || num.startsWith('E-05') || num.startsWith('E-06') || num.startsWith('E-07') || num.startsWith('UPS')) {
-          dwgRef = '2618-S-ELE-01';
-        } else if (num.startsWith('E-08.01') || num.startsWith('E-08.02') || num.startsWith('E-08.03') || num.startsWith('E-08.04') || num.startsWith('E-08.05') || num.startsWith('E-08.06') || num.startsWith('E-08.08') || num.startsWith('E-15') || num.startsWith('E-16')) {
-          dwgRef = '2618-L-LTG-01';
-        } else if (num.startsWith('E-08.09') || num.startsWith('E-08.13') || num.startsWith('E-08.14') || num.startsWith('E-08.15') || num.startsWith('E-08.16') || num.startsWith('E-10') || num.startsWith('E-11') || num.startsWith('E-12') || num.startsWith('E-14')) {
-          dwgRef = '2618-L-PWR-01';
-        } else if (num.startsWith('D-')) {
-          dwgRef = '2618-L-DTA-01';
-        } else if (num.includes('17.08') || num.includes('17.09') || num.includes('17.10') || num.includes('17.11')) {
-          dwgRef = '2618-L-SEC-01';
-        } else if (num.startsWith('1.') || num.startsWith('2.') || num.startsWith('3.') || num.startsWith('4.') || num.startsWith('5.') || num.startsWith('E-17') || num.startsWith('E-19')) {
-          dwgRef = '2618-L-CON-01';
-        }
-
-        // Trade & Assignee
-        let trade = 'Electrical';
-        let assignee = 'David Sterling';
-        let priority = 'Medium';
-        let progress = 0;
-        let status = 'Pending';
-        let start = '2026-06-01';
-        let end = '2026-06-25';
-
-        if (wpId === 'wp-01') {
-          trade = 'Management';
-          assignee = 'David Sterling';
-          progress = 100;
-          status = 'Completed';
-          priority = 'High';
-          start = '2026-05-02';
-          end = '2026-05-18';
-        } else if (wpId === 'wp-02') {
-          trade = 'Electrical';
-          assignee = 'Lucas Vance';
-          progress = 35;
-          status = 'In Progress';
-          priority = 'Critical';
-          start = '2026-05-20';
-          end = '2026-07-15';
-        } else if (wpId === 'wp-03') {
-          trade = 'Containment';
-          assignee = 'Marcus Brody';
-          progress = 80;
-          status = 'In Progress';
-          priority = 'High';
-          start = '2026-05-15';
-          end = '2026-06-30';
-        } else if (wpId === 'wp-04') {
-          trade = 'Electrical';
-          assignee = 'Marcus Brody';
-          progress = 45;
-          status = 'In Progress';
-          priority = 'Medium';
-          start = '2026-06-05';
-          end = '2026-07-25';
-        } else if (wpId === 'wp-05') {
-          trade = 'Lighting';
-          assignee = 'Lucas Vance';
-          progress = 30;
-          status = 'In Progress';
-          priority = 'Medium';
-          start = '2026-06-12';
-          end = '2026-08-05';
-        } else if (wpId === 'wp-06') {
-          trade = 'ELV/Data';
-          assignee = 'Elena Rossi';
-          progress = 35;
-          status = 'In Progress';
-          priority = 'High';
-          start = '2026-06-15';
-          end = '2026-08-10';
-        } else if (wpId === 'wp-07') {
-          trade = 'AV/Sound';
-          assignee = 'Elena Rossi';
-          progress = 15;
-          status = 'In Progress';
-          priority = 'Medium';
-          start = '2026-07-01';
-          end = '2026-08-20';
-        } else if (wpId === 'wp-08') {
-          trade = 'UPS Specialist';
-          assignee = 'Lucas Vance';
-          progress = 0;
-          status = 'Pending';
-          priority = 'Critical';
-          start = '2026-07-20';
-          end = '2026-08-30';
-        }
-
-        const taskId = crypto.randomUUID();
-        const title = `[${num}] ${desc}`;
-        const duration = 14;
-
-        insertTask.run(
-          taskId,
-          projectId,
-          title,
-          trade,
-          assignee,
-          start,
-          end,
-          duration,
-          progress,
-          progress,
-          status,
-          priority,
-          0,
-          0,
-          wpId,
-          dwgRef,
-          num,
-          item.id,
-          `${desc} (BOQ Item #${num}, Qty: ${item.tender_quantity || 1} ${item.unit || 'Item'})`
-        );
-        converted++;
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
       }
 
       writeAudit(req.user!.user_id, "tasks", projectId, projectId, "convert_boq_to_tasks", null, { converted_count: converted });
       res.json({
         ok: true,
-        message: `Successfully converted ${converted} BOQ items into individual WBS tasks!`,
+        message: `Created ${converted} new BOQ-linked tasks. Existing tasks preserved; dates and assignments require planning.`,
         converted_count: converted,
         project_id: projectId
       });
