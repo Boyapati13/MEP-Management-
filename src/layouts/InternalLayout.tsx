@@ -305,11 +305,7 @@ export function InternalLayout({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="font-semibold text-sm text-white tracking-tight truncate">MEP FieldHub</span>
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700">
-                  ERP
-                </span>
               </div>
-              <div className="text-[10px] text-slate-400 truncate">Engineering &amp; Construction</div>
             </div>
           </div>
           <button
@@ -325,20 +321,20 @@ export function InternalLayout({
         <div className="p-3 border-b border-slate-800/80 bg-slate-900/40 space-y-2">
           <div className="flex items-center justify-between">
             <label htmlFor="sidebar-project-select" className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Project Context
+              Project
             </label>
             <div className="flex items-center gap-1.5">
               {activeProject?.code && (
                 <span className="text-[10px] font-mono text-blue-400">{activeProject.code}</span>
               )}
-              <button
+              {['Admin', 'ProjectManager'].includes(role) && <button
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('open-create-project'))}
                 className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold transition-colors cursor-pointer"
                 title="Create New Project"
               >
-                + New Project
-              </button>
+                + New
+              </button>}
             </div>
           </div>
           <select
@@ -347,35 +343,14 @@ export function InternalLayout({
             onChange={(e) => onSelectProject(e.target.value)}
             className="w-full text-xs font-medium border border-slate-700/90 rounded px-2.5 py-2 bg-[#090d16] text-slate-100 focus:outline-none focus:border-blue-500"
           >
-            <option value="">All Assigned Projects (Portfolio)</option>
+            <option value="">All projects</option>
             {projects.map((p: any) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
             ))}
           </select>
-          <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                onNavigate('technical', 'documents');
-                setMobileMenuOpen(false);
-              }}
-              className="px-2 py-1.5 rounded bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px] font-semibold text-center transition-colors cursor-pointer truncate"
-            >
-              Drawings &amp; Docs
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onNavigate('dashboard', 'admin-hierarchy');
-                setMobileMenuOpen(false);
-              }}
-              className="px-2 py-1.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[10px] font-semibold text-center transition-colors cursor-pointer truncate"
-            >
-              Admin &amp; Hierarchy
-            </button>
-          </div>
+
         </div>
 
         {/* Hierarchical Module Tree Navigation */}
@@ -388,6 +363,9 @@ export function InternalLayout({
             const domainRoutes = ROUTE_ITEMS.filter(
               (r) => r.domain === domain.id && (!r.allowedRoles || r.allowedRoles.includes(role))
             );
+            const primary = new Set(['dashboard','projects','project-detail','boq','procurement','inventory','change_orders','tasks','messages','workforce','workers','updates','progress','documents','rfis','submittals','inspections','punchlist','risks','actions','decisions','admin-profile','users','companies']);
+            const mainRoutes = domainRoutes.filter(r => primary.has(r.id) || r.id === activeRoute);
+            const otherRoutes = domainRoutes.filter(r => !mainRoutes.includes(r));
 
             return (
               <div key={domain.id}>
@@ -419,7 +397,7 @@ export function InternalLayout({
 
                 {isExpanded && domainRoutes.length > 0 && (
                   <div className="mt-0.5 mb-2 ml-[22px] pl-3 border-l border-white/10 space-y-px">
-                    {domainRoutes.map((route) => {
+                    {mainRoutes.map((route) => {
                       const isRouteActive = activeRoute === route.id;
                       return (
                         <button
@@ -440,6 +418,7 @@ export function InternalLayout({
                         </button>
                       );
                     })}
+                    {otherRoutes.length > 0 && <details className="text-xs text-slate-400"><summary className="cursor-pointer px-2.5 py-2 hover:text-white">More tools</summary>{otherRoutes.map(route => <button key={route.id} type="button" className="block w-full text-left px-2.5 py-1.5 rounded hover:bg-white/5 hover:text-white" onClick={() => { onNavigate(domain.id, route.id); setMobileMenuOpen(false); }}>{route.label}</button>)}</details>}
                   </div>
                 )}
               </div>
@@ -573,18 +552,19 @@ export function InternalLayout({
           <button
             type="button"
             onClick={() => {
-              onNavigate('dashboard', 'admin-hierarchy');
+              onNavigate('settings', 'admin-profile');
               setMobileMenuOpen(false);
             }}
             className="flex items-center gap-2.5 min-w-0 text-left hover:bg-slate-800/70 p-1 rounded-lg transition-colors flex-1 cursor-pointer"
-            title="Open Admin Profile & Command Hierarchy"
+            disabled={!["Admin", "ProjectManager"].includes(role)}
+            title="Profile"
           >
             <div className="w-7 h-7 rounded bg-blue-600/20 border border-blue-500/40 text-blue-300 flex items-center justify-center text-xs font-bold flex-shrink-0">
               {(user?.name || user?.username || 'U').charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-100 truncate">{user?.name || user?.username}</div>
-              <div className="text-[10px] text-amber-400 font-medium truncate">{role} • View Hierarchy</div>
+              <div className="text-[10px] text-amber-400 font-medium truncate">{role}</div>
             </div>
           </button>
           <button
@@ -624,19 +604,7 @@ export function InternalLayout({
                   </span>
                 </nav>
 
-                {activeProject && (
-                  <div className="hidden 2xl:flex items-center gap-2 ml-2 pl-2.5 border-l border-slate-200 dark:border-slate-700 text-xs flex-shrink-0">
-                    <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-2 py-0.5 truncate max-w-[160px] 2xl:max-w-[220px]">
-                      <ShieldCheck size={12} className="text-blue-600 dark:text-blue-400 flex-shrink-0" />
-                      <span className="truncate">{activeProject.name}</span>
-                    </span>
-                    {activeProject.budget !== undefined && Number(activeProject.budget) > 0 && (
-                      <span className="hidden 2xl:inline-flex items-center gap-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded px-2 py-0.5 flex-shrink-0">
-                        {formatMoney(activeProject.budget, activeProject.currency)}
-                      </span>
-                    )}
-                  </div>
-                )}
+
               </div>
 
               {/* Right: Live Sync Status, Language/RTL, Quick Module Jump (Ctrl+K), Correspondence, Display, Copilot */}
@@ -660,7 +628,7 @@ export function InternalLayout({
                   title="Jump to module (Ctrl+K)"
                 >
                   <Search size={13} />
-                  <span>Go to module...</span>
+                  <span>Search</span>
                   <kbd className="text-[10px] font-mono px-1.5 py-0.2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-500">
                     Ctrl K
                   </kbd>
@@ -671,7 +639,7 @@ export function InternalLayout({
                     type="button"
                     onClick={() => setNotifOpen(o => !o)}
                     className="relative inline-flex items-center justify-center h-8 w-8 rounded bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
-                    title="Live Notifications"
+                    title="Notifications"
                     aria-label="Live Notifications"
                   >
                     <Bell size={14} />
@@ -684,7 +652,7 @@ export function InternalLayout({
                   {notifOpen && (
                     <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-2xl z-50 overflow-hidden">
                       <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-900 dark:text-white">Live Site Notifications</span>
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">Notifications</span>
                         <button
                           type="button"
                           onClick={async () => {
@@ -728,32 +696,6 @@ export function InternalLayout({
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onNavigate('delivery', 'messages')}
-                  className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded text-xs font-medium border transition-colors ${
-                    activeRoute === 'messages'
-                      ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
-                      : 'bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                  }`}
-                  title="Project Messages & Correspondence"
-                  aria-label="Project Messages & Correspondence"
-                >
-                  <MessageSquare size={13} className="text-blue-600 dark:text-blue-400 flex-shrink-0" />
-                  <span className="hidden xl:inline">Correspondence</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setAppearanceModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded text-xs font-medium bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
-                  title="Display & Theme Preferences"
-                  aria-label="Display & Theme Preferences"
-                >
-                  <Palette size={13} className="text-slate-500 flex-shrink-0" />
-                  <span className="hidden xl:inline">Display</span>
-                </button>
-
                 {onOpenAssistant && (
                   <button
                     onClick={onOpenAssistant}
@@ -761,33 +703,13 @@ export function InternalLayout({
                     title="Open MEP Engineering Copilot"
                   >
                     <Sparkles size={13} className="flex-shrink-0" />
-                    <span className="hidden sm:inline">Engineering AI</span>
+                    <span className="hidden sm:inline">Octo</span>
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Domain Sub-Module Tab Strip (mobile/tablet only — desktop uses the sidebar to avoid duplicate menus) */}
-            {subRoutes.length > 0 && (
-              <div className="lg:hidden flex items-center gap-1 overflow-x-auto no-scrollbar pt-1 border-t border-slate-100 dark:border-slate-800/80">
-                {subRoutes.map((r) => {
-                  const active = r.id === activeRoute;
-                  return (
-                    <button
-                      key={r.id}
-                      onClick={() => onNavigate(activeDomain, r.id)}
-                      className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap transition-colors flex-shrink-0 ${
-                        active
-                          ? 'bg-slate-900 dark:bg-blue-600 text-white font-semibold'
-                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {r.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+
           </div>
         </header>
 
@@ -812,7 +734,7 @@ export function InternalLayout({
           }`}
         >
           <LayoutDashboard size={17} />
-          <span>Overview</span>
+          <span>Home</span>
         </button>
 
         <button
@@ -822,7 +744,7 @@ export function InternalLayout({
           }`}
         >
           <Truck size={17} />
-          <span>Delivery</span>
+          <span>Work</span>
         </button>
 
         <button
@@ -840,7 +762,7 @@ export function InternalLayout({
           className="flex flex-col items-center gap-0.5 py-1 px-2 rounded text-[10px] font-medium text-slate-400"
         >
           <Menu size={17} />
-          <span>Modules</span>
+          <span>More</span>
         </button>
       </nav>
 
