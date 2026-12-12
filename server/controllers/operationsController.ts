@@ -336,16 +336,25 @@ export function registerOperationsController(app: Express): void {
       return;
     }
     const id = req.params.id;
+    if (!db.prepare("SELECT id FROM projects WHERE id=?").get(id)) {
+      res.status(404).json({ error: "Project not found" });
+      return;
+    }
+    let transactionOpen = false;
+    try {
+      db.exec("BEGIN IMMEDIATE");
+      transactionOpen = true;
+      db.exec("PRAGMA defer_foreign_keys = ON");
     db.prepare("DELETE FROM project_memberships WHERE project_id=?").run(id);
     db.prepare("DELETE FROM project_companies WHERE project_id=?").run(id);
     db.prepare("DELETE FROM notifications WHERE project_id=?").run(id);
-    try { db.prepare("DELETE FROM clarification_messages WHERE clarification_id IN (SELECT id FROM clarifications WHERE project_id=?)").run(id); } catch {}
-    try { db.prepare("DELETE FROM clarifications WHERE project_id=?").run(id); } catch {}
-    try { db.prepare("DELETE FROM progress_submissions WHERE project_id=?").run(id); } catch {}
-    try { db.prepare("DELETE FROM progress_reports WHERE project_id=?").run(id); } catch {}
-    try { db.prepare("DELETE FROM document_transmittals WHERE project_id=?").run(id); } catch {}
-    try { db.prepare("DELETE FROM transmittals WHERE project_id=?").run(id); } catch {}
-    try { db.prepare("DELETE FROM work_packages WHERE project_id=?").run(id); } catch {}
+    db.prepare("DELETE FROM clarification_messages WHERE clarification_id IN (SELECT id FROM clarifications WHERE project_id=?)").run(id);
+    db.prepare("DELETE FROM clarifications WHERE project_id=?").run(id);
+    db.prepare("DELETE FROM progress_submissions WHERE project_id=?").run(id);
+    db.prepare("DELETE FROM progress_reports WHERE project_id=?").run(id);
+    db.prepare("DELETE FROM document_transmittals WHERE project_id=?").run(id);
+    db.prepare("DELETE FROM transmittals WHERE project_id=?").run(id);
+    db.prepare("DELETE FROM work_packages WHERE project_id=?").run(id);
     // A few TABLE_CONFIG keys (e.g. "drawings", "daily_logs") are URL
     // aliases for a real table under a different name ("documents",
     // "dailylogs") rather than real tables of their own - resolve those
@@ -355,11 +364,19 @@ export function registerOperationsController(app: Express): void {
       realTables.add(table === "drawings" ? "documents" : table === "daily_logs" ? "dailylogs" : table === "boq" ? "boq_items" : table === "wbs" ? "wbs_items" : table === "actions" ? "project_actions" : table === "decisions" ? "project_decisions" : table === "project_risks" ? "risks" : table);
     }
     for (const table of realTables) {
-      try { db.prepare(`DELETE FROM ${table} WHERE project_id=?`).run(id); } catch {}
+      const columns = db.prepare(`PRAGMA table_info("${table.replace(/"/g, '""')}")`).all() as any[];
+      if (columns.some(c => c.name === "project_id")) db.prepare(`DELETE FROM "${table.replace(/"/g, '""')}" WHERE project_id=?`).run(id);
     }
     db.prepare("DELETE FROM projects WHERE id=?").run(id);
+      db.exec("COMMIT");
+      transactionOpen = false;
     writeAudit(req.user!.user_id, "projects", id, id, "delete");
     res.json({ ok: true });
+    } catch (error) {
+      if (transactionOpen) db.exec("ROLLBACK");
+      console.error("Project deletion rolled back", error);
+      res.status(409).json({ error: "Project could not be deleted safely. No partial deletion was committed." });
+    }
   });
 
   // Portfolio Dashboard
