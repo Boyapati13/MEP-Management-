@@ -17,6 +17,7 @@ import { spawn, ChildProcess } from 'child_process';
 import * as http from 'http';
 import * as path from 'path';
 import * as fs from 'fs';
+const expectedVersion = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')).version;
 
 // ─── Test Harness ─────────────────────────────────────────────────────────────
 let serverProcess: ChildProcess;
@@ -138,7 +139,7 @@ async function testHealthAndReadiness() {
   const health = await req('GET', '/api/health');
   assert(health.status === 200, 'HEALTH: /api/health returns 200');
   assert(health.body?.status === 'ok', 'HEALTH: status field is ok');
-  assert(health.body?.version === '1.4.1', 'HEALTH: version is 1.4.1');
+  assert(health.body?.version === expectedVersion, `HEALTH: version is ${expectedVersion}`);
 
   const ready = await req('GET', '/api/ready');
   assert(ready.status === 200, 'READY: /api/ready returns 200');
@@ -671,7 +672,7 @@ async function testAuditTrailWrites(adminToken: string) {
 async function testApiVersionConsistency() {
   console.log('\n[GROUP-19] API Version Consistency');
   const health = await req('GET', '/api/health');
-  assert(health.body?.version === '1.4.1', 'VERSION: /api/health returns version 1.4.1');
+  assert(health.body?.version === expectedVersion, `VERSION: /api/health returns version ${expectedVersion}`);
 }
 
 async function testCORSHeaders() {
