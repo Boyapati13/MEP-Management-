@@ -9,7 +9,6 @@ import {
 } from '../app/routes';
 import { AppearanceModal, AppearanceSettings } from '../components/AppearanceModal';
 import { api } from '../api';
-import { LiveSyncStatusPill } from '../components/OdooAssemblyKit';
 import { useRealtimeRefresh, useRealtimeStatus } from '../hooks/useRealtimeRefresh';
 import { AppLocale, applyLocale, getSavedLocale, formatMoney, tLabel, tDomain } from '../utils/i18n';
 
@@ -654,11 +653,6 @@ export function InternalLayout({
                   <option value="es">ES</option>
                   <option value="fr">FR</option>
                 </select>
-                <LiveSyncStatusPill
-                  labelLive={tLabel(locale, 'liveSync')}
-                  labelSyncing={tLabel(locale, 'syncing')}
-                />
-
                 <button
                   type="button"
                   onClick={() => setCommandOpen(true)}
@@ -802,7 +796,7 @@ export function InternalLayout({
           {!isOnline && (
             <div className="mb-3 px-3.5 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-medium flex items-center gap-2">
               <WifiOff size={14} className="flex-shrink-0" />
-              <span>Offline — Working locally; live sync will resume automatically when connection returns.</span>
+              <span>Connection unavailable — verify that changes have been saved before leaving this page.</span>
             </div>
           )}
           {children}

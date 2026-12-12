@@ -246,6 +246,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
 
   // Record Site Material Receipt & Missing/Shortage on a Material Request
   app.post('/api/material_requests/:id/receive', authRequired, (req: Request, res: Response) => {
+    let transactionOpen = false;
     try {
       const user = req.user!;
       if (user.role === 'Client') {
@@ -263,18 +264,35 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       }
 
       const body = req.body || {};
-      const orderedQty = Number(mr.quantity ?? 1);
-      const receivedQty = Number(body.received_quantity ?? 0);
-      const missingQty = body.missing_quantity !== undefined && body.missing_quantity !== ''
-        ? Math.max(0, Number(body.missing_quantity))
-        : Math.max(0, orderedQty - receivedQty);
-      if (!Number.isFinite(receivedQty) || receivedQty < 0 || !Number.isFinite(missingQty) || missingQty < 0) {
-        res.status(400).json({ error: 'received_quantity and missing_quantity must be non-negative numbers' });
+      const orderedQty = Number(mr.quantity);
+      const receivedQty = Number(body.received_quantity);
+      if (!Number.isFinite(orderedQty) || orderedQty <= 0 || !Number.isFinite(receivedQty) || receivedQty <= 0) {
+        res.status(400).json({ error: 'Valid positive ordered and shipment quantities required' });
         return;
       }
-
+      const note = String(body.delivery_note_ref || '').trim();
+      if (!note) {
+        res.status(400).json({ error: 'Delivery note reference required' });
+        return;
+      }
+      db.exec('BEGIN IMMEDIATE');
+      transactionOpen = true;
+      const previous = db.prepare(`SELECT COALESCE(SUM(received_quantity),0) AS qty FROM site_material_receipts WHERE project_id=? AND (material_request_id=? OR (po_id IS NOT NULL AND po_id=?))`).get(mr.project_id, mr.id, mr.po_id || null) as any;
+      const duplicate = db.prepare(`SELECT id FROM site_material_receipts WHERE project_id=? AND delivery_note_ref=? AND (material_request_id=? OR (po_id IS NOT NULL AND po_id=?))`).get(mr.project_id, note, mr.id, mr.po_id || null);
+      if (duplicate) {
+        db.exec('ROLLBACK'); transactionOpen = false;
+        res.status(409).json({ error: 'Delivery note already recorded for this order' });
+        return;
+      }
+      const cumulativeQty = Number(previous.qty) + receivedQty;
+      if (cumulativeQty > orderedQty + 0.00000001) {
+        db.exec('ROLLBACK'); transactionOpen = false;
+        res.status(400).json({ error: 'Shipment exceeds remaining order quantity' });
+        return;
+      }
+      const missingQty = Math.max(0, orderedQty - cumulativeQty);
       const storageLocation = body.storage_location || mr.storage_location || 'Site Store';
-      const deliveryNoteRef = body.delivery_note_ref || '';
+      const deliveryNoteRef = note;
       const discrepancyReason = body.discrepancy_reason || '';
       const now = new Date().toISOString();
       const receivedDate = body.received_date || now.slice(0, 10);
@@ -290,7 +308,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         WHERE id = ?
       `).run(
         nextStatus,
-        receivedQty,
+        cumulativeQty,
         missingQty,
         storageLocation,
         deliveryNoteRef || null,
@@ -306,7 +324,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
           SET status = ?, actual_delivery_date = ?, received_quantity = ?, missing_quantity = ?,
               storage_location = ?, delivery_note_ref = ?, discrepancy_reason = ?
           WHERE id = ?
-        `).run(nextStatus, receivedDate, receivedQty, missingQty, storageLocation, deliveryNoteRef || null, discrepancyReason || null, mr.po_id);
+        `).run(nextStatus, receivedDate, cumulativeQty, missingQty, storageLocation, deliveryNoteRef || null, discrepancyReason || null, mr.po_id);
       }
 
       if (mr.boq_reference) {
@@ -314,7 +332,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
           UPDATE procurement_items
           SET delivered_quantity = ?, outstanding_quantity = ?, actual_delivery = ?, storage_location = ?, status = ?
           WHERE project_id = ? AND boq_reference = ?
-        `).run(receivedQty, missingQty, receivedDate, storageLocation, nextStatus, mr.project_id, mr.boq_reference);
+        `).run(cumulativeQty, missingQty, receivedDate, storageLocation, nextStatus, mr.project_id, mr.boq_reference);
       }
 
       const receiptId = crypto.randomUUID();
@@ -375,6 +393,8 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         writeAudit(user.user_id, 'inventory_items', invId, mr.project_id, 'grn_in', null, { material: matLabel, receivedQty });
       }
 
+      db.exec('COMMIT');
+      transactionOpen = false;
       res.status(201).json({
         ok: true,
         status: nextStatus,
@@ -382,12 +402,14 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         receipt: db.prepare('SELECT * FROM site_material_receipts WHERE id = ?').get(receiptId),
       });
     } catch (err: any) {
+      if (transactionOpen) db.exec('ROLLBACK');
       res.status(500).json({ error: err.message });
     }
   });
 
   // Record Site Material Receipt & Missing/Shortage directly on a Purchase Order
   app.post('/api/purchase_orders/:id/receive', authRequired, (req: Request, res: Response) => {
+    let transactionOpen = false;
     try {
       const user = req.user!;
       if (user.role === 'Client') {
@@ -405,13 +427,35 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       }
 
       const body = req.body || {};
-      const orderedQty = Number(body.ordered_quantity ?? po.quantity ?? 1);
-      const receivedQty = Number(body.received_quantity ?? 0);
-      const missingQty = body.missing_quantity !== undefined && body.missing_quantity !== ''
-        ? Math.max(0, Number(body.missing_quantity))
-        : Math.max(0, orderedQty - receivedQty);
+      const orderedQty = Number(po.quantity);
+      const receivedQty = Number(body.received_quantity);
+      if (!Number.isFinite(orderedQty) || orderedQty <= 0 || !Number.isFinite(receivedQty) || receivedQty <= 0) {
+        res.status(400).json({ error: 'Valid positive ordered and shipment quantities required' });
+        return;
+      }
+      const note = String(body.delivery_note_ref || '').trim();
+      if (!note) {
+        res.status(400).json({ error: 'Delivery note reference required' });
+        return;
+      }
+      db.exec('BEGIN IMMEDIATE');
+      transactionOpen = true;
+      const previous = db.prepare(`SELECT COALESCE(SUM(received_quantity),0) AS qty FROM site_material_receipts WHERE project_id=? AND po_id=?`).get(po.project_id, po.id) as any;
+      const duplicate = db.prepare(`SELECT id FROM site_material_receipts WHERE project_id=? AND delivery_note_ref=? AND po_id=?`).get(po.project_id, note, po.id);
+      if (duplicate) {
+        db.exec('ROLLBACK'); transactionOpen = false;
+        res.status(409).json({ error: 'Delivery note already recorded for this order' });
+        return;
+      }
+      const cumulativeQty = Number(previous.qty) + receivedQty;
+      if (cumulativeQty > orderedQty + 0.00000001) {
+        db.exec('ROLLBACK'); transactionOpen = false;
+        res.status(400).json({ error: 'Shipment exceeds remaining order quantity' });
+        return;
+      }
+      const missingQty = Math.max(0, orderedQty - cumulativeQty);
       const storageLocation = body.storage_location || po.storage_location || 'Site Store';
-      const deliveryNoteRef = body.delivery_note_ref || '';
+      const deliveryNoteRef = note;
       const discrepancyReason = body.discrepancy_reason || '';
       const now = new Date().toISOString();
       const receivedDate = body.received_date || now.slice(0, 10);
@@ -425,14 +469,14 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         SET status = ?, actual_delivery_date = ?, received_quantity = ?, missing_quantity = ?,
             storage_location = ?, delivery_note_ref = ?, discrepancy_reason = ?
         WHERE id = ?
-      `).run(nextStatus, receivedDate, receivedQty, missingQty, storageLocation, deliveryNoteRef || null, discrepancyReason || null, po.id);
+      `).run(nextStatus, receivedDate, cumulativeQty, missingQty, storageLocation, deliveryNoteRef || null, discrepancyReason || null, po.id);
 
       db.prepare(`
         UPDATE material_requests
         SET status = ?, received_quantity = ?, missing_quantity = ?, storage_location = ?,
             delivery_note_ref = ?, discrepancy_reason = ?, received_by = ?, received_at = ?
         WHERE po_id = ?
-      `).run(nextStatus, receivedQty, missingQty, storageLocation, deliveryNoteRef || null, discrepancyReason || null, user.name || user.user_id, now, po.id);
+      `).run(nextStatus, cumulativeQty, missingQty, storageLocation, deliveryNoteRef || null, discrepancyReason || null, user.name || user.user_id, now, po.id);
 
       const receiptId = crypto.randomUUID();
       db.prepare(`
@@ -488,6 +532,8 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         writeAudit(user.user_id, 'inventory_items', invId, po.project_id, 'grn_in', null, { material: matLabel, receivedQty });
       }
 
+      db.exec('COMMIT');
+      transactionOpen = false;
       res.status(201).json({
         ok: true,
         status: nextStatus,
@@ -495,6 +541,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         receipt: db.prepare('SELECT * FROM site_material_receipts WHERE id = ?').get(receiptId),
       });
     } catch (err: any) {
+      if (transactionOpen) db.exec('ROLLBACK');
       res.status(500).json({ error: err.message });
     }
   });
