@@ -52,7 +52,8 @@ function placeholders(n: number): string {
 function resolveContext(req: Request, res: Response): { projectId: string; user: AuthenticatedUser; channels: Channel[] } | null {
   const user = req.user!;
   const rawProjectId = cleanParam(req.params.projectId);
-  const projectId = rawProjectId || "bov-st-venera-2618";
+  const projectId = rawProjectId;
+  if (!projectId) { res.status(400).json({error: "Select a project"}); return null; }
 
   if (!hasProjectAccess(user, projectId)) {
     res.status(403).json({ error: "You do not have access to this project" });
@@ -109,7 +110,7 @@ export function registerMessagesController(app: Express): void {
     );
   `);
 
-  seedProjectMessages();
+  // Demo messages must never be seeded automatically in production.
 
   // ─── GET /api/projects/:projectId/messages/participants ────────────────────
   app.get("/api/projects/:projectId/messages/participants", authRequired, (req: Request, res: Response) => {
