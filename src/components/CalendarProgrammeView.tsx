@@ -520,7 +520,7 @@ export function CalendarProgrammeView({
             type="button"
             onClick={handleJumpToPhase}
             className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg hover:bg-amber-100 transition-colors"
-            title="Jump to the active BOV St. Venera construction phase"
+            title="Jump to the active construction phase"
           >
             <Zap size={12} /> Jump to Active Phase
           </button>
