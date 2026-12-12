@@ -891,7 +891,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. BOQ-2618-3.0"
+                    placeholder="BOQ item reference"
                     value={categoryForm.boq_ref}
                     onChange={(e) => setCategoryForm({ ...categoryForm, boq_ref: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 outline-none"
