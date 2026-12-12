@@ -114,7 +114,7 @@ export function exportFormalDocumentPdf(opts: PrintableDocumentOptions): void {
       : '';
 
   const signatures = opts.signatures || [
-    { role: 'Prepared & Submitted By', party: 'Enser Ltd (Main M&E Contractor)' },
+    { role: 'Prepared & Submitted By', party: 'Main contractor' },
     { role: 'Reviewed & Certified By', party: 'Supervising MEP Consultant' },
     { role: 'Approved & Authorized By', party: 'Employer / Client Representative' },
   ];
@@ -390,10 +390,10 @@ export function exportFormalDocumentPdf(opts: PrintableDocumentOptions): void {
 
   <div class="header-box">
     <div>
-      <div class="company-brand">ENSER LTD — MEP ENGINEERING &amp; CONTRACTING</div>
+      <div class="company-brand">MEP FieldHub</div>
       <div class="company-sub">Mechanical · Electrical · Plumbing · Fire Life Safety · BMS</div>
       <div style="font-size:10px;color:#475569;margin-top:4px;">
-        Project: <strong>${escapeHtml(opts.projectName || 'BOV Head Office Renovation — St Venera')}</strong>
+        Project: <strong>${escapeHtml(opts.projectName || 'Not specified')}</strong>
         ${opts.projectCode ? `(${escapeHtml(opts.projectCode)})` : ''}
       </div>
     </div>
