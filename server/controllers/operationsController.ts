@@ -31,6 +31,7 @@ import {
   projectScopeSql,
   canView,
   canEdit,
+  getCurrentUser,
   canDelete,
   canPerformAction,
   externalRecordDto,
@@ -97,6 +98,7 @@ export function registerOperationsController(app: Express): void {
       id: clientId,
       userId: req.user!.user_id,
       role: req.user!.role,
+      resolveUser: () => getCurrentUser(req),
       res,
     });
 
