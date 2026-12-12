@@ -44,6 +44,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
     name: string;
     client: string;
     budget: number;
+    currency: string;
     start_date: string;
     end_date: string;
     main_contractor: string;
@@ -54,13 +55,20 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
     name: '',
     client: '',
     budget: 0,
+    currency: 'EUR',
     start_date: '',
     end_date: '',
     main_contractor: '',
     consultant: '',
     location: '',
-    apply_work_packages: true,
+    apply_work_packages: false,
   });
+
+  const formatMoney = (amount: number, curr?: string) => {
+    const code = (curr || approvedFields.currency || 'EUR').toUpperCase();
+    const sym = code === 'EUR' ? '€' : code === 'GBP' ? '£' : code === 'USD' ? '$' : `${code} `;
+    return `${sym}${Number(amount || 0).toLocaleString()}`;
+  };
   const [result, setResult] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -112,17 +120,21 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
       clearTimeout(t1);
       clearTimeout(t2);
       const ext = parsed?.extracted || {};
+      const hasParsedBoqOrMilestones =
+        (Array.isArray(parsed?.boq_items) && parsed.boq_items.length > 0) ||
+        (Array.isArray(ext.milestones) && ext.milestones.length > 0);
       setPreviewData(parsed);
       setApprovedFields({
         name: ext.projectName || '',
         client: ext.client || '',
         budget: Number(ext.budget || 0),
+        currency: ext.currency || 'EUR',
         start_date: ext.startDate || '',
         end_date: ext.endDate || '',
         main_contractor: ext.mainContractor || '',
         consultant: ext.consultant || '',
         location: ext.location || '',
-        apply_work_packages: true,
+        apply_work_packages: hasParsedBoqOrMilestones,
       });
       setStep(0);
     } catch (err: any) {
@@ -152,6 +164,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
         ...(approvedFields.name ? { name: approvedFields.name } : {}),
         ...(approvedFields.client ? { client: approvedFields.client } : {}),
         ...(approvedFields.budget > 0 ? { budget: Number(approvedFields.budget) } : {}),
+        ...(approvedFields.currency ? { currency: approvedFields.currency } : {}),
         ...(approvedFields.start_date ? { start_date: approvedFields.start_date } : {}),
         ...(approvedFields.end_date ? { end_date: approvedFields.end_date } : {}),
         ...(approvedFields.main_contractor ? { main_contractor: approvedFields.main_contractor } : {}),
@@ -387,12 +400,28 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
             <div className="space-y-4 animate-in fade-in duration-200">
               <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-3">
                 <Eye size={20} className="text-amber-700 flex-shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="font-bold text-amber-950 text-sm">
-                    Review Extracted Project Changes Before Applying
-                  </h4>
+                <div className="flex-1">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h4 className="font-bold text-amber-950 text-sm">
+                      Review Extracted Project Changes Before Applying
+                    </h4>
+                    <div className="flex items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white border border-amber-200 text-amber-800">
+                        {previewData.source === 'ai' ? 'AI Extracted' : 'Text Parser'}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        previewData.extracted?.confidence === 'High'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : previewData.extracted?.confidence === 'Medium'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-slate-200 text-slate-700'
+                      }`}>
+                        {previewData.extracted?.confidence || 'Low'} Confidence
+                      </span>
+                    </div>
+                  </div>
                   <p className="text-xs text-amber-800 mt-0.5">
-                    Existing project data has <strong>not</strong> been modified yet. Verify or adjust the extracted values below and click <strong>Approve & Apply Updates</strong>.
+                    Existing project data has <strong>not</strong> been modified yet. Blank fields mean the value was not found in the document — nothing is invented.
                   </p>
                 </div>
               </div>
@@ -403,33 +432,84 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
                   <input
                     type="text"
                     value={approvedFields.name}
+                    placeholder="Not found in document"
                     onChange={e => setApprovedFields(s => ({ ...s, name: e.target.value }))}
                     className="w-full px-3 py-2 text-xs font-medium border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
+                  {previewData.extracted?.sourceExcerpts?.projectName && (
+                    <p className="text-[10px] text-slate-500 mt-0.5 truncate" title={previewData.extracted.sourceExcerpts.projectName}>
+                      Source: {previewData.extracted.sourceExcerpts.projectName}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Client / Employer</label>
                   <input
                     type="text"
                     value={approvedFields.client}
+                    placeholder="Not found in document"
                     onChange={e => setApprovedFields(s => ({ ...s, client: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs font-medium border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                  {previewData.extracted?.sourceExcerpts?.client && (
+                    <p className="text-[10px] text-slate-500 mt-0.5 truncate" title={previewData.extracted.sourceExcerpts.client}>
+                      Source: {previewData.extracted.sourceExcerpts.client}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Main Contractor</label>
+                  <input
+                    type="text"
+                    value={approvedFields.main_contractor}
+                    placeholder="Not found in document"
+                    onChange={e => setApprovedFields(s => ({ ...s, main_contractor: e.target.value }))}
                     className="w-full px-3 py-2 text-xs font-medium border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Contract Sum / Budget</label>
+                  <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Consultant / Engineer</label>
                   <input
-                    type="number"
-                    value={approvedFields.budget}
-                    onChange={e => setApprovedFields(s => ({ ...s, budget: Number(e.target.value) }))}
+                    type="text"
+                    value={approvedFields.consultant}
+                    placeholder="Not found in document"
+                    onChange={e => setApprovedFields(s => ({ ...s, consultant: e.target.value }))}
                     className="w-full px-3 py-2 text-xs font-medium border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
+                </div>
+                <div className="flex gap-2">
+                  <div className="flex-1">
+                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Contract Sum / Budget</label>
+                    <input
+                      type="number"
+                      value={approvedFields.budget || ''}
+                      placeholder="Not found"
+                      onChange={e => setApprovedFields(s => ({ ...s, budget: Number(e.target.value) || 0 }))}
+                      className="w-full px-3 py-2 text-xs font-medium border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                  <div className="w-24">
+                    <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Currency</label>
+                    <select
+                      value={approvedFields.currency}
+                      onChange={e => setApprovedFields(s => ({ ...s, currency: e.target.value }))}
+                      className="w-full px-2 py-2 text-xs font-medium border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white"
+                    >
+                      <option value="EUR">EUR (€)</option>
+                      <option value="USD">USD ($)</option>
+                      <option value="GBP">GBP (£)</option>
+                      <option value="AED">AED</option>
+                      <option value="SAR">SAR</option>
+                      <option value="QAR">QAR</option>
+                    </select>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Location / Site</label>
                   <input
                     type="text"
                     value={approvedFields.location}
+                    placeholder="Not found in document"
                     onChange={e => setApprovedFields(s => ({ ...s, location: e.target.value }))}
                     className="w-full px-3 py-2 text-xs font-medium border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
@@ -492,7 +572,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
                         </div>
                         <div className="text-right font-mono whitespace-nowrap">
                           <span className="text-slate-600">{b.tender_quantity} {b.unit}</span>
-                          <span className="ml-2 font-bold text-emerald-700">${Number(b.tender_amount || 0).toLocaleString()}</span>
+                          <span className="ml-2 font-bold text-emerald-700">{formatMoney(b.tender_amount, previewData.extracted?.currency)}</span>
                         </div>
                       </div>
                     ))}
@@ -526,7 +606,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
                     <div>
                       <p className="font-bold text-slate-900 text-xs">{result.project?.name}</p>
                       <p className="text-[11px] text-slate-500">
-                        Client: <strong className="text-slate-700">{result.project?.client}</strong> • Value: <strong className="text-slate-700">${Number(result.project?.budget || 0).toLocaleString()}</strong>
+                        Client: <strong className="text-slate-700">{result.project?.client || '—'}</strong> • Value: <strong className="text-slate-700">{formatMoney(result.project?.budget, result.project?.currency)}</strong>
                       </p>
                     </div>
                   </div>

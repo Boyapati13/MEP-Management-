@@ -115,6 +115,53 @@ export function registerAiDrawingController(app: Express): void {
       }
 
       const extracted = extractContractorDocumentIntelligence(rawText, filename);
+      let source: "ai" | "rule-engine" = "rule-engine";
+
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (apiKey && rawText.trim().length > 50) {
+        try {
+          const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
+          const prompt = [
+            "You are an expert MEP construction manager analyzing a contract, RFQ, or BOQ document.",
+            "Extract ONLY facts explicitly stated in the text below. Return ONLY valid JSON.",
+            "If a field is NOT clearly stated in the document, set it to null or omit it. NEVER guess or invent company names, locations, prices, dates, or milestones.",
+            "Fields: projectName (string|null), client (string|null), mainContractor (string|null), subcontractor (string|null), consultant (string|null),",
+            "budget (number|null), currency (string|null, e.g. EUR, USD, AED, GBP), startDate (YYYY-MM-DD|null), endDate (YYYY-MM-DD|null),",
+            "location (string|null), contractType (string|null), trades (array of strings, only those explicitly present),",
+            "milestones (array of {title: string, trade: string, priority: string}, ONLY explicit schedule milestones — do NOT include BOQ line items or priced items).",
+            "",
+            "--- DOCUMENT EXCERPT ---",
+            rawText.slice(0, 25000)
+          ].join("\n");
+
+          let aiRes: any;
+          try {
+            aiRes = await ai.models.generateContent({ model: "gemini-3.8-flash", contents: prompt });
+          } catch {
+            aiRes = await ai.models.generateContent({ model: "gemini-3.6-flash", contents: prompt });
+          }
+          const rawJson = String(aiRes.text || "").replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+          const parsed = JSON.parse(rawJson);
+          const clean = (v: any) => (typeof v === "string" && v.trim() && !/^(null|none|n\/a|unknown|tbd)$/i.test(v.trim()) ? v.trim() : undefined);
+          if (clean(parsed.projectName)) extracted.projectName = clean(parsed.projectName);
+          if (clean(parsed.client)) extracted.client = clean(parsed.client);
+          if (clean(parsed.mainContractor)) extracted.mainContractor = clean(parsed.mainContractor);
+          if (clean(parsed.subcontractor)) extracted.subcontractor = clean(parsed.subcontractor);
+          if (clean(parsed.consultant)) extracted.consultant = clean(parsed.consultant);
+          if (typeof parsed.budget === "number" && parsed.budget > 0) extracted.budget = parsed.budget;
+          if (clean(parsed.currency)) extracted.currency = clean(parsed.currency)!.toUpperCase();
+          if (clean(parsed.startDate)) extracted.startDate = normalizeDate(clean(parsed.startDate)) || extracted.startDate;
+          if (clean(parsed.endDate)) extracted.endDate = normalizeDate(clean(parsed.endDate)) || extracted.endDate;
+          if (clean(parsed.location)) extracted.location = clean(parsed.location);
+          if (clean(parsed.contractType)) extracted.contractType = clean(parsed.contractType);
+          if (Array.isArray(parsed.trades) && parsed.trades.length) extracted.trades = parsed.trades.filter((t: any) => typeof t === "string" && t.trim());
+          if (Array.isArray(parsed.milestones) && parsed.milestones.length) extracted.milestones = parsed.milestones.filter((m: any) => m && typeof m.title === "string" && m.title.trim());
+          source = "ai";
+        } catch (err: any) {
+          console.warn("parse-document AI extraction fallback to rule-engine:", err?.message);
+        }
+      }
+
       const boqItems = extracted.boqItems || extractBoqItemsFromText(rawText, filename, extracted.trades, extracted.budget);
       const boqTotal = boqItems.reduce((s, r) => s + (Number(r.tender_amount) || 0), 0);
       const disciplines = Array.from(new Set(boqItems.map(b => b.discipline).filter(Boolean)));
@@ -135,15 +182,16 @@ export function registerAiDrawingController(app: Express): void {
       res.json({
         success: true,
         filename,
+        source,
         document_category: documentCategory,
         extracted: {
           ...extracted,
-          budget: extracted.budget || (boqTotal > 0 ? boqTotal : 500000),
+          budget: extracted.budget ?? (boqTotal > 0 ? Math.round(boqTotal * 100) / 100 : undefined),
         },
         boq_items: boqItems,
         boq_summary: {
           count: boqItems.length,
-          total_amount: boqTotal,
+          total_amount: Math.round(boqTotal * 100) / 100,
           disciplines,
           systems,
         },
@@ -1557,11 +1605,12 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
           const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { "User-Agent": "aistudio-build" } } });
           const prompt = [
             "You are an expert MEP construction manager analyzing a contractor agreement / submittal.",
-            "Extract the following metadata accurately from the text below. Return ONLY valid JSON.",
-            "Fields: projectName (string), client (string), mainContractor (string), subcontractor (string), consultant (string),",
-            "budget (number), currency (string, e.g. USD, AED, EUR, GBP), startDate (YYYY-MM-DD), endDate (YYYY-MM-DD),",
-            "location (string), contractType (string), trades (array of strings, e.g. HVAC, Electrical, Plumbing, Fire Fighting, ELV),",
-            "milestones (array of {title: string, trade: string, priority: string}).",
+            "Extract ONLY facts explicitly stated in the text below. Return ONLY valid JSON.",
+            "If a field is NOT clearly stated in the document, set it to null or omit it. NEVER guess or invent company names, locations, prices, dates, or milestones.",
+            "Fields: projectName (string|null), client (string|null), mainContractor (string|null), subcontractor (string|null), consultant (string|null),",
+            "budget (number|null), currency (string|null, e.g. EUR, USD, AED, GBP), startDate (YYYY-MM-DD|null), endDate (YYYY-MM-DD|null),",
+            "location (string|null), contractType (string|null), trades (array of strings, only those explicitly present),",
+            "milestones (array of {title: string, trade: string, priority: string}, ONLY explicit schedule milestones — do NOT include BOQ line items or priced items).",
             "",
             "--- DOCUMENT EXCERPT ---",
             rawText.slice(0, 25000)
@@ -1575,18 +1624,20 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
           }
           const rawJson = String(aiRes.text || "").replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
           const parsed = JSON.parse(rawJson);
-          if (parsed.projectName) extracted.projectName = parsed.projectName;
-          if (parsed.client) extracted.client = parsed.client;
-          if (parsed.mainContractor) extracted.mainContractor = parsed.mainContractor;
-          if (parsed.subcontractor) extracted.subcontractor = parsed.subcontractor;
-          if (parsed.consultant) extracted.consultant = parsed.consultant;
+          const clean = (v: any) => (typeof v === "string" && v.trim() && !/^(null|none|n\/a|unknown|tbd)$/i.test(v.trim()) ? v.trim() : undefined);
+          if (clean(parsed.projectName)) extracted.projectName = clean(parsed.projectName);
+          if (clean(parsed.client)) extracted.client = clean(parsed.client);
+          if (clean(parsed.mainContractor)) extracted.mainContractor = clean(parsed.mainContractor);
+          if (clean(parsed.subcontractor)) extracted.subcontractor = clean(parsed.subcontractor);
+          if (clean(parsed.consultant)) extracted.consultant = clean(parsed.consultant);
           if (typeof parsed.budget === "number" && parsed.budget > 0) extracted.budget = parsed.budget;
-          if (parsed.currency) extracted.currency = parsed.currency;
-          if (parsed.startDate) extracted.startDate = normalizeDate(parsed.startDate) || extracted.startDate;
-          if (parsed.endDate) extracted.endDate = normalizeDate(parsed.endDate) || extracted.endDate;
-          if (parsed.location) extracted.location = parsed.location;
-          if (Array.isArray(parsed.trades) && parsed.trades.length) extracted.trades = parsed.trades;
-          if (Array.isArray(parsed.milestones) && parsed.milestones.length) extracted.milestones = parsed.milestones;
+          if (clean(parsed.currency)) extracted.currency = clean(parsed.currency)!.toUpperCase();
+          if (clean(parsed.startDate)) extracted.startDate = normalizeDate(clean(parsed.startDate)) || extracted.startDate;
+          if (clean(parsed.endDate)) extracted.endDate = normalizeDate(clean(parsed.endDate)) || extracted.endDate;
+          if (clean(parsed.location)) extracted.location = clean(parsed.location);
+          if (clean(parsed.contractType)) extracted.contractType = clean(parsed.contractType);
+          if (Array.isArray(parsed.trades) && parsed.trades.length) extracted.trades = parsed.trades.filter((t: any) => typeof t === "string" && t.trim());
+          if (Array.isArray(parsed.milestones) && parsed.milestones.length) extracted.milestones = parsed.milestones.filter((m: any) => m && typeof m.title === "string" && m.title.trim());
         } catch (e: any) {
           console.warn("AI contractor document extraction fallback to rule-engine:", e?.message);
         }

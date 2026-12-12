@@ -112,11 +112,11 @@ export function normalizeDate(str?: string): string | undefined {
   return undefined;
 }
 
-// Parse currency amounts into pure numeric float
+// Parse currency amounts into pure numeric float (returns currency only if explicitly detected)
 export function parseCurrencyAmount(str?: string): { amount?: number; currency?: string } {
   if (!str) return {};
   const upper = str.toUpperCase();
-  let currency = "USD";
+  let currency: string | undefined;
   if (upper.includes("AED") || upper.includes("DHS")) currency = "AED";
   else if (upper.includes("EUR") || upper.includes("€")) currency = "EUR";
   else if (upper.includes("GBP") || upper.includes("£")) currency = "GBP";
@@ -135,8 +135,30 @@ export function parseCurrencyAmount(str?: string): { amount?: number; currency?:
   return { currency };
 }
 
+const PLACEHOLDER_VALUES = new Set([
+  "primary employer / client",
+  "lead contractor",
+  "principal mep contractor",
+  "principal electrical contractor",
+  "supervising consultant",
+  "main site location",
+  "unknown",
+  "n/a",
+  "tbd",
+  "not specified",
+  "none",
+]);
+
+function isMeaningfulValue(val?: string | null): boolean {
+  if (!val) return false;
+  const trimmed = String(val).trim();
+  if (trimmed.length < 2) return false;
+  return !PLACEHOLDER_VALUES.has(trimmed.toLowerCase());
+}
+
 /**
  * Parses raw text from a contractor document and extracts structured entities.
+ * Never fabricates placeholder companies, locations, budgets, BOQ rows, or milestones.
  */
 export function extractContractorDocumentIntelligence(rawText: string, filename: string): ExtractedContractorData {
   const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
@@ -149,9 +171,9 @@ export function extractContractorDocumentIntelligence(rawText: string, filename:
   let subcontractor: string | undefined;
   let consultant: string | undefined;
   let budget: number | undefined;
-  let currency = "USD";
-  let contractType = "Lump Sum EPC";
-  let stage = "Construction";
+  let currency: string | undefined;
+  let contractType: string | undefined;
+  let stage: string | undefined;
   let location: string | undefined;
   let startDate: string | undefined;
   let endDate: string | undefined;
@@ -169,41 +191,14 @@ export function extractContractorDocumentIntelligence(rawText: string, filename:
     { name: "ELV", regex: /\b(ELV|extra\s*low\s*voltage|CCTV|access\s*control|BMS|structured\s*cabling|data\s*network)\b/i },
   ];
 
-  // Header-block scanning for RFQs, tenders, and specifications
+  // Header-block scanning only for explicit labeled reference numbers (no hardcoded company/location guesses)
   const headerLines = lines.slice(0, 30);
   for (const hl of headerLines) {
     if (!projectCode) {
-      const jm = hl.match(/(?:job|project|tender|contract|ref)\s*no\.?\s*[:\-]?\s*([A-Za-z0-9\-_]+)/i);
+      const jm = hl.match(/^(?:job|project|tender|contract|ref(?:erence)?)\s*no\.?\s*[:\-–]\s*([A-Za-z0-9][A-Za-z0-9\-_\/]{1,24})/i);
       if (jm && jm[1].length >= 2) {
-        projectCode = `PRJ-${jm[1].toUpperCase()}`;
+        projectCode = jm[1].trim().toUpperCase();
         excerpts["projectCode"] = hl;
-      }
-    }
-    if (!client) {
-      if (/\bBOV\b|Bank\s+of\s+Valletta/i.test(hl)) {
-        client = "Bank of Valletta (BOV)";
-        excerpts["client"] = hl;
-      } else if (/\bEmaar\b/i.test(hl)) {
-        client = "Emaar Development PJSC";
-        excerpts["client"] = hl;
-      }
-    }
-    if (!consultant) {
-      if (/\benser\b/i.test(hl) || /Building\s+Services\s+Engineers/i.test(hl)) {
-        consultant = "Enser Ltd - Building Services Engineers";
-        excerpts["consultant"] = hl;
-      } else if (/\bWSP\b/i.test(hl)) {
-        consultant = "WSP Middle East";
-        excerpts["consultant"] = hl;
-      }
-    }
-    if (!location) {
-      if (/St\.?\s*Venera/i.test(hl)) {
-        location = "St. Venera, Malta";
-        excerpts["location"] = hl;
-      } else if (/Dubai|Downtown/i.test(hl)) {
-        location = "Downtown Dubai, UAE";
-        excerpts["location"] = hl;
       }
     }
   }
@@ -335,22 +330,24 @@ export function extractContractorDocumentIntelligence(rawText: string, filename:
       excerpts["scopeDescription"] = line;
     }
 
-    // Detect Schedule Milestones / Activities (Numbered or bulleted schedule lines)
-    const numberedMatch = line.match(/^(?:\d+[\.\)]|[•\-\*])\s*(.+)$/);
-    if (numberedMatch && detectedMilestones.length < 12) {
-      const candidate = numberedMatch[1].trim();
-      if (
-        candidate.length >= 8 &&
-        candidate.length <= 120 &&
-        !candidate.toLowerCase().startsWith("http") &&
-        /\b(mobilization|procurement|submittal|containment|piping|pipework|duct|chiller|ahu|fcu|cable|cabling|switchgear|testing|balancing|commissioning|inspection|handover|energization|flushing|snagging|approval|installation|rigging|rough-in|clearance)\b/i.test(candidate)
-      ) {
+    // Detect Schedule Milestones / Activities ONLY from explicit milestone/phase/activity lines
+    // Never turn priced BOQ rows, unit rows, or disclaimers into schedule tasks.
+    const looksLikeBoqOrPrice =
+      /[€$£]|\b(?:EUR|USD|GBP|AED|SAR|QAR|subtotal|total|vat|mts|lm|nr|sqm|m²|qty|rate|amount)\b/i.test(line) ||
+      /\d+\.\d{2}/.test(line);
+    const milestoneMatch = !looksLikeBoqOrPrice
+      ? line.match(/^(?:milestone|phase|stage|activity|task)\s*\d*\s*[:\-–]\s*(.+)$/i)
+      : null;
+    if (milestoneMatch && detectedMilestones.length < 20) {
+      const candidate = milestoneMatch[1].trim();
+      if (candidate.length >= 6 && candidate.length <= 120 && !candidate.toLowerCase().startsWith("http")) {
         if (!detectedMilestones.some(m => m.title.toLowerCase() === candidate.toLowerCase())) {
           let mTrade: string | undefined;
           if (/duct|chiller|ahu|fcu|hvac|cooling|air/i.test(candidate)) mTrade = "HVAC";
           else if (/cable|switchgear|power|lighting|electric|energiz/i.test(candidate)) mTrade = "Electrical";
           else if (/pipe|drain|water|pump|plumb|flush/i.test(candidate)) mTrade = "Plumbing";
           else if (/sprinkler|alarm|fire/i.test(candidate)) mTrade = "Fire Fighting";
+          else if (/cctv|bms|data|elv|access/i.test(candidate)) mTrade = "ELV";
 
           detectedMilestones.push({
             title: candidate,
@@ -362,80 +359,40 @@ export function extractContractorDocumentIntelligence(rawText: string, filename:
     }
   }
 
-  // Fallbacks if not explicitly titled
+  // Only detect currency from explicit symbols/codes in the document (no blind USD default)
+  if (!currency) {
+    if (/[€]|\b(?:EUR|Euro|Euros)\b/i.test(rawText)) currency = "EUR";
+    else if (/[£]|\b(?:GBP|Sterling)\b/i.test(rawText)) currency = "GBP";
+    else if (/\b(?:AED|Dirham|Dhs)\b/i.test(rawText)) currency = "AED";
+    else if (/\b(?:SAR|Riyal)\b/i.test(rawText)) currency = "SAR";
+    else if (/\b(?:QAR)\b/i.test(rawText)) currency = "QAR";
+    else if (/[$]|\bUSD\b/i.test(rawText)) currency = "USD";
+  }
+
+  // Clean fallback project name from filename only when no explicit title was found
   if (!projectName) {
-    const topClean = headerLines.filter(l =>
-      !/^(?:--|\d+\.|\*|Job\s*No|enser|Specifications|Request\s*for\s*Quotation|General\s*Conditions)/i.test(l) &&
-      l.length >= 6 && l.length <= 80
-    );
-    if (topClean.length >= 2 && (/Refurbishment|Installation|Tower|Fit-out|Construction/i.test(topClean[1]) || /BOV|Tower|Building/i.test(topClean[0]))) {
-      projectName = `${topClean[0]} - ${topClean[1]}`;
-    } else if (topClean.length === 1 && topClean[0].length > 10) {
-      projectName = topClean[0];
-    } else {
-      const cleanFn = filename.replace(/\.[^/.]+$/, "").replace(/[_\-]+/g, " ").trim();
-      projectName = cleanFn ? `${cleanFn} Package` : "MEP Contractor Package";
+    const cleanFn = filename.replace(/\.[^/.]+$/, "").replace(/[_\-]+/g, " ").trim();
+    if (cleanFn) {
+      projectName = cleanFn;
+      excerpts["projectName"] = `Derived from filename: ${filename}`;
     }
   }
 
-  // Currency refinement if not set
-  if (currency === "USD" && (/[€]|(?:\b(?:EUR|Euro)\b)/i.test(rawText))) {
-    currency = "EUR";
-  }
-
-  // Budget refinement if not set
-  if (budget === undefined) {
-    const cap = rawText.match(/(?:Employer\s+up\s+to|contract\s+value|tender\s+sum|sum\s+of)\s*€?\s*([0-9][0-9,]+)/i);
-    if (cap) {
-      budget = parseFloat(cap[1].replace(/,/g, ""));
-    } else {
-      budget = 500000;
-    }
-  }
-
-  if (!client) client = "Primary Employer / Client";
-  if (!mainContractor && subcontractor) mainContractor = subcontractor;
-  else if (!mainContractor) {
-    mainContractor = detectedTrades.has("Electrical") ? "Principal Electrical Contractor" : "Principal MEP Contractor";
-  }
-
-  if (!projectCode) {
-    const prefix = projectName.split(" ").map(w => w[0]).join("").toUpperCase().slice(0, 3) || "MEP";
-    projectCode = `PRJ-${prefix}-${Math.floor(100 + Math.random() * 900)}`;
-  }
-
-  // Ensure default baseline trades if none detected
-  if (detectedTrades.size === 0) {
-    detectedTrades.add("HVAC");
-    detectedTrades.add("Electrical");
-    detectedTrades.add("Plumbing");
-    detectedTrades.add("Fire Fighting");
-  }
-
-  // Ensure default baseline milestones if none detected
-  if (detectedMilestones.length === 0) {
-    detectedMilestones.push(
-      { title: "Mobilization & Site Technical Submittals", trade: "General", priority: "High" },
-      { title: "First Fix Containment & Pipework Rough-in", trade: "Electrical", priority: "High" },
-      { title: "Primary Equipment Delivery & Rigging", trade: "HVAC", priority: "Medium" },
-      { title: "Secondary Cable Pulling & Ductwork Installation", trade: "HVAC", priority: "Medium" },
-      { title: "Hydrostatic Testing & Pressure Balancing", trade: "Plumbing", priority: "High" },
-      { title: "System Energization, Testing & Commissioning", trade: "Electrical", priority: "Critical" },
-      { title: "Authority Inspections & Final Handover", trade: "General", priority: "High" }
-    );
-  }
-
+  // Extract real BOQ items first (never synthesizes fake rows)
   const tradesArray = Array.from(detectedTrades);
   const boqItems = extractBoqItemsFromText(rawText, filename, tradesArray, budget);
-  if (boqItems.length > 0) {
+  if (budget === undefined && boqItems.length > 0) {
     const boqTotal = boqItems.reduce((sum, item) => sum + (Number(item.tender_amount) || 0), 0);
-    if (boqTotal > 0 && (budget === undefined || budget === 500000)) {
+    if (boqTotal > 0) {
       budget = Math.round(boqTotal * 100) / 100;
+      excerpts["budget"] = `Sum of ${boqItems.length} parsed BOQ lines`;
     }
   }
 
+  // Only mark High confidence when key fields actually came from the document
+  const foundCount = [projectName, client, budget, startDate, endDate, location].filter(Boolean).length;
   const confidence: ExtractedContractorData["confidence"] =
-    budget && startDate && endDate ? "High" : "Medium";
+    foundCount >= 4 ? "High" : foundCount >= 2 ? "Medium" : "Low";
 
   return {
     projectName,
@@ -586,61 +543,7 @@ export function extractBoqItemsFromText(
     }
   }
 
-  // 3. Fallback: synthesize structured MEP BOQ schedule from contract trades & budget
-  if (items.length === 0 && trades.length > 0) {
-    const totalBudget = contractBudget && contractBudget > 0 ? contractBudget : 500000;
-    const perTradeBudget = totalBudget / trades.length;
-    const defaultTemplates: Record<string, Array<{ sub: string; desc: string; unit: string; qty: number; share: number }>> = {
-      HVAC: [
-        { sub: "Chilled Water & DX Plant", desc: "Supply, rigging & installation of primary HVAC cooling units & AHU/FCU equipment", unit: "Set", qty: 4, share: 0.45 },
-        { sub: "Air Distribution Ductwork", desc: "Galvanized sheet metal supply/extract ductwork with thermal insulation, fire dampers & grilles", unit: "m²", qty: 650, share: 0.35 },
-        { sub: "HVAC Controls & TAB", desc: "Testing, adjusting, air/hydronic balancing & BMS commissioning for HVAC systems", unit: "Item", qty: 1, share: 0.20 },
-      ],
-      Electrical: [
-        { sub: "LV Power Distribution", desc: "Main LV Switchboard (MDB), SMDBs, Final Distribution Boards & metering", unit: "Set", qty: 6, share: 0.42 },
-        { sub: "Containment & Cabling", desc: "Heavy-duty perforated cable trays, ladder racks, XLPE/SWA sub-main & final circuit cabling", unit: "m", qty: 1200, share: 0.35 },
-        { sub: "Lighting & Emergency Systems", desc: "LED architectural & industrial luminaires, DALI controls & 3-hour central battery emergency lighting", unit: "Nr", qty: 180, share: 0.23 },
-      ],
-      Plumbing: [
-        { sub: "Domestic Water Booster & Piping", desc: "PRV stations, PPR/copper domestic hot & cold water distribution piping & isolation valves", unit: "m", qty: 540, share: 0.55 },
-        { sub: "Above-Ground Drainage & Sanitary", desc: "uPVC/HDPE acoustic soil, waste & condensate drainage network with sanitary ware hookup", unit: "Item", qty: 1, share: 0.45 },
-      ],
-      "Fire Fighting": [
-        { sub: "Sprinkler & Wet Riser Network", desc: "UL/FM fire pump set, zone control valve assemblies, seamless Sch40 fire piping & sprinkler heads", unit: "Nr", qty: 220, share: 0.65 },
-        { sub: "Addressable Fire Alarm System", desc: "EN54 addressable FACP loop panel, optical smoke/heat detectors, sounder beacons & call points", unit: "Set", qty: 1, share: 0.35 },
-      ],
-      ELV: [
-        { sub: "Structured Cabling & CCTV", desc: "Cat6A data cabling, fiber backbone racks, IP CCTV cameras & door access control readers", unit: "Set", qty: 1, share: 1.0 },
-      ],
-    };
-
-    trades.forEach((tName, tIdx) => {
-      const templates = defaultTemplates[tName] || [
-        { sub: `${tName} Primary Equipment`, desc: `Supply & installation of primary ${tName} plant & equipment per contract specification`, unit: "Set", qty: 2, share: 0.6 },
-        { sub: `${tName} Distribution & Testing`, desc: `First & second fix distribution, containment, testing & commissioning for ${tName}`, unit: "Item", qty: 1, share: 0.4 },
-      ];
-      templates.forEach((tpl, subIdx) => {
-        const lineAmount = Math.round(perTradeBudget * tpl.share);
-        const rate = Math.round((lineAmount / (tpl.qty || 1)) * 100) / 100;
-        const itemNum = `${tIdx + 1}.0${subIdx + 1}`;
-        items.push({
-          item_number: itemNum,
-          description: tpl.desc,
-          specification: `${tName} — ${tpl.sub} | ${tpl.desc} (BOQ #${itemNum}, UOM: ${tpl.unit})`,
-          discipline: tName,
-          system: tpl.sub,
-          unit: tpl.unit,
-          tender_quantity: tpl.qty,
-          tender_rate: rate,
-          tender_amount: lineAmount,
-          building: "Main Building",
-          floor: "All Levels",
-          area: "Site-Wide",
-        });
-      });
-    });
-  }
-
+  // Never synthesize fake BOQ rows when none were actually present in the uploaded file.
   return items;
 }
 
@@ -683,17 +586,17 @@ export function applyContractorIntelligenceAndVerify(
     const updates: string[] = [];
     const params: any[] = [];
 
-    if (extracted.projectName && extracted.projectName !== projectRow.name) {
+    if (isMeaningfulValue(extracted.projectName) && extracted.projectName !== projectRow.name) {
       updates.push("name=?"); params.push(extracted.projectName); fieldsUpdated.push("name");
     }
-    if (extracted.client && extracted.client !== projectRow.client) {
+    if (isMeaningfulValue(extracted.client) && extracted.client !== projectRow.client) {
       updates.push("client=?"); params.push(extracted.client); fieldsUpdated.push("client");
     }
-    if (extracted.budget && extracted.budget !== projectRow.budget) {
+    if (typeof extracted.budget === "number" && extracted.budget > 0 && extracted.budget !== projectRow.budget) {
       updates.push("budget=?", "contract_value=?"); params.push(extracted.budget, extracted.budget);
       fieldsUpdated.push("budget", "contract_value");
     }
-    if (extracted.currency) {
+    if (extracted.currency && extracted.currency !== projectRow.currency) {
       updates.push("currency=?"); params.push(extracted.currency); fieldsUpdated.push("currency");
     }
     if (extracted.startDate && extracted.startDate !== projectRow.start_date) {
@@ -704,20 +607,20 @@ export function applyContractorIntelligenceAndVerify(
       updates.push("end_date=?", "baseline_end_date=?"); params.push(extracted.endDate, extracted.endDate);
       fieldsUpdated.push("end_date", "baseline_end_date");
     }
-    if (extracted.mainContractor && extracted.mainContractor !== projectRow.main_contractor) {
+    if (isMeaningfulValue(extracted.mainContractor) && extracted.mainContractor !== projectRow.main_contractor) {
       updates.push("main_contractor=?"); params.push(extracted.mainContractor); fieldsUpdated.push("main_contractor");
     }
-    if (extracted.consultant && extracted.consultant !== projectRow.consultant) {
+    if (isMeaningfulValue(extracted.consultant) && extracted.consultant !== projectRow.consultant) {
       updates.push("consultant=?"); params.push(extracted.consultant); fieldsUpdated.push("consultant");
     }
-    if (extracted.location && extracted.location !== projectRow.location) {
+    if (isMeaningfulValue(extracted.location) && extracted.location !== projectRow.location) {
       updates.push("location=?", "site_address=?"); params.push(extracted.location, extracted.location);
       fieldsUpdated.push("location", "site_address");
     }
-    if (extracted.scopeDescription && !projectRow.description) {
+    if (isMeaningfulValue(extracted.scopeDescription) && !projectRow.description) {
       updates.push("description=?"); params.push(extracted.scopeDescription); fieldsUpdated.push("description");
     }
-    if (extracted.contractType) {
+    if (extracted.contractType && extracted.contractType !== projectRow.contract_type) {
       updates.push("contract_type=?"); params.push(extracted.contractType); fieldsUpdated.push("contract_type");
     }
 
@@ -727,13 +630,18 @@ export function applyContractorIntelligenceAndVerify(
     }
     projectRow = db.prepare("SELECT * FROM projects WHERE id=?").get(projectId);
   } else {
-    // Create new project
+    // Create new project without inventing fake client/contractor/location/budget values
     isNewProject = true;
     projectId = crypto.randomUUID();
-    const pCode = extracted.projectCode || `PRJ-${Math.floor(100 + Math.random() * 900)}`;
-    const pBudget = extracted.budget || 1000000;
+    const pCode = isMeaningfulValue(extracted.projectCode) ? extracted.projectCode! : "";
+    const pBudget = typeof extracted.budget === "number" && extracted.budget > 0 ? extracted.budget : 0;
     const pStart = extracted.startDate || now.split("T")[0];
-    const pEnd = extracted.endDate || new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+    const pEnd = extracted.endDate || "";
+    const pClient = isMeaningfulValue(extracted.client) ? extracted.client! : "";
+    const pLocation = isMeaningfulValue(extracted.location) ? extracted.location! : "";
+    const pMain = isMeaningfulValue(extracted.mainContractor) ? extracted.mainContractor! : "";
+    const pConsultant = isMeaningfulValue(extracted.consultant) ? extracted.consultant! : "";
+    const pName = isMeaningfulValue(extracted.projectName) ? extracted.projectName! : fileMeta.name.replace(/\.[^/.]+$/, "");
 
     db.prepare(`
       INSERT INTO projects (
@@ -744,28 +652,28 @@ export function applyContractorIntelligenceAndVerify(
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       projectId,
-      extracted.projectName,
-      extracted.client,
+      pName,
+      pClient,
       "Active",
       pStart,
-      pEnd,
+      pEnd || null,
       pBudget,
-      pCode,
-      extracted.location || "Main Site Location",
-      extracted.scopeDescription || `MEP Contractor Execution for ${extracted.projectName}`,
+      pCode || null,
+      pLocation,
+      extracted.scopeDescription || "",
       0,
-      pCode,
-      extracted.currency || "USD",
+      pCode || null,
+      extracted.currency || "EUR",
       pBudget,
-      extracted.contractType || "Lump Sum EPC",
-      "Construction",
-      extracted.mainContractor || "Lead Contractor",
-      extracted.consultant || "Supervising Consultant",
-      extracted.location || "Main Site Location",
+      extracted.contractType || "Lump Sum",
+      extracted.stage || "Construction",
+      pMain,
+      pConsultant,
+      pLocation,
       pStart,
-      pEnd
+      pEnd || null
     );
-    fieldsUpdated.push("name", "client", "budget", "code", "start_date", "end_date", "main_contractor");
+    fieldsUpdated.push("name", "client", "budget", "start_date", "end_date");
     projectRow = db.prepare("SELECT * FROM projects WHERE id=?").get(projectId);
   }
 

@@ -91,7 +91,7 @@ export function registerAuthController(app: Express): void {
   });
 
   // Health & Readiness Observability
-  let appVersion = "1.5.2";
+  let appVersion = "1.5.3";
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
     if (pkg?.version) appVersion = String(pkg.version);
