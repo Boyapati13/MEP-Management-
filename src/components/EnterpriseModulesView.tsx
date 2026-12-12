@@ -335,10 +335,10 @@ const BoqAndJobCostingWorkspace: React.FC<{
   const exportValuationCertificatePdf = () => {
     exportFormalDocumentPdf({
       documentType: 'Interim Payment Valuation Certificate',
-      referenceCode: `IPC-${(activeProject?.code || selectedProject || 'BOV').toUpperCase().slice(0, 10)}-01`,
+      referenceCode: `IPC-${(activeProject?.code || selectedProject || 'MEP').toUpperCase().slice(0, 10)}-01`,
       title: 'Interim Valuation & BOQ Job Costing Certificate',
       subtitle: 'Measured Works Installed vs. Contract Tender Sum & Approved Variations',
-      projectName: activeProject?.name || 'BOV Head Office Renovation — St Venera',
+      projectName: activeProject?.name || 'Not specified',
       projectCode: activeProject?.code || selectedProject,
       status: 'CERTIFIED FOR VALUATION',
       metadata: [
@@ -533,10 +533,10 @@ const BoqAndJobCostingWorkspace: React.FC<{
             disabled={convertingBoq}
             onClick={handleConvertBoqToTasks}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
-            title="Convert 100% of BOQ line items into individual WBS schedule tasks with drawings & work packages linked"
+            title="Create missing BOQ-linked tasks for planning"
           >
             <Zap size={15} />
-            {convertingBoq ? 'Converting BOQ to Tasks...' : '⚡ Convert BOQ to Tasks'}
+            {convertingBoq ? 'Converting BOQ to Tasks...' : 'Create tasks from BOQ'}
           </button>
           <button
             type="button"
@@ -614,7 +614,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
               </span>
             </div>
             <p className="text-xs text-slate-600 mt-0.5">
-              100% of BOQ line items mapped into executable Work Packages (WP-01 to WP-08) with official Enser engineering drawings (2618 series) and field assignees.
+              Create missing tasks from BOQ items without changing existing tasks.
             </p>
           </div>
         </div>
@@ -626,7 +626,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
           >
             <Zap size={14} />
-            {convertingBoq ? 'Converting...' : 'Re-sync / Convert BOQ to Tasks'}
+            {convertingBoq ? 'Converting...' : 'Create missing tasks'}
           </button>
           <a
             href="#/tasks"
@@ -1546,7 +1546,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string }> = ({ selectedP
                             { label: 'PO Reference', value: po.po_number || po.id?.slice(0, 8) },
                             { label: 'Discipline', value: po.discipline || 'MEP Building Services' },
                             { label: 'Required Delivery Date', value: po.expected_delivery || po.delivery_date || 'As Per Programme' },
-                            { label: 'Delivery Location', value: 'Site Stores — BOV Head Office St Venera' },
+                            { label: 'Delivery Location', value: 'Not specified' },
                             { label: 'Payment Terms', value: '60 Days End of Month (Subject to QA/QC Goods Receipt)' },
                           ],
                           columns: [
@@ -1575,7 +1575,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string }> = ({ selectedP
                           notes:
                             'All equipment and materials must be delivered with factory test certificates (FAT), O&M manuals, and delivery notes referencing this Purchase Order number.',
                           signatures: [
-                            { role: 'Prepared By (Procurement)', party: 'Enser Ltd Procurement Dept' },
+                            { role: 'Prepared By (Procurement)', party: 'Procurement' },
                             { role: 'Commercial Authorization', party: 'Commercial Manager / QS' },
                             { role: 'Vendor Acceptance', party: po.vendor || po.supplier || 'Supplier Representative' },
                           ],
@@ -6024,7 +6024,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
     password: '',
     role: 'SiteEngineer',
     trade: 'Electrical',
-    company: 'Enser Ltd',
+    company: '',
     email: '',
     project_id: projects[0]?.id || '',
   });
@@ -6086,7 +6086,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
         password: '',
         role: 'SiteEngineer',
         trade: 'Electrical',
-        company: 'Enser Ltd',
+        company: '',
         email: '',
         project_id: projects[0]?.id || '',
       });
@@ -6270,7 +6270,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Company / Organization *</label>
-                <input required value={mainAdminForm.company_name} onChange={e => setMainAdminForm(s => ({ ...s, company_name: e.target.value }))} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md" placeholder="e.g. Enser Ltd" />
+                <input required value={mainAdminForm.company_name} onChange={e => setMainAdminForm(s => ({ ...s, company_name: e.target.value }))} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md" placeholder="Company name" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Username (Optional)</label>
