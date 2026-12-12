@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { Response } from "express";
+import { canAccessProject, AuthenticatedUser } from "../middleware/auth";
 import { db } from "../db/connection";
 import { NOTIFY_WORTHY_STATUSES } from "../config/constants";
 
@@ -10,6 +11,7 @@ export interface SseClient {
   userId: string;
   role: string;
   res: Response;
+  resolveUser: () => AuthenticatedUser | null;
 }
 
 const sseClients = new Set<SseClient>();
@@ -30,6 +32,27 @@ export function broadcastRealtimeEvent(payload: Record<string, any>): void {
   const serialized = `data: ${JSON.stringify(payload)}\n\n`;
   for (const client of sseClients) {
     try {
+      // Revalidate the session and membership for every event; never reuse request caches.
+      const user = client.resolveUser();
+      if (!user || user.user_id !== client.userId) {
+        sseClients.delete(client);
+        client.res.end();
+        continue;
+      }
+      if (payload.targetUserId) {
+        if (payload.targetUserId !== user.user_id) continue;
+        if (payload.projectId && payload.projectId !== "SYSTEM" && !canAccessProject(user, payload.projectId)) continue;
+      } else {
+        // Record-level visibility is not carried by generic audit events.
+        // Fail closed for external/field roles until scoped event DTOs exist.
+        if (user.role !== "Admin") {
+          if (!["ProjectManager", "CommercialManager", "SiteEngineer", "SafetyOfficer", "QAQC"].includes(user.role)) continue;
+          if (!payload.projectId || payload.projectId === "SYSTEM" || !canAccessProject(user, payload.projectId)) continue;
+          // Only a project invalidation hint; do not disclose record/user identifiers.
+          client.res.write(`data: ${JSON.stringify({ type: "mutation", projectId: payload.projectId, module: payload.module, timestamp: payload.timestamp })}\n\n`);
+          continue;
+        }
+      }
       client.res.write(serialized);
     } catch {
       sseClients.delete(client);
