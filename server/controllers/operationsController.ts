@@ -31,7 +31,6 @@ import {
   projectScopeSql,
   canView,
   canEdit,
-  getCurrentUser,
   canDelete,
   canPerformAction,
   externalRecordDto,
