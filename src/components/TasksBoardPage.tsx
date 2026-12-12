@@ -286,7 +286,7 @@ function TaskCard({
             <span className="flex items-center gap-0.5"><Building2 size={9} className="text-gray-400" />{task.site_name}</span>
           )}
           {task.boq_ref && (
-            <span className="flex items-center gap-0.5 font-mono"><Hash size={9} />{task.boq_ref.replace('BOQ-2618-', '')}</span>
+            <span className="flex items-center gap-0.5 font-mono"><Hash size={9} />{task.boq_ref}</span>
           )}
         </div>
         <div className="flex items-center gap-1.5">
