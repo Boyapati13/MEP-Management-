@@ -1095,10 +1095,6 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                 />
               </div>
 
-              <div className="p-3 bg-slate-100 dark:bg-slate-800 rounded-xl text-[11px] text-slate-500 font-mono">
-                Verification Token: SIG-BOV-{Math.random().toString(16).substring(2, 8).toUpperCase()} (Timestamped in Audit Trail)
-              </div>
-
               <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
                 <button
                   type="button"

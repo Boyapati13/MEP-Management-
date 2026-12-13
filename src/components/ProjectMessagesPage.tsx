@@ -88,7 +88,7 @@ function Avatar({ name, size = 32 }: { name?: string; size?: number }) {
 export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToast }: ProjectMessagesPageProps) {
   const projectId = (rawProjectId && rawProjectId !== 'ALL' && rawProjectId !== 'undefined')
     ? rawProjectId
-    : 'bov-st-venera-2618';
+    : '';
   const validProject = Boolean(projectId);
 
   const [me, setMe] = useState<{ id: string; name: string; role: string } | null>(null);

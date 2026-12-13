@@ -299,14 +299,6 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
         : category === 'Consultant'
         ? 'Consultant'
         : 'ProjectManager';
-    const defaultCompany =
-      category === 'Client / Employer'
-        ? 'Bank of Valletta (BOV plc)'
-        : category === 'Subcontractor'
-        ? 'ElectroData Installations Ltd'
-        : category === 'Consultant'
-        ? 'Enser Ltd Consulting Engineers'
-        : 'Enser / BOV MEP Delivery';
     setStakeholderForm({
       stakeholder_type: category,
       role: defaultRole,
@@ -315,9 +307,9 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
       username: '',
       password: '',
       phone: '',
-      company: defaultCompany,
+      company: '',
       trade: category === 'Client / Employer' ? 'Client / Employer Representative' : 'Electrical & ELV',
-      project_id: selectedProject || allProjects[0]?.id || 'bov-st-venera-2618',
+      project_id: selectedProject || allProjects[0]?.id || '',
       work_package_id: '',
     });
     setShowProvisionStakeholder(true);
@@ -417,10 +409,10 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                   trade: 'Electrical',
                   phone: '',
                   email: '',
-                  project_id: selectedProject || allProjects[0]?.id || 'bov-st-venera-2618',
-                  site_id: allSites[0]?.id || 'site-2618-l1',
-                  supervisor_id: 'usr-sup-elec',
-                  supervisor_name: 'Carmelo Vella',
+                  project_id: selectedProject || allProjects[0]?.id || '',
+                  site_id: allSites[0]?.id || '',
+                  supervisor_id: '',
+                  supervisor_name: '',
                   role_on_site: 'MEP Site Technician',
                 });
                 setShowAddWorker(true);
@@ -617,7 +609,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                         <td className="py-2 px-3 text-[11px]">
                           <div className="font-semibold text-slate-800">{portalName}</div>
                           <div className="text-[10px] text-slate-500 truncate max-w-[180px]">
-                            {u.project_names || (u.role === 'Admin' ? 'All Enterprise Projects' : 'BOV St. Venera (Job 2618)')}
+                            {u.project_names || (u.role === 'Admin' ? 'All Enterprise Projects' : 'Unassigned')}
                           </div>
                         </td>
                         <td className="py-2 px-3 text-right">
@@ -709,7 +701,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                             </span>
                           </div>
                           <p className="text-xs text-slate-600 mt-0.5">
-                            Client: <strong>{proj.client || 'Bank of Valletta'}</strong> · Location: <strong>{proj.location || 'Santa Venera, Malta'}</strong> · Lead Site Supervisor: <strong className="text-amber-800">{proj.site_supervisor_name || 'Carmelo Vella'}</strong>
+                            Client: <strong>{proj.client || '—'}</strong> · Location: <strong>{proj.location || '—'}</strong> · Lead Site Supervisor: <strong className="text-amber-800">{proj.site_supervisor_name || ''}</strong>
                           </p>
                         </div>
 
@@ -722,8 +714,8 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                                 project_name: proj.name,
                                 project_manager_id: proj.project_manager_id || pm.id,
                                 project_manager_name: proj.project_manager_name || pm.name,
-                                site_supervisor_id: proj.site_supervisor_id || 'usr-sup-elec',
-                                site_supervisor_name: proj.site_supervisor_name || 'Carmelo Vella',
+                                site_supervisor_id: proj.site_supervisor_id || '',
+                                site_supervisor_name: proj.site_supervisor_name || '',
                               });
                               setAssignProjModal(proj);
                             }}
@@ -774,8 +766,8 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                                         email: '',
                                         project_id: proj.id,
                                         site_id: site.id,
-                                        supervisor_id: site.supervisor?.id || 'usr-sup-elec',
-                                        supervisor_name: site.supervisor?.name || site.supervisor_name || 'Carmelo Vella',
+                                        supervisor_id: site.supervisor?.id || '',
+                                        supervisor_name: site.supervisor?.name || site.supervisor_name || '',
                                         role_on_site: 'MEP Site Technician',
                                       });
                                       setShowAddWorker(true);
@@ -797,7 +789,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                                         Site Supervisor (Reports to {pm.name})
                                       </span>
                                       <p className="text-xs font-bold text-slate-900">
-                                        {site.supervisor?.name || site.supervisor_name || 'Carmelo Vella'}
+                                        {site.supervisor?.name || site.supervisor_name || ''}
                                       </p>
                                       <p className="text-[11px] text-slate-600">
                                         {site.supervisor?.trade || 'MEP Field Supervision'} {site.supervisor?.phone ? `· ${site.supervisor.phone}` : ''}
@@ -833,7 +825,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                                             </span>
                                           </div>
                                           <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                                            {w.role_on_site || 'Site Technician'} · Supervisor: <strong className="text-slate-700">{w.supervisor_name || site.supervisor_name || 'Carmelo Vella'}</strong>
+                                            {w.role_on_site || 'Site Technician'} · Supervisor: <strong className="text-slate-700">{w.supervisor_name || site.supervisor_name || ''}</strong>
                                           </p>
                                         </div>
                                         <button
@@ -848,8 +840,8 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                                               email: w.email || '',
                                               project_id: w.project_id || proj.id,
                                               site_id: w.site_id || site.id,
-                                              supervisor_id: w.supervisor_id || 'usr-sup-elec',
-                                              supervisor_name: w.supervisor_name || 'Carmelo Vella',
+                                              supervisor_id: w.supervisor_id || '',
+                                              supervisor_name: w.supervisor_name || '',
                                               role_on_site: w.role_on_site || 'Site Technician',
                                             });
                                             setShowAddWorker(true);
@@ -935,7 +927,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                 <input
                   value={staffForm.email}
                   onChange={e => setStaffForm(s => ({ ...s, email: e.target.value }))}
-                  placeholder="p.borg@enser.com.mt"
+                  placeholder="name@company.com"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
                 />
               </div>
@@ -1001,7 +993,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                 required
                 value={siteForm.name}
                 onChange={e => setSiteForm(s => ({ ...s, name: e.target.value }))}
-                placeholder="e.g. BOV Rooftop Chiller & VRF Deck"
+                placeholder="Site name"
                 className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
               />
             </div>
@@ -1236,7 +1228,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                   type="email"
                   value={mainAdminForm.email}
                   onChange={e => setMainAdminForm(s => ({ ...s, email: e.target.value }))}
-                  placeholder="e.g. admin@company.com or director@bov.com"
+                  placeholder="name@company.com"
                   className="w-full px-3 py-2.5 text-xs border border-slate-300 rounded-xl font-mono"
                 />
               </div>
@@ -1256,7 +1248,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                   required
                   value={mainAdminForm.company_name}
                   onChange={e => setMainAdminForm(s => ({ ...s, company_name: e.target.value }))}
-                  placeholder="e.g. Enser / BOV MEP Delivery"
+                  placeholder="Company name"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
                 />
               </div>
@@ -1341,14 +1333,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                       ...s,
                       stakeholder_type: cat,
                       role: defRole,
-                      company:
-                        cat === 'Client / Employer'
-                          ? 'Bank of Valletta (BOV plc)'
-                          : cat === 'Subcontractor'
-                          ? 'ElectroData Installations Ltd'
-                          : cat === 'Consultant'
-                          ? 'Enser Ltd Consulting Engineers'
-                          : 'Enser / BOV MEP Delivery',
+                      company: s.company,
                     }))
                   }
                   className={`py-2 px-2 rounded-lg text-[11px] font-bold text-center transition-colors cursor-pointer ${

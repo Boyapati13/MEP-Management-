@@ -1630,79 +1630,9 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         parsedMarkup = {};
       }
 
-      // Seed default CAD redline pen & markup shapes on 2618 sheets if none exist yet
-      if (!Array.isArray(parsedMarkup.shapes)) {
-        if (doc.document_number === "2618-L-LTG-01" || String(doc.name || "").includes("2618-L-LTG-01")) {
-          parsedMarkup.shapes = [
-            {
-              id: "shp-seed-cloud-1",
-              type: "cloud",
-              color: "#ef4444",
-              strokeWidth: 3,
-              x1: 24,
-              y1: 31,
-              x2: 46,
-              y2: 52,
-              label: "REV CLOUD: Area K1 24x LED 600x600 Circuit L2/C1-C3 Verified",
-              author: "Carmelo Vella",
-            },
-            {
-              id: "shp-seed-arrow-1",
-              type: "arrow",
-              color: "#f59e0b",
-              strokeWidth: 3,
-              x1: 58,
-              y1: 46,
-              x2: 67,
-              y2: 55,
-              label: "Relocate PIR Sensor",
-              author: "Carmelo Vella",
-            },
-            {
-              id: "shp-seed-rect-1",
-              type: "rect",
-              color: "#10b981",
-              strokeWidth: 3,
-              x1: 62,
-              y1: 50,
-              x2: 76,
-              y2: 63,
-              label: "Boardroom DALI Zone",
-              author: "Ing. Mark Camilleri",
-            },
-            {
-              id: "shp-seed-text-1",
-              type: "text",
-              color: "#ef4444",
-              strokeWidth: 3,
-              x1: 25,
-              y1: 28,
-              x2: 45,
-              y2: 30,
-              text: "REDLINE CHANGE: Add 2x 3hr Maintained Emergency Pack (L2/EM-04)",
-              author: "Carmelo Vella",
-            },
-            {
-              id: "shp-seed-pen-1",
-              type: "pen",
-              color: "#3b82f6",
-              strokeWidth: 3,
-              points: [
-                { x: 46, y: 41 },
-                { x: 50, y: 41.5 },
-                { x: 54, y: 43 },
-                { x: 58, y: 45 },
-                { x: 62, y: 50 },
-              ],
-              author: "Carmelo Vella",
-            },
-          ];
-          db.prepare("UPDATE documents SET markup_data = ? WHERE id = ?").run(JSON.stringify(parsedMarkup), docId);
-          doc.markup_data = JSON.stringify(parsedMarkup);
-        } else {
-          parsedMarkup.shapes = [];
-        }
-      }
+      const shapes = Array.isArray(parsedMarkup?.shapes)
+        ? parsedMarkup.shapes.filter((shape: any) => !String(shape?.id || "").startsWith("shp-seed-"))
+        : [];
 
       const revisions = db
         .prepare("SELECT * FROM document_revisions WHERE document_id = ? ORDER BY created_at DESC")
@@ -1717,7 +1647,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         current_revision: doc.revision || "Rev A",
         revisions,
         markings,
-        shapes: parsedMarkup.shapes || [],
+        shapes,
       });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || "Failed to load drawing revisions" });
@@ -2279,15 +2209,15 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
             ) VALUES (?, ?, ?, ?, ?, ?, 'Permanent', 'Malta / EU', ?, ?, ?, ?, ?, 'Active', ?, ?)
           `).run(
             newId,
-            project_id || "bov-st-venera-2618",
-            site_id || "site-2618-l1",
+            project_id || null,
+            site_id || null,
             name,
             employee_id || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
             trade || "Electrical",
             phone || "",
             email || "",
-            supervisor_id || "usr-sup-elec",
-            supervisor_name || "Carmelo Vella",
+            supervisor_id || null,
+            supervisor_name || null,
             role_on_site || "MEP Site Technician",
             nowIso.slice(0, 10),
             nowIso
@@ -2299,20 +2229,24 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
 
       if (action === "create_site") {
         const { project_id, name, address, city, supervisor_id, supervisor_name } = req.body;
+        if (!project_id || project_id === "ALL" || !db.prepare("SELECT 1 FROM projects WHERE id=?").get(project_id)) {
+          res.status(400).json({ error: "Select a valid project before creating a site." });
+          return;
+        }
         const newSiteId = `site-${crypto.randomUUID().slice(0, 8)}`;
         db.prepare(`
           INSERT INTO sites (
             id, project_id, name, address, city, country, latitude, longitude,
             geofence_radius_m, geofence_warning_radius_m, timezone, status, supervisor_id, supervisor_name, created_by, created_at
-          ) VALUES (?, ?, ?, ?, ?, 'Malta', 35.8902, 14.4775, 120, 180, 'Europe/Malta', 'Active', ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, 120, 180, NULL, 'Active', ?, ?, ?, ?)
         `).run(
           newSiteId,
-          project_id || "bov-st-venera-2618",
+          project_id || null,
           name,
-          address || "Triq il-Kanun, Santa Venera",
-          city || "Santa Venera",
-          supervisor_id || "usr-sup-elec",
-          supervisor_name || "Carmelo Vella",
+          address || null,
+          city || null,
+          supervisor_id || null,
+          supervisor_name || null,
           req.user?.user_id || "admin",
           nowIso
         );
@@ -2346,12 +2280,16 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
 
         const targetProjectIds: string[] = [];
         if (project_id && project_id !== "ALL") {
+          if (!db.prepare("SELECT 1 FROM projects WHERE id=?").get(project_id)) {
+            res.status(400).json({ error: "Select a valid project." });
+            return;
+          }
           targetProjectIds.push(String(project_id));
         } else {
           const allProjs = db.prepare("SELECT id FROM projects").all() as any[];
           for (const p of allProjs) targetProjectIds.push(p.id);
         }
-        const primaryProjId = targetProjectIds[0] || "bov-st-venera-2618";
+        const primaryProjId = targetProjectIds[0] || null;
 
         // Resolve or create company record for Subcontractor / Client / Consultant so company-scoped access checks succeed
         let resolvedCompanyId: string | null = null;
@@ -2413,7 +2351,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
             cleanEmail,
             phone || "",
             resolvedCompanyId,
-            company || "Enser / MEP Delivery",
+            company || null,
             trade || "Multi-Discipline MEP",
             resolvedWpId,
             resolvedStakeholder,
@@ -2434,7 +2372,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
             cleanEmail,
             phone || "",
             resolvedCompanyId,
-            company || "Enser / MEP Delivery",
+            company || null,
             trade || "Multi-Discipline MEP",
             resolvedWpId,
             resolvedRole === "Subcontractor" ? "work_package" : "company",
@@ -2458,14 +2396,14 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
               wrkId,
               newUserId,
               primaryProjId,
-              firstSite?.id || "site-2618-l1",
+              firstSite?.id || null,
               name,
               `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
               trade || "Electrical",
               phone || "",
               cleanEmail,
-              firstSite?.supervisor_id || "usr-sup-elec",
-              firstSite?.supervisor_name || "Carmelo Vella",
+              firstSite?.supervisor_id || null,
+              firstSite?.supervisor_name || null,
               nowIso.slice(0, 10),
               nowIso
             );

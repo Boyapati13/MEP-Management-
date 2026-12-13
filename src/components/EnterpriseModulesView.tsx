@@ -334,10 +334,10 @@ const BoqAndJobCostingWorkspace: React.FC<{
   const exportValuationCertificatePdf = () => {
     exportFormalDocumentPdf({
       documentType: 'Interim Payment Valuation Certificate',
-      referenceCode: `IPC-${(activeProject?.code || selectedProject || 'BOV').toUpperCase().slice(0, 10)}-01`,
+      referenceCode: `IPC-${(activeProject?.code || selectedProject || 'PROJECT').toUpperCase().slice(0, 10)}-01`,
       title: 'Interim Valuation & BOQ Job Costing Certificate',
       subtitle: 'Measured Works Installed vs. Contract Tender Sum & Approved Variations',
-      projectName: activeProject?.name || 'BOV Head Office Renovation — St Venera',
+      projectName: activeProject?.name,
       projectCode: activeProject?.code || selectedProject,
       status: 'CERTIFIED FOR VALUATION',
       metadata: [
@@ -618,9 +618,6 @@ const BoqAndJobCostingWorkspace: React.FC<{
                 {projectTasks.length} / {items.length} Tasks Linked ({items.length > 0 ? Math.min(100, Math.round((projectTasks.length / items.length) * 100)) : 0}%)
               </span>
             </div>
-            <p className="text-xs text-slate-600 mt-0.5">
-              100% of BOQ line items mapped into executable Work Packages (WP-01 to WP-08) with official Enser engineering drawings (2618 series) and field assignees.
-            </p>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
@@ -1553,8 +1550,6 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string }> = ({ selectedP
                             { label: 'PO Reference', value: po.po_number || po.id?.slice(0, 8) },
                             { label: 'Discipline', value: po.discipline || 'MEP Building Services' },
                             { label: 'Required Delivery Date', value: po.expected_delivery || po.delivery_date || 'As Per Programme' },
-                            { label: 'Delivery Location', value: 'Site Stores — BOV Head Office St Venera' },
-                            { label: 'Payment Terms', value: '60 Days End of Month (Subject to QA/QC Goods Receipt)' },
                           ],
                           columns: [
                             { key: 'item', label: 'Line #', align: 'center' },
@@ -1582,7 +1577,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string }> = ({ selectedP
                           notes:
                             'All equipment and materials must be delivered with factory test certificates (FAT), O&M manuals, and delivery notes referencing this Purchase Order number.',
                           signatures: [
-                            { role: 'Prepared By (Procurement)', party: 'Enser Ltd Procurement Dept' },
+                            { role: 'Prepared By (Procurement)', party: 'Procurement' },
                             { role: 'Commercial Authorization', party: 'Commercial Manager / QS' },
                             { role: 'Vendor Acceptance', party: po.vendor || po.supplier || 'Supplier Representative' },
                           ],
@@ -1934,7 +1929,11 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ se
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetProject = selectedProject && selectedProject !== 'ALL' ? selectedProject : 'bov-st-venera-2618';
+    if (!selectedProject || selectedProject === 'ALL') {
+      setNotice({ type: 'error', text: 'Select a project first.' });
+      return;
+    }
+    const targetProject = selectedProject;
     try {
       await api.post('/api/inventory', { ...addForm, project_id: targetProject });
       setShowAdd(false);
@@ -2401,7 +2400,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         const reader = new FileReader();
         reader.onload = () => {
           const baseName = f.name.replace(/\.[^.]+$/, '');
-          const codeMatch = baseName.match(/(2618-[A-Z0-9-]+|[A-Z]{2,4}-[A-Z0-9-]+)/i);
+          const codeMatch = baseName.match(/(\d{4}-[A-Z0-9-]+|[A-Z]{2,4}-[A-Z0-9-]+)/i);
           const docNum = codeMatch ? codeMatch[1].toUpperCase() : baseName.slice(0, 24).toUpperCase();
           resolve({
             name: baseName,
@@ -2555,7 +2554,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         setMarkupShapes(Array.isArray(meta?.shapes) ? meta.shapes : []);
       }
 
-      const docNum = doc.document_number || (doc.name ? (doc.name.match(/2618-[A-Z]-[A-Z]{3}-\d{2}/) || [])[0] : '');
+      const docNum = doc.document_number || (doc.name ? (doc.name.match(/\b\d{4}-[A-Z]-[A-Z]{3}-\d{2}\b/) || [])[0] : '');
       const matched = Array.isArray(allTasks)
         ? allTasks.filter((t: any) => t.drawing_ref === docNum || (docNum && (t.title?.includes(docNum) || t.description?.includes(docNum))))
         : [];
@@ -2861,7 +2860,6 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
 
   const drawingDocs = docs.filter(
     (d: any) =>
-      (d.document_number?.startsWith('2618-') && !d.document_number?.endsWith('-FULL')) ||
       d.category === 'Plan' ||
       d.category === 'Schematic' ||
       d.category === 'Drawing' ||
@@ -2873,7 +2871,6 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
 
   const displayedDocs = docs.filter((d: any) => {
     const isDrawing =
-      (d.document_number?.startsWith('2618-') && !d.document_number?.endsWith('-FULL')) ||
       d.category === 'Plan' ||
       d.category === 'Schematic' ||
       d.category === 'Drawing' ||
@@ -2911,13 +2908,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     <div className="space-y-6">
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-200">
-            CDE &amp; Plans &amp; Drawing Studio
-          </span>
           <h1 className="text-2xl font-bold text-slate-900 mt-1">Controlled Documents &amp; Engineering Drawings</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Common Data Environment for Enser Ltd CAD drawings (2618 series), project contracts, submittals, and client approvals.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {canManage && (
@@ -3058,105 +3049,6 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         </div>
       )}
 
-      {/* Original Enser Ltd CAD Drawing Sheets Visual Grid + Original PDFs */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                ORIGINAL ENSER LTD CAD SHEETS (JOB 2618)
-              </span>
-              <span className="text-[11px] font-semibold text-slate-500">
-                BOV Operations Centre, Level 2 Area K, St. Venera • 1:100 @ A1 &amp; A2
-              </span>
-            </div>
-            <h2 className="text-sm font-bold text-slate-900 mt-1">
-              Original Engineering Drawings &amp; Distribution Board Schedules ({drawingDocs.length} Sheets)
-            </h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href="/original_drawings/BOV-St-Venera-2618-Original-Tender-and-Drawings.pdf#page=58"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition-colors"
-            >
-              <FileText size={13} /> Open Original Drawings PDF (Pages 52–67)
-            </a>
-            <a
-              href="/original_drawings/BOV-St-Venera-2618-Original-Master-Programme.pdf"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition-colors"
-            >
-              <FileText size={13} /> Open Original Master Programme PDF
-            </a>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-          {drawingDocs.map((sheet: any) => {
-            const meta = getDrawingMeta(sheet);
-            return (
-              <div
-                key={sheet.id}
-                onClick={() => openDrawingViewer(sheet)}
-                className="group rounded-xl border border-slate-200 hover:border-blue-500 bg-slate-50/60 hover:bg-white shadow-2xs hover:shadow-md transition-all overflow-hidden flex flex-col cursor-pointer"
-              >
-                <div className="relative h-44 bg-white border-b border-slate-200 overflow-hidden flex items-center justify-center p-1.5">
-                  {sheet.attachment_data ? (
-                    <img
-                      src={sheet.attachment_data}
-                      alt={sheet.name}
-                      loading="lazy"
-                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
-                    />
-                  ) : (
-                    <Eye size={28} className="text-slate-300" />
-                  )}
-                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-900/90 text-white shadow-xs">
-                    {sheet.document_number}
-                  </span>
-                  <div className="absolute top-2 right-2 flex items-center gap-1">
-                    <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-emerald-600/95 text-white">
-                      {sheet.revision || 'Rev 0'}
-                    </span>
-                    {meta?.pdfPage && (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-blue-600/90 text-white">
-                        PDF p.{meta.pdfPage}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="p-3 flex-1 flex flex-col justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-slate-900 line-clamp-1" title={sheet.name}>
-                      {sheet.name}
-                    </p>
-                    <p className="text-[10px] text-slate-500 mt-0.5">
-                      {sheet.discipline} • {meta?.scale || '1:100 (A1)'} • Enser Ltd
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/70">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 group-hover:text-blue-700">
-                      <Eye size={12} /> Inspect &amp; Mark Sheet
-                    </span>
-                    <button
-                      type="button"
-                      onClick={e => openNewVersionModal(sheet, e)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold cursor-pointer"
-                      title="Upload New Revision / Version"
-                    >
-                      <GitBranch size={10} /> + New Version
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Documents & Drawings Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <table className="w-full text-left border-collapse">
@@ -3184,7 +3076,6 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               displayedDocs.map((doc: any) => {
                 const isClientVisible = doc.visibility === 'Client' || doc.visibility === 'All' || (Number(doc.client_visible) === 1 && doc.status === 'Approved');
                 const isDrawing =
-                  (doc.document_number?.startsWith('2618-') && !doc.document_number?.endsWith('-FULL')) ||
                   doc.category === 'Plan' ||
                   doc.category === 'Schematic' ||
                   doc.category === 'Drawing' ||
@@ -3294,17 +3185,13 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
             <div className="bg-slate-950 px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4 flex-shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <span className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-blue-600/30 text-blue-400 border border-blue-500/30 flex-shrink-0">
-                  {selectedDrawing.document_number || '2618 SHEET'}
+                  {selectedDrawing.document_number || 'Drawing'}
                 </span>
                 <div className="min-w-0">
                   <h3 className="text-base font-bold text-white truncate">
                     {selectedDrawing.name || selectedDrawing.title}
                   </h3>
                   <p className="text-xs text-slate-400 flex items-center gap-2 truncate">
-                    <span>Enser Ltd Consulting Engineers</span>
-                    <span>•</span>
-                    <span>Job 2618 (BOV St. Venera)</span>
-                    <span>•</span>
                     <span className="text-amber-400">{selectedDrawing.discipline || 'Engineering'}</span>
                     <span>•</span>
                     <span className="text-emerald-400 font-mono font-bold">
@@ -4058,7 +3945,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="bg-slate-900/90 p-2.5 rounded-xl border border-slate-800">
                       <span className="text-[10px] text-slate-500 uppercase font-semibold">Sheet Number</span>
-                      <p className="font-mono font-bold text-blue-400 mt-0.5">{selectedDrawing.document_number || '2618-S-ELE-01'}</p>
+                      <p className="font-mono font-bold text-blue-400 mt-0.5">{selectedDrawing.document_number || '—'}</p>
                     </div>
                     <div className="bg-slate-900/90 p-2.5 rounded-xl border border-slate-800 flex items-center justify-between">
                       <div>
@@ -4502,7 +4389,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   <input
                     value={docForm.document_number}
                     onChange={e => setDocForm(s => ({ ...s, document_number: e.target.value }))}
-                    placeholder="2618-L-LTG-01"
+                    placeholder="Drawing reference"
                     className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-xl"
                   />
                 </div>
@@ -4929,7 +4816,11 @@ const WorkflowRegisterWorkspace: React.FC<{
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetProject = (selectedProject && selectedProject !== 'ALL') ? selectedProject : 'bov-st-venera-2618';
+    if (!selectedProject || selectedProject === 'ALL') {
+      setActionNotice({ type: 'error', text: 'Select a project first.' });
+      return;
+    }
+    const targetProject = selectedProject;
     try {
       await api.post(`/api/${moduleKey}`, {
         project_id: targetProject,
@@ -5512,7 +5403,11 @@ const CommissioningAndHandoverWorkspace: React.FC<{
 
   const handleCreateTest = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetProject = selectedProject && selectedProject !== 'ALL' ? selectedProject : 'bov-st-venera-2618';
+    if (!selectedProject || selectedProject === 'ALL') {
+      setNotice({ type: 'err', text: 'Select a project first.' });
+      return;
+    }
+    const targetProject = selectedProject;
     try {
       await api.post('/api/commissioning_tests', {
         ...testForm,
@@ -5543,7 +5438,11 @@ const CommissioningAndHandoverWorkspace: React.FC<{
 
   const handleCreateHandover = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetProject = selectedProject && selectedProject !== 'ALL' ? selectedProject : 'bov-st-venera-2618';
+    if (!selectedProject || selectedProject === 'ALL') {
+      setNotice({ type: 'err', text: 'Select a project first.' });
+      return;
+    }
+    const targetProject = selectedProject;
     try {
       await api.post('/api/handover_items', {
         ...handoverForm,
@@ -6133,7 +6032,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
     password: '',
     role: 'SiteEngineer',
     trade: 'Electrical',
-    company: 'Enser Ltd',
+    company: '',
     email: '',
     project_id: projects[0]?.id || '',
   });
@@ -6195,7 +6094,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
         password: '',
         role: 'SiteEngineer',
         trade: 'Electrical',
-        company: 'Enser Ltd',
+        company: '',
         email: '',
         project_id: projects[0]?.id || '',
       });
@@ -6379,7 +6278,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Company / Organization *</label>
-                <input required value={mainAdminForm.company_name} onChange={e => setMainAdminForm(s => ({ ...s, company_name: e.target.value }))} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md" placeholder="e.g. Enser Ltd" />
+                <input required value={mainAdminForm.company_name} onChange={e => setMainAdminForm(s => ({ ...s, company_name: e.target.value }))} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md" placeholder="Company name" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Username (Optional)</label>

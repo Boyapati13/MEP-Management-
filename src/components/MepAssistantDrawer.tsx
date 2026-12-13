@@ -90,7 +90,7 @@ export function MepAssistantDrawer({
         {
           id: 'welcome',
           role: 'assistant',
-          text: `👋 **Welcome to the MEP Project Copilot!**\n\nI am grounded directly in the uploaded **CAD Drawings, Technical Specifications, DB Schedules, Material Submittals, and BOQ** for **${activeProjName}**:\n- 📐 **CAD Drawings & DB Schedules** (\`2618-S-ELE-01\`, \`2618-L-LTG-01\`, \`DB1\`, \`UP1\`, \`DB2\`, \`UP2\`)\n- 📋 **Material & Equipment Submittals** (Consultant approval codes, manufacturers, models & spec sections)\n- 📑 **Tender Specifications & PDFs** (Enser Ltd full technical spec & master programme)\n- 💰 **Contract value, budget & trade BOQ breakdowns**\n- ⚠️ **Open RFIs, snags, punch list defects & programme tasks**\n\nAsk me any question about a drawing, circuit schedule, cable specification, or material submittal below!`,
+          text: "Ask about project drawings, specifications, submittals, or the BOQ.",
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           suggestedFollowups: [
             "What do the drawings and DB schedules (DB1, UP1, 2618-L-LTG-01) specify?",
