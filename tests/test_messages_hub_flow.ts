@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { DatabaseSync } from 'node:sqlite';
 
-console.log('🧪 Starting Buildertrend Project Messages & Communication Hub Test Suite...\n');
+console.log('🧪 Starting Project Messages & Communication Hub Test Suite...\n');
 
 const db = new DatabaseSync('mep_pm.db');
 const projectId = 'bov-st-venera-2618';

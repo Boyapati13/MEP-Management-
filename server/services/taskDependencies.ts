@@ -1,11 +1,4 @@
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-
-const odooQueryDirectory = typeof __dirname === "string"
-  ? join(__dirname, "third-party", "odoo")
-  : resolve("server", "third-party", "odoo");
-const taskCycleSql = readFileSync(join(odooQueryDirectory, "task_cycle.sql"), "utf8");
+import { DatabaseSync } from 'node:sqlite';
 
 type DependencyFields = Record<string, unknown>;
 
@@ -42,6 +35,44 @@ function normalizeTaskId(
   return id;
 }
 
+function createsCycle(
+  db: DatabaseSync,
+  projectId: string,
+  predecessorId: string,
+  successorId: string,
+  replacedId: string | null,
+): boolean {
+  const edges = db.prepare(`
+    SELECT predecessor.id AS predecessor, successor.id AS successor
+    FROM dependencies d
+    JOIN tasks predecessor ON predecessor.project_id = d.project_id
+      AND predecessor.id IN (d.predecessor_task_id, d.predecessor_id)
+    JOIN tasks successor ON successor.project_id = d.project_id
+      AND successor.id IN (d.task_id, d.successor_id)
+    WHERE d.project_id = ? AND d.id IS NOT ?
+  `).all(projectId, replacedId) as { predecessor: string; successor: string }[];
+
+  const successors = new Map<string, string[]>();
+  for (const edge of edges) {
+    const next = successors.get(edge.predecessor) ?? [];
+    next.push(edge.successor);
+    successors.set(edge.predecessor, next);
+  }
+
+  const pending = [successorId];
+  const visited = new Set(pending);
+  while (pending.length) {
+    const taskId = pending.pop()!;
+    if (taskId === predecessorId) return true;
+    for (const next of successors.get(taskId) ?? []) {
+      if (visited.has(next)) continue;
+      visited.add(next);
+      pending.push(next);
+    }
+  }
+  return false;
+}
+
 export function saveTaskDependency(
   db: DatabaseSync,
   projectId: string,
@@ -76,8 +107,7 @@ export function saveTaskDependency(
     }
 
     if (predecessor && successor) {
-      const wouldCycle = db.prepare(taskCycleSql).get(predecessor, successor, projectId, dependencyId);
-      if (wouldCycle) {
+      if (createsCycle(db, projectId, predecessor, successor, dependencyId)) {
         throw new TaskDependencyError("This link would create a circular dependency. Choose a different predecessor or successor.", 409);
       }
     }

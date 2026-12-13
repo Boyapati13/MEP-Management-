@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { sitesApi, workPackagesApi, workersApi, tasksApi, api } from '../api';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
-import { CrossModuleLinks, RecordChatter, StageRibbon } from './OdooAssemblyKit';
+import { CrossModuleLinks, RecordChatter, StageRibbon } from './RecordWorkflowComponents';
 
 interface TaskDetailModalProps {
   open: boolean;
@@ -320,7 +320,7 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId }: Tas
 
         {/* Modal Form Body */}
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto flex-1 space-y-4">
-          {/* Odoo-style Stage Pipeline & Cross-Module Drilldowns */}
+          {/* Task stages and linked records */}
           <div className="space-y-2 pb-2 border-b border-gray-100 dark:border-slate-800">
             <StageRibbon
               stages={['Not Started', 'In Progress', 'Blocked', 'Ready for Verification', 'Completed', 'Closed']}

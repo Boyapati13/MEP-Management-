@@ -163,7 +163,7 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
 };
 
 /* ============================================================================
- * 1. BOQ & BUILDERTREND 6-COLUMN JOB COSTING WORKSPACE
+ * 1. BOQ & 6-COLUMN JOB COSTING WORKSPACE
  * ========================================================================== */
 const BoqAndJobCostingWorkspace: React.FC<{
   selectedProject: string;
@@ -648,7 +648,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
         </div>
       </div>
 
-      {/* Buildertrend 6-Column Job Costing Summary Ribbon */}
+      {/* 6-Column Job Costing Summary Ribbon */}
       {(() => {
         const curr = activeProject?.currency === 'EUR' ? '€' : '$';
         return (
@@ -828,7 +828,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
       </div>
 
 
-      {/* Buildertrend Unified Item Master Inspector Slide-Over */}
+      {/* Item Inspector Slide-Over */}
       {inspectorItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-end bg-black/40 backdrop-blur-xs p-0 sm:p-4">
           <div className="bg-white h-full sm:h-auto sm:max-h-[92vh] w-full max-w-2xl rounded-none sm:rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in slide-in-from-right duration-200">

@@ -391,7 +391,7 @@ export const copilotApi = {
     api.get<any>(`/api/ai/copilot/context${projectId ? `?project_id=${projectId}` : ''}`),
 };
 
-// Buildertrend Selections & Allowances Management API
+// Selections & Allowances Management API
 export const selectionsApi = {
   getProjectSelections: (projectId: string) =>
     api.get<{ categories: any[]; metrics: any }>(`/api/projects/${projectId}/selections`),

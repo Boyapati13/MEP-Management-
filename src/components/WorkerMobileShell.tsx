@@ -14,7 +14,7 @@ import {
 } from '../types';
 import { nativeService, type GpsResult } from '../services/native';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
-import { LiveSyncStatusPill } from './OdooAssemblyKit';
+import { LiveSyncStatusPill } from './RecordWorkflowComponents';
 
 interface Props {
   onExitMobile?: () => void;

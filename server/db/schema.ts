@@ -383,7 +383,7 @@ export function initDb() {
       created_at TEXT
     );
     -- =====================================================
-    -- BUILDERTREND SELECTIONS & ALLOWANCES MODULE
+    -- SELECTIONS & ALLOWANCES MODULE
     -- =====================================================
     CREATE TABLE IF NOT EXISTS selection_categories (
       id TEXT PRIMARY KEY,
@@ -422,7 +422,7 @@ export function initDb() {
       created_at TEXT
     );
     -- =====================================================
-    -- BUILDERTREND PROJECT MESSAGES & COMMUNICATIONS
+    -- PROJECT MESSAGES & COMMUNICATIONS
     -- =====================================================
     CREATE TABLE IF NOT EXISTS project_messages (
       id TEXT PRIMARY KEY,

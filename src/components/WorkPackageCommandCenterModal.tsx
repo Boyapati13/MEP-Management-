@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { workPackagesApi } from '../api';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
-import { RecordChatter } from './OdooAssemblyKit';
+import { RecordChatter } from './RecordWorkflowComponents';
 
 interface WorkPackageCommandCenterModalProps {
   open?: boolean;
