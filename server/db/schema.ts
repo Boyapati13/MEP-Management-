@@ -924,6 +924,8 @@ export function initDb() {
   try { db.exec("ALTER TABLE material_requests ADD COLUMN po_number TEXT;"); } catch {}
   try { db.exec("ALTER TABLE purchase_orders ADD COLUMN received_quantity REAL DEFAULT 0;"); } catch {}
   try { db.exec("ALTER TABLE purchase_orders ADD COLUMN missing_quantity REAL DEFAULT 0;"); } catch {}
+  try { db.exec("ALTER TABLE purchase_orders ADD COLUMN quantity REAL;"); } catch {}
+  try { db.exec("ALTER TABLE purchase_orders ADD COLUMN unit TEXT;"); } catch {}
   try { db.exec("ALTER TABLE purchase_orders ADD COLUMN storage_location TEXT;"); } catch {}
   try { db.exec("ALTER TABLE purchase_orders ADD COLUMN delivery_note_ref TEXT;"); } catch {}
   try { db.exec("ALTER TABLE purchase_orders ADD COLUMN discrepancy_reason TEXT;"); } catch {}

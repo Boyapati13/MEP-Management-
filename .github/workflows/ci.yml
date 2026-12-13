@@ -38,6 +38,9 @@ jobs:
       - name: Run Octo integration and durable queue checks
         run: npm run test:octo
 
+      - name: Check programme calendar
+        run: npx --no-install tsx tests/test_calendar_view_flow.ts
+
       - name: Start isolated production server
         env:
           NODE_ENV: production
@@ -86,6 +89,12 @@ jobs:
 
       - name: Run V1.4.1 Enterprise Hardening Suite (HARD-001 to HARD-015)
         run: npm run test:v1.4.1
+
+      - name: Run full project lifecycle
+        run: npx --no-install tsx tests/test_full_project_lifecycle_e2e.ts
+
+      - name: Run contractor document import and addendum checks
+        run: npm run test:doc-extraction
 
       - name: Stop isolated server
         if: always()

@@ -1229,15 +1229,20 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string }> = ({ selectedP
   };
 
   const openReceiveModal = (kind: 'mr' | 'po', item: any) => {
-    const orderedQty = Number(item.quantity ?? 1);
+    const linkedOrder = kind === 'mr' ? orders.find(order => order.id === item.po_id) : undefined;
+    const linkedRequests = kind === 'po' && item.quantity == null
+      ? requests.filter(request => request.po_id === item.id && request.project_id === item.project_id)
+      : [];
+    const linkedRequest = linkedRequests.length === 1 ? linkedRequests[0] : undefined;
+    const orderedQty = Number(linkedOrder?.quantity ?? item.quantity ?? linkedRequest?.quantity ?? 1);
     const alreadyRec = Number(item.received_quantity ?? 0);
-    const defaultRec = alreadyRec > 0 ? alreadyRec : orderedQty;
-    setReceiptTarget({ kind, item });
+    const remainingQty = Math.max(0, orderedQty - alreadyRec);
+    setReceiptTarget({ kind, item: { ...item, quantity: orderedQty, unit: item.unit || linkedRequest?.unit } });
     setReceiptForm({
-      received_quantity: defaultRec,
-      missing_quantity: Math.max(0, orderedQty - defaultRec),
+      received_quantity: remainingQty,
+      missing_quantity: 0,
       storage_location: item.storage_location || 'Site Store',
-      delivery_note_ref: item.delivery_note_ref || '',
+      delivery_note_ref: '',
       discrepancy_reason: item.discrepancy_reason || '',
       received_date: new Date().toISOString().slice(0, 10),
     });
@@ -1251,14 +1256,11 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string }> = ({ selectedP
         receiptTarget.kind === 'mr'
           ? `/api/material_requests/${receiptTarget.item.id}/receive`
           : `/api/purchase_orders/${receiptTarget.item.id}/receive`;
-      const res: any = await api.post(endpoint, {
-        ...receiptForm,
-        ordered_quantity: Number(receiptTarget.item.quantity ?? 1),
-      });
+      const res: any = await api.post(endpoint, receiptForm);
       setReceiptTarget(null);
       setReceiptNotice({
         type: 'success',
-        text: `Site receipt saved (${res?.status || 'Recorded'}): ${receiptForm.received_quantity} received, ${receiptForm.missing_quantity} missing.`,
+        text: `Site receipt saved (${res.status}): ${res.receipt.received_quantity} received, ${res.receipt.missing_quantity} outstanding.`,
       });
       loadProcurement();
     } catch (err: any) {
@@ -1724,10 +1726,11 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string }> = ({ selectedP
                   onChange={e => {
                     const recVal = Number(e.target.value || 0);
                     const ordVal = Number(receiptTarget.item.quantity ?? 1);
+                    const priorReceived = Number(receiptTarget.item.received_quantity ?? 0);
                     setReceiptForm(s => ({
                       ...s,
                       received_quantity: recVal,
-                      missing_quantity: Math.max(0, ordVal - recVal),
+                      missing_quantity: Math.max(0, ordVal - priorReceived - recVal),
                     }));
                   }}
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl font-mono"
@@ -1740,7 +1743,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string }> = ({ selectedP
                   step="any"
                   min={0}
                   value={receiptForm.missing_quantity}
-                  onChange={e => setReceiptForm(s => ({ ...s, missing_quantity: Math.max(0, Number(e.target.value || 0)) }))}
+                  readOnly
                   className="w-full px-3 py-2 text-xs border border-red-300 bg-red-50/40 rounded-xl font-mono text-red-700 font-bold"
                 />
               </div>
@@ -1757,6 +1760,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string }> = ({ selectedP
                 <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Delivery Note (DN) Ref</label>
                 <input
                   value={receiptForm.delivery_note_ref}
+                  required
                   onChange={e => setReceiptForm(s => ({ ...s, delivery_note_ref: e.target.value }))}
                   placeholder="e.g. DN-88412"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl font-mono"

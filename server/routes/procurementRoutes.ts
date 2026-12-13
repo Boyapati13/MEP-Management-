@@ -119,6 +119,10 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       const materialName = mr.material || mr.item || boqItem?.description || 'MEP Material';
       const specText = mr.specification || mr.spec || mr.description || boqItem?.specification || `${mr.discipline || 'MEP'} Specification`;
       const qty = Number(body.quantity ?? mr.quantity ?? boqItem?.tender_quantity ?? 1);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        res.status(400).json({ error: 'Valid positive order quantity required' });
+        return;
+      }
       const unitRate = Number(body.unit_rate ?? boqItem?.tender_rate ?? 100);
       const poAmount = Number(body.amount ?? (boqItem?.tender_amount ? boqItem.tender_amount : qty * unitRate));
       const vendor = body.vendor || mr.supplier || 'Approved MEP Supplier';
@@ -137,8 +141,9 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         INSERT INTO purchase_orders (
           id, project_id, po_number, vendor, description, amount, status,
           issue_date, expected_delivery, expected_delivery_date,
-          boq_item_id, work_package_id, task_id, currency, tax_rate, tax_amount, gross_total
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          boq_item_id, work_package_id, task_id, currency, tax_rate, tax_amount, gross_total,
+          quantity, unit
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         poId,
         mr.project_id,
@@ -156,7 +161,9 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         poCurrency,
         poTaxRate,
         poTaxAmount,
-        poGrossTotal
+        poGrossTotal,
+        qty,
+        mr.unit || null
       );
 
       db.prepare(`UPDATE material_requests SET status = 'Ordered', supplier = ?, po_id = ?, po_number = ? WHERE id = ?`).run(vendor, poId, poNumber, mr.id);
@@ -264,7 +271,10 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       }
 
       const body = req.body || {};
-      const orderedQty = Number(mr.quantity);
+      const linkedOrder = mr.po_id
+        ? db.prepare('SELECT quantity FROM purchase_orders WHERE project_id = ? AND id = ?').get(mr.project_id, mr.po_id)
+        : undefined;
+      const orderedQty = Number(linkedOrder?.quantity ?? mr.quantity);
       const receivedQty = Number(body.received_quantity);
       if (!Number.isFinite(orderedQty) || orderedQty <= 0 || !Number.isFinite(receivedQty) || receivedQty <= 0) {
         res.status(400).json({ error: 'Valid positive ordered and shipment quantities required' });
@@ -427,7 +437,15 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       }
 
       const body = req.body || {};
-      const orderedQty = Number(po.quantity);
+      // Older purchase orders did not store their quantity. Use the linked
+      // material request only when the link identifies a single request.
+      const linkedRequests = po.quantity == null
+        ? db.prepare('SELECT quantity, unit FROM material_requests WHERE project_id = ? AND po_id = ? LIMIT 2')
+          .all(po.project_id, po.id)
+        : [];
+      const linkedRequest = linkedRequests.length === 1 ? linkedRequests[0] : undefined;
+      const orderedQty = Number(po.quantity ?? linkedRequest?.quantity);
+      const unit = po.unit || linkedRequest?.unit || 'Lot';
       const receivedQty = Number(body.received_quantity);
       if (!Number.isFinite(orderedQty) || orderedQty <= 0 || !Number.isFinite(receivedQty) || receivedQty <= 0) {
         res.status(400).json({ error: 'Valid positive ordered and shipment quantities required' });
@@ -494,7 +512,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         orderedQty,
         receivedQty,
         missingQty,
-        'Lot',
+        unit,
         storageLocation,
         deliveryNoteRef || null,
         discrepancyReason || null,
@@ -523,7 +541,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
           db.prepare(
             `INSERT INTO inventory_items (id, project_id, sku, material, category, unit, storage_location, current_stock, min_stock_level, unit_cost, boq_reference, last_updated, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 0, ?, ?, ?)`
-          ).run(invId, po.project_id, po.po_number || `SKU-${invId.slice(0, 6).toUpperCase()}`, matLabel, po.trade || 'MEP Material', 'Lot', storageLocation, receivedQty, null, now, now);
+          ).run(invId, po.project_id, po.po_number || `SKU-${invId.slice(0, 6).toUpperCase()}`, matLabel, po.trade || 'MEP Material', unit, storageLocation, receivedQty, null, now, now);
         }
         db.prepare(
           `INSERT INTO stock_movements (id, project_id, inventory_item_id, movement_type, quantity, reference_no, notes, created_by, created_at)

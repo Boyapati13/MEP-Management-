@@ -47,7 +47,7 @@ export interface CalendarTask {
 
 export interface MilestoneEvent {
   id: string;
-  type: 'delivery' | 'inspection' | 'cutoff';
+  type: 'delivery' | 'inspection' | 'cutoff' | 'rfi' | 'daily-log';
   date: string; // YYYY-MM-DD
   title: string;
   subtitle?: string;
@@ -163,9 +163,10 @@ export function CalendarProgrammeView({
   const [showDeliveries, setShowDeliveries] = useState(true);
   const [showInspections, setShowInspections] = useState(true);
   const [showCutoffs, setShowCutoffs] = useState(true);
+  const [showOtherItems, setShowOtherItems] = useState(false);
 
   // Milestones State
-  const [milestones, setMilestones] = useState<MilestoneEvent[]>([]);
+  const [milestoneResult, setMilestoneResult] = useState<{ projectId: string; events: MilestoneEvent[] }>();
   const [loadingMilestones, setLoadingMilestones] = useState(false);
   const [milestoneRefreshTick, setMilestoneRefreshTick] = useState(0);
 
@@ -174,7 +175,7 @@ export function CalendarProgrammeView({
       setMilestoneRefreshTick(t => t + 1);
       onRefreshTasks?.();
     },
-    { modules: ['tasks', 'purchase_orders', 'inspections', 'selections'], projectId }
+    { modules: ['tasks', 'purchase_orders', 'inspections', 'selections', 'rfis', 'dailylogs'], projectId }
   );
 
   // Day Overflow Popover
@@ -186,7 +187,7 @@ export function CalendarProgrammeView({
   const [rescheduleEnd, setRescheduleEnd] = useState('');
   const [reschedulingLoading, setReschedulingLoading] = useState(false);
 
-  // Fetch Milestones (POs, Inspections, Selections)
+  // Fetch milestones and optional project records.
   useEffect(() => {
     let isMounted = true;
     async function loadMilestones() {
@@ -255,8 +256,42 @@ export function CalendarProgrammeView({
           }
         }
 
+        if (showOtherItems) {
+          const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+          const [rfis, dailyLogs] = await Promise.all([
+            api.get<{ id: string; number?: string; subject?: string; due_date?: string; trade?: string; status?: string }[]>(`/api/rfis${query}`).catch(() => []),
+            api.get<{ id: string; log_date?: string; date?: string; trade?: string }[]>(`/api/dailylogs${query}`).catch(() => []),
+          ]);
+          for (const rfi of rfis) {
+            if (!rfi.due_date) continue;
+            events.push({
+              id: `rfi-${rfi.id}`,
+              type: 'rfi',
+              date: rfi.due_date.split('T')[0],
+              title: rfi.number ? `RFI ${rfi.number} due` : 'RFI due',
+              subtitle: rfi.subject,
+              trade: rfi.trade,
+              status: rfi.status,
+              raw: rfi,
+            });
+          }
+          for (const log of dailyLogs) {
+            const date = log.log_date || log.date;
+            if (!date) continue;
+            events.push({
+              id: `daily-log-${log.id}`,
+              type: 'daily-log',
+              date: date.split('T')[0],
+              title: 'Daily log',
+              subtitle: log.trade,
+              trade: log.trade,
+              raw: log,
+            });
+          }
+        }
+
         if (isMounted) {
-          setMilestones(events);
+          setMilestoneResult({ projectId, events });
         }
       } catch {
         /* milestones are non-fatal overlays */
@@ -267,7 +302,7 @@ export function CalendarProgrammeView({
 
     loadMilestones();
     return () => { isMounted = false; };
-  }, [projectId, milestoneRefreshTick]);
+  }, [projectId, milestoneRefreshTick, showOtherItems]);
 
   // All distinct trades in current tasks
   const availableTrades = useMemo(() => {
@@ -287,14 +322,16 @@ export function CalendarProgrammeView({
 
   // Filter milestones by overlay toggles
   const filteredMilestones = useMemo(() => {
-    return milestones.filter(m => {
+    if (milestoneResult?.projectId !== projectId) return [];
+    return milestoneResult.events.filter(m => {
       if (m.type === 'delivery' && !showDeliveries) return false;
       if (m.type === 'inspection' && !showInspections) return false;
       if (m.type === 'cutoff' && !showCutoffs) return false;
+      if ((m.type === 'rfi' || m.type === 'daily-log') && !showOtherItems) return false;
       if (tradeFilter !== 'All' && m.trade && m.trade !== tradeFilter) return false;
       return true;
     });
-  }, [milestones, showDeliveries, showInspections, showCutoffs, tradeFilter]);
+  }, [milestoneResult, projectId, showDeliveries, showInspections, showCutoffs, showOtherItems, tradeFilter]);
 
   // Month navigation helpers
   const handlePrev = () => {
@@ -645,6 +682,16 @@ export function CalendarProgrammeView({
             <span className="text-[11px] flex items-center gap-1">
               <Clock size={12} className="text-rose-500" /> Cutoffs
             </span>
+          </label>
+
+          <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300 font-semibold">
+            <input
+              type="checkbox"
+              checked={showOtherItems}
+              onChange={e => setShowOtherItems(e.target.checked)}
+              className="rounded text-blue-600 focus:ring-0 w-3.5 h-3.5"
+            />
+            <span className="text-[11px]">RFIs and daily logs</span>
           </label>
         </div>
       </div>

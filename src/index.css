@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source not "../octo-agent";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

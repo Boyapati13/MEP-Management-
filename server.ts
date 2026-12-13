@@ -7,19 +7,14 @@ import { runMigrations } from "./server/db/migrations";
 import { configureAppMiddleware } from "./server/middleware/cors";
 import { registerAllServerRoutes } from "./server/routes";
 
-try {
-  db.exec("PRAGMA journal_mode = WAL;");
+async function startServer() {
   db.exec("PRAGMA busy_timeout = 10000;");
+  db.exec("PRAGMA journal_mode = WAL;");
   initDb();
   runMigrations(db);
-} catch (e: any) {
-  console.error("Database initialization / migration runner warning:", e?.message);
-}
-
-async function startServer() {
-  initDb();
 
   const app = express();
+  app.disable("x-powered-by");
   configureAppMiddleware(app);
   registerAllServerRoutes(app);
 
@@ -50,12 +45,16 @@ async function startServer() {
 
   // Global Express error handler for API routes
   app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
     if (req.path.startsWith("/api/")) {
-      console.error(`API Error on ${req.method} ${req.path}:`, err);
-      const statusCode = typeof err?.status === "number" ? err.status : 500;
+      const statusCode = Number.isInteger(err?.status) && err.status >= 400 && err.status <= 599 ? err.status : 500;
+      if (statusCode >= 500) console.error(`API Error on ${req.method} ${req.path}:`, err);
       res.status(statusCode).json({
-        error: err?.message || "Internal server error",
-        code: err?.code || "INTERNAL_ERROR",
+        error: statusCode >= 500 ? "Internal server error" : err?.message || "Request failed",
+        code: statusCode >= 500 ? "INTERNAL_ERROR" : err?.code || "REQUEST_ERROR",
       });
       return;
     }

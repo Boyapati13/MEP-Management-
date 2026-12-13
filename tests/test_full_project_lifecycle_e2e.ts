@@ -275,12 +275,12 @@ async function main() {
   check(poConv.status === 200 || poConv.status === 201, 'CommercialManager converts MR to Purchase Order', poConv.data);
   const poId = poConv.data?.purchase_order?.id || poConv.data?.po?.id || poConv.data?.id;
   check(Boolean(poId), 'Purchase Order ID returned', poConv.data);
+  check(poConv.data?.purchase_order?.quantity === 4 && poConv.data?.purchase_order?.unit === 'Set',
+    'Purchase Order stores the material request quantity and unit', poConv.data);
 
   // Receive 3 out of 4, 1 missing!
   const recRes = await apiReq('POST', `/api/purchase_orders/${poId}/receive`, tokens.se, {
-    ordered_quantity: 4,
     received_quantity: 3,
-    missing_quantity: 1,
     storage_location: 'North Yard Store',
     delivery_note_ref: `DN-${RUN}`,
     discrepancy_reason: '1 AHU unit delayed at port customs',
@@ -288,6 +288,8 @@ async function main() {
   });
   check(recRes.status === 200 || recRes.status === 201, 'SiteEngineer logs partial Site Receipt & Missing unit', recRes.data);
   check(recRes.data?.status === 'Partial / Missing', 'PO status transitioned to Partial / Missing', recRes.data);
+  check(recRes.data?.receipt?.missing_quantity === 1 && recRes.data?.receipt?.unit === 'Set',
+    'Receipt calculates shortage from the stored order quantity and retains the unit', recRes.data);
 
   const invRes = await apiReq('GET', `/api/inventory?project_id=${projectId}`, tokens.se);
   const invItem = (invRes.data || []).find((i: any) => String(i.material || '').includes('AHU'));

@@ -247,7 +247,7 @@ export function registerAuthController(app: Express): void {
     let signatureValid = false;
 
     // Check test public key if present (for deterministic test environments)
-    if (process.env.FIREBASE_TEST_PUBLIC_KEY) {
+    if (process.env.NODE_ENV === "test" && process.env.FIREBASE_TEST_PUBLIC_KEY) {
       try {
         const verify = crypto.createVerify("RSA-SHA256");
         verify.update(signedData);

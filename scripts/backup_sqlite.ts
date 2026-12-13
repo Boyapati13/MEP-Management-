@@ -8,14 +8,15 @@
  *   npx tsx scripts/backup_sqlite.ts --verify
  *   npx tsx scripts/backup_sqlite.ts --restore backups/mep_2026-09-21_00-00-00.db
  */
-import { execSync, spawnSync } from 'child_process';
+import { backup as sqliteBackup, DatabaseSync } from 'node:sqlite';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 
-const DB_PATH = process.env.DB_PATH ?? path.join(process.cwd(), 'mep.db');
+const DB_PATH = process.env.MEP_DB_PATH ?? process.env.DB_PATH ?? path.join(process.cwd(), 'mep_pm.db');
 const BACKUP_DIR = process.env.BACKUP_DIR ?? path.join(process.cwd(), 'backups');
 const RETENTION_DAYS = Number(process.env.BACKUP_RETENTION_DAYS ?? '14');
+const BACKUP_NAME = /^mep_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:_[a-f0-9-]{36})?\.db$/;
 
 function timestamp(): string {
   return new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19);
@@ -28,7 +29,7 @@ function sha256file(filePath: string): string {
 
 function ensureDir(dir: string) {
   if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
 }
 
@@ -36,7 +37,7 @@ function logStep(msg: string) {
   console.log(`[${new Date().toISOString()}] ${msg}`);
 }
 
-function performBackup(): string {
+async function performBackup(): Promise<string> {
   if (!fs.existsSync(DB_PATH)) {
     throw new Error(`Source database not found: ${DB_PATH}`);
   }
@@ -44,32 +45,18 @@ function performBackup(): string {
   ensureDir(BACKUP_DIR);
 
   const ts = timestamp();
-  const backupName = `mep_${ts}.db`;
+  const backupName = `mep_${ts}_${crypto.randomUUID()}.db`;
   const backupPath = path.join(BACKUP_DIR, backupName);
 
   logStep(`Creating WAL-safe backup: ${backupPath}`);
 
-  // Use SQLite .backup command via sqlite3 CLI (WAL-safe, online backup)
-  // Falls back to file copy if sqlite3 CLI is not available
+  const source = new DatabaseSync(DB_PATH, { readOnly: true });
   try {
-    const result = spawnSync('sqlite3', [DB_PATH, `.backup '${backupPath.replace(/'/g, "\\'")}'`], {
-      shell: true,
-      timeout: 60000
-    });
-    if (result.status !== 0) {
-      throw new Error(result.stderr?.toString() || 'sqlite3 backup command failed');
-    }
-  } catch {
-    logStep('sqlite3 CLI not available — using file copy fallback (WAL checkpoint first)');
-    // Checkpoint WAL before copying
-    try {
-      spawnSync('sqlite3', [DB_PATH, 'PRAGMA wal_checkpoint(TRUNCATE);'], {
-        shell: true,
-        timeout: 10000
-      });
-    } catch { /* non-fatal */ }
-    fs.copyFileSync(DB_PATH, backupPath);
+    await sqliteBackup(source, backupPath);
+  } finally {
+    source.close();
   }
+  fs.chmodSync(backupPath, 0o600);
 
   // Compute and store SHA-256 digest
   const digest = sha256file(backupPath);
@@ -111,23 +98,23 @@ function verifyBackup(backupPath: string): boolean {
 
   logStep(`SHA-256 verified: ${actualDigest}`);
 
-  // Smoke test: open backup and verify key tables exist
-  const smokeResult = spawnSync('sqlite3', [backupPath, '.tables'], {
-    shell: true,
-    timeout: 10000
-  });
-
-  if (smokeResult.status !== 0) {
-    logStep('sqlite3 CLI unavailable — skipping smoke-read test');
-  } else {
-    const tables = smokeResult.stdout?.toString() ?? '';
+  const snapshot = new DatabaseSync(backupPath, { readOnly: true });
+  try {
+    const checks = snapshot.prepare('PRAGMA quick_check').all();
+    if (checks.length !== 1 || checks[0].quick_check !== 'ok') {
+      console.error('SQLite quick_check failed for the backup');
+      return false;
+    }
+    const tables = new Set(snapshot.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map(row => row.name));
     const requiredTables = ['users', 'projects', 'tasks', '_migrations'];
-    const missingTables = requiredTables.filter(t => !tables.includes(t));
+    const missingTables = requiredTables.filter(t => !tables.has(t));
     if (missingTables.length > 0) {
       console.error(`Backup missing expected tables: ${missingTables.join(', ')}`);
       return false;
     }
     logStep(`Smoke test passed — tables verified: ${requiredTables.join(', ')}`);
+  } finally {
+    snapshot.close();
   }
 
   return true;
@@ -138,7 +125,7 @@ function pruneOldBackups() {
   const cutoffMs = RETENTION_DAYS * 24 * 60 * 60 * 1000;
   const now = Date.now();
 
-  const files = fs.readdirSync(BACKUP_DIR).filter(f => f.endsWith('.db'));
+  const files = fs.readdirSync(BACKUP_DIR).filter(f => BACKUP_NAME.test(f));
   let pruned = 0;
 
   for (const file of files) {
@@ -171,6 +158,9 @@ async function main() {
       console.error('Restore aborted — backup verification failed');
       process.exit(1);
     }
+    if (['-wal', '-shm', '-journal'].some(suffix => fs.existsSync(DB_PATH + suffix))) {
+      throw new Error('Stop the application and close all connections before restoring its database.');
+    }
     const restorePath = `${DB_PATH}.restore_${timestamp()}`;
     fs.copyFileSync(DB_PATH, restorePath);
     logStep(`Current DB backed up to: ${restorePath}`);
@@ -181,7 +171,7 @@ async function main() {
 
   if (mode === '--verify') {
     const backups = fs.readdirSync(BACKUP_DIR)
-      .filter(f => f.endsWith('.db'))
+      .filter(f => BACKUP_NAME.test(f))
       .sort()
       .reverse();
 
@@ -197,7 +187,7 @@ async function main() {
 
   // Default: perform backup + verify + prune
   try {
-    const backupPath = performBackup();
+    const backupPath = await performBackup();
     const ok = verifyBackup(backupPath);
     if (!ok) {
       console.error('Post-backup verification failed — backup may be corrupt');

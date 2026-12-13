@@ -181,6 +181,7 @@ export function extractContractorDocumentIntelligence(rawText: string, filename:
 
   const detectedTrades = new Set<string>();
   const detectedMilestones: ExtractedContractorData["milestones"] = [];
+  let inMilestoneList = false;
 
   // Trade keywords to scan for
   const tradePatterns: Array<{ name: string; regex: RegExp }> = [
@@ -330,13 +331,18 @@ export function extractContractorDocumentIntelligence(rawText: string, filename:
       excerpts["scopeDescription"] = line;
     }
 
-    // Detect Schedule Milestones / Activities ONLY from explicit milestone/phase/activity lines
+    // Numbered entries describe milestones only under a schedule heading.
+    const milestoneHeading = /^(?:schedule\s+of\s+)?(?:key\s+)?(?:execution\s+)?(?:milestones|schedule\s+activities)\s*[:\-–]?$/i.test(line);
+    const numberedMilestone = inMilestoneList ? line.match(/^\d+[.)]\s+(.+)$/) : null;
+    inMilestoneList = milestoneHeading || numberedMilestone !== null;
+
+    // Detect schedule milestones from explicit activity labels or a milestone list.
     // Never turn priced BOQ rows, unit rows, or disclaimers into schedule tasks.
     const looksLikeBoqOrPrice =
       /[€$£]|\b(?:EUR|USD|GBP|AED|SAR|QAR|subtotal|total|vat|mts|lm|nr|sqm|m²|qty|rate|amount)\b/i.test(line) ||
       /\d+\.\d{2}/.test(line);
     const milestoneMatch = !looksLikeBoqOrPrice
-      ? line.match(/^(?:milestone|phase|stage|activity|task)\s*\d*\s*[:\-–]\s*(.+)$/i)
+      ? numberedMilestone ?? line.match(/^(?:milestone|phase|stage|activity|task)\s*\d*\s*[:\-–]\s*(.+)$/i)
       : null;
     if (milestoneMatch && detectedMilestones.length < 20) {
       const candidate = milestoneMatch[1].trim();
@@ -1108,6 +1114,8 @@ export function applyContractorIntelligenceAndVerify(
 
   // Verify tasks exist
   const verifiedTasks = db.prepare("SELECT id, title, trade, status FROM tasks WHERE project_id=?").all(projectId) as any[];
+  const taskTitles = new Set(verifiedTasks.map(task => String(task.title).toLowerCase()));
+  const programmeVerified = extracted.milestones.every(milestone => taskTitles.has(milestone.title.toLowerCase()));
 
   // Verify document stored
   const verifiedDoc = db.prepare("SELECT id, name, category FROM documents WHERE id=?").get(documentId) as any;
@@ -1145,7 +1153,7 @@ export function applyContractorIntelligenceAndVerify(
       packages: verifiedWps.map(w => ({ id: w.id, code: w.code, name: w.name, discipline: w.discipline }))
     },
     programme_tasks: {
-      status: verifiedDoc ? "VERIFIED" : "FAILED",
+      status: !programmeVerified ? "FAILED" : extracted.milestones.length ? "VERIFIED" : "SKIPPED",
       count: verifiedTasks.length,
       tasks: verifiedTasks.map(t => ({ id: t.id, title: t.title, trade: t.trade, status: t.status }))
     },
@@ -1156,8 +1164,8 @@ export function applyContractorIntelligenceAndVerify(
       category: "Contract & Legal"
     },
     overall_readiness: {
-      status: projectVerified && verifiedDoc ? "READY" : "PARTIAL",
-      percentage: 100,
+      status: projectVerified && verifiedDoc && programmeVerified ? "READY" : "PARTIAL",
+      percentage: Math.round([projectVerified, Boolean(verifiedDoc), programmeVerified].filter(Boolean).length / 3 * 100),
       summary: `Contractor document processed successfully. Complete information populated across Project Master (${fieldsUpdated.length} fields), Company Directory, ${verifiedWps.length} Work Packages, and ${verifiedTasks.length} Schedule Tasks.`
     }
   };

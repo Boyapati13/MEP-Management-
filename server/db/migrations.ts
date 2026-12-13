@@ -19,9 +19,6 @@ export function runMigrations(db: DatabaseSync, migrationsDir?: string) {
 
   for (const file of files) {
     const migrationId = path.parse(file).name;
-    const existing = db.prepare('SELECT id FROM _migrations WHERE id = ?').get(migrationId);
-    if (existing) continue;
-
     const raw = fs.readFileSync(path.join(dir, file), 'utf8');
 
     // Remove whole-line SQL comments before splitting.
@@ -37,6 +34,11 @@ export function runMigrations(db: DatabaseSync, migrationsDir?: string) {
 
     db.exec('BEGIN IMMEDIATE;');
     try {
+      // Recheck under the write lock so concurrent startups cannot apply the same migration.
+      if (db.prepare('SELECT id FROM _migrations WHERE id = ?').get(migrationId)) {
+        db.exec('COMMIT;');
+        continue;
+      }
       for (const stmt of statements) {
         try {
           db.exec(stmt + ';');
