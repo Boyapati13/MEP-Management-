@@ -15,9 +15,9 @@ interface SubcontractorLayoutProps {
 }
 
 const TABS: { id: SubcontractorTab; label: string; icon: React.ComponentType<any> }[] = [
-  { id: 'home', label: 'My Project', icon: HardHat },
-  { id: 'work', label: 'My Work Packages', icon: CheckSquare },
-  { id: 'technical', label: 'RFIs & Submittals', icon: FileText },
+  { id: 'home', label: 'Work packages', icon: HardHat },
+  { id: 'work', label: 'Tasks', icon: CheckSquare },
+  { id: 'technical', label: 'RFIs', icon: FileText },
   { id: 'progress', label: 'Site Progress', icon: TrendingUp },
   { id: 'commercial', label: 'Variations & Claims', icon: DollarSign },
 ];
@@ -49,6 +49,7 @@ export function SubcontractorLayout({
         <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3">
           <LiveSyncStatusPill darkSurface />
           <select
+            aria-label="Assigned project"
             value={selectedProject}
             onChange={(e) => { setActiveTab('home'); onSelectProject(e.target.value); }}
             className="text-xs font-semibold border border-slate-700 rounded-xl px-2.5 py-1.5 sm:py-2 bg-slate-800 text-white max-w-[200px] truncate touch-manipulation"
@@ -87,6 +88,8 @@ export function SubcontractorLayout({
           return (
             <button
               key={t.id}
+              type="button"
+              aria-pressed={active}
               onClick={() => setActiveTab(t.id)}
               className={`flex items-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors touch-manipulation flex-shrink-0 ${
                 active
@@ -101,7 +104,7 @@ export function SubcontractorLayout({
         })}
       </div>
 
-      <main className="flex-1 p-3.5 sm:p-5 md:p-6 max-w-7xl w-full mx-auto">{selectedProject && projects.some((p: any) => String(p.id) === String(selectedProject)) ? renderContent(activeTab) : <div role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-600">Select an assigned project to view your work packages and submissions.</div>}</main>
+      <main className="flex-1 p-3.5 sm:p-5 md:p-6 max-w-7xl w-full mx-auto">{selectedProject && projects.some((p: any) => String(p.id) === String(selectedProject)) ? renderContent(activeTab) : <div role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-600">Select a project to view your work.</div>}</main>
     </div>
   );
 }

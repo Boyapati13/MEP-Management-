@@ -231,7 +231,7 @@ export function InternalLayout({
 
   const role = user?.role || 'Worker';
   const visibleDomains = DOMAINS.filter(
-    (d) => !d.allowedRoles || d.allowedRoles.includes(role)
+    (d) => ROUTE_ITEMS.some(r => r.domain === d.id && (!r.allowedRoles || r.allowedRoles.includes(role)))
   );
   const subRoutes = ROUTE_ITEMS.filter(
     (r) =>
@@ -253,6 +253,8 @@ export function InternalLayout({
     );
   }, [allAccessibleRoutes, commandQuery]);
 
+  const commercialRoute = allAccessibleRoutes.find(route => route.id === 'boq') ?? allAccessibleRoutes.find(route => route.domain === 'commercial');
+
   const activeProject = selectedProject ? projects.find((p: any) => p.id === selectedProject) || null : null;
   const activeDomainObj = visibleDomains.find((d) => d.id === activeDomain);
   const activeRouteObj = ROUTE_ITEMS.find((r) => r.id === activeRoute);
@@ -269,7 +271,8 @@ export function InternalLayout({
       return;
     }
     setExpandedDomains({ [domainId]: true });
-    onNavigate(domainId, routes[0]?.id || defaultRoute);
+    const next = routes.find(route => route.id === defaultRoute) ?? routes[0];
+    if (next) onNavigate(domainId, next.id);
   };
 
   return (
@@ -628,7 +631,7 @@ export function InternalLayout({
                   title="Jump to module (Ctrl+K)"
                 >
                   <Search size={13} />
-                  <span>Search</span>
+                  <span>Go to</span>
                   <kbd className="text-[10px] font-mono px-1.5 py-0.2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-500">
                     Ctrl K
                   </kbd>
@@ -747,8 +750,9 @@ export function InternalLayout({
           <span>Work</span>
         </button>
 
+        {commercialRoute && (
         <button
-          onClick={() => onNavigate('commercial', 'boq')}
+          onClick={() => onNavigate('commercial', commercialRoute.id)}
           className={`flex flex-col items-center gap-0.5 py-1 px-2 rounded text-[10px] font-medium ${
             activeDomain === 'commercial' ? 'text-blue-400 font-semibold' : 'text-slate-400'
           }`}
@@ -756,6 +760,7 @@ export function InternalLayout({
           <Receipt size={17} />
           <span>Commercial</span>
         </button>
+        )}
 
         <button
           onClick={() => setMobileMenuOpen(true)}
@@ -785,7 +790,7 @@ export function InternalLayout({
                 autoFocus
                 value={commandQuery}
                 onChange={(e) => setCommandQuery(e.target.value)}
-                placeholder="Jump to module (e.g. BOQ, Gantt, Submittals, Messages, Payroll)..."
+                placeholder="Find a workspace..."
                 className="w-full text-sm bg-transparent text-slate-900 dark:text-white focus:outline-none"
               />
               <button
