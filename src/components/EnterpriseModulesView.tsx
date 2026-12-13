@@ -54,6 +54,7 @@ import {
 import { api, projectsApi, procurementApi, risksApi } from '../api';
 import { ProcurementProgrammeRiskView } from './ProcurementProgrammeRiskView';
 import { ContractorDocUploadModal } from './ContractorDocUploadModal';
+import { DrawingTakeoff } from './DrawingTakeoff';
 import { exportFormalDocumentPdf } from '../utils/printDocument';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
@@ -2238,6 +2239,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
   const [showUploadDoc, setShowUploadDoc] = useState(false);
   const [showContractorModal, setShowContractorModal] = useState(false);
   const [selectedDrawing, setSelectedDrawing] = useState<any | null>(null);
+  const [takeoffOpen, setTakeoffOpen] = useState(false);
   const [drawingZoom, setDrawingZoom] = useState(1);
   const [activeCategoryFilter, setActiveCategoryFilter] = useState<string>(initialCategory);
 
@@ -2527,6 +2529,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
   };
 
   const openDrawingViewer = async (doc: any) => {
+    setTakeoffOpen(false);
     setSelectedDrawing(doc);
     setDrawingZoom(1);
     setPlacingMarkingMode(false);
@@ -3287,7 +3290,10 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
       </div>
 
       {/* Interactive Drawing Sheet Modal */}
-      {selectedDrawing && (
+      {selectedDrawing && takeoffOpen && (
+        <DrawingTakeoff key={selectedDrawing.id} drawing={selectedDrawing} onClose={() => setTakeoffOpen(false)} />
+      )}
+      {selectedDrawing && !takeoffOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4 animate-in fade-in duration-200">
           <div className="bg-slate-900 border border-slate-700 text-white rounded-2xl shadow-2xl w-full max-w-7xl h-[94vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
@@ -3316,6 +3322,12 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
 
               {/* Viewer Controls */}
               <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+                {selectedDrawing.attachment_data && ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'].includes(user?.role || '') && (
+                  <button type="button" onClick={() => setTakeoffOpen(true)}
+                    className="rounded-xl bg-blue-700 px-3 py-2 text-xs font-bold text-white hover:bg-blue-600">
+                    Takeoff
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

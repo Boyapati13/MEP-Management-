@@ -12,6 +12,7 @@ import { registerMessagesController } from "../controllers/messagesController";
 import { registerProgressRoutes } from "./progressRoutes";
 import { registerOctoRoutes } from "./octoRoutes";
 import { registerFieldNotesRoutes } from "./fieldNotesRoutes";
+import { registerTakeoffRoutes } from "./takeoffRoutes";
 import { db } from "../db/connection";
 import { authRequired, hasProjectAccess } from "../middleware/auth";
 import { writeAudit } from "../services/auditService";
@@ -30,5 +31,6 @@ export function registerAllServerRoutes(app: Express): void {
   registerProgressRoutes(app, db, authRequired, hasProjectAccess, writeAudit);
   registerOctoRoutes(app, db, authRequired, hasProjectAccess, writeAudit);
   registerFieldNotesRoutes(app, db, authRequired, hasProjectAccess, writeAudit);
+  registerTakeoffRoutes(app);
 }
 
