@@ -22,7 +22,7 @@ console.log('================================================================');
 
 // 1. Fetch all BOQ items for BOV St. Venera
 const boqItems: any[] = db.prepare(`
-  SELECT id, item_number, description, unit, tender_quantity, tender_rate, tender_amount, discipline, system
+  SELECT id, item_number, description, unit, tender_quantity, discipline, system
   FROM boq_items
   WHERE project_id = ?
   ORDER BY rowid ASC
@@ -265,7 +265,7 @@ for (const item of boqItems) {
   const taskId = crypto.randomUUID();
   const wbsCode = `${wpId.replace('wp-', '')}.${(count + 1).toString().padStart(2, '0')}`;
   const title = `[${item.item_number}] ${item.description}`;
-  const desc = `BOQ Item ${item.item_number}: ${item.description}. Qty: ${item.tender_quantity} ${item.unit} @ €${item.tender_rate}. Drawing: ${dwgRef}. Work Package: ${wpId.toUpperCase()}. Compliance with Enser Ltd specification (BS 7671 / EN 11801).`;
+  const desc = `BOQ Item ${item.item_number}: ${item.description}. Qty: ${item.tender_quantity} ${item.unit}. Drawing: ${dwgRef}. Work Package: ${wpId.toUpperCase()}. Compliance with Enser Ltd specification (BS 7671 / EN 11801).`;
 
   db.prepare(`
     INSERT INTO tasks (
