@@ -175,7 +175,7 @@ export function MaterialSubmittalsView({
         status,
         approval_code: approvalCode,
         consultant_comments: defaultComment || rec.consultant_comments || `Reviewed and stamped ${approvalCode}.`,
-        reviewed_by: user?.name || 'Ing. Christian Borg (Enser Ltd)',
+        reviewed_by: user?.name || '',
         reviewed_date: new Date().toISOString().slice(0, 10),
       });
       setNotice({ type: 'success', text: `Submittal ${rec.number || rec.id?.slice(0, 8)} updated to ${approvalCode}.` });
@@ -550,7 +550,7 @@ export function MaterialSubmittalsView({
                                 status: rec.status || 'Approved',
                                 approval_code: rec.approval_code || 'Code A - Approved',
                                 consultant_comments: rec.consultant_comments || '',
-                                reviewed_by: rec.reviewed_by || user?.name || 'Ing. Christian Borg (Enser Ltd)',
+                                reviewed_by: rec.reviewed_by || user?.name || '',
                               });
                             }}
                             className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[11px] cursor-pointer"
@@ -686,7 +686,7 @@ export function MaterialSubmittalsView({
                   <input
                     value={form.spec_section}
                     onChange={e => setForm(f => ({ ...f, spec_section: e.target.value }))}
-                    placeholder="e.g. Enser Spec Sec 4.8"
+                    placeholder="Specification reference"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -788,7 +788,7 @@ export function MaterialSubmittalsView({
                   rows={2}
                   value={form.description}
                   onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
-                  placeholder="Describe compliance with Enser Ltd specification clauses, ratings, IP class, and installation location..."
+                  placeholder="Describe compliance with the project specification"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
@@ -899,7 +899,7 @@ export function MaterialSubmittalsView({
                   required
                   value={reviewForm.consultant_comments}
                   onChange={e => setReviewForm(prev => ({ ...prev, consultant_comments: e.target.value }))}
-                  placeholder="Enter technical review comments, BS 7671 / CIBSE / Enser specification compliance notes..."
+                  placeholder="Technical review comments"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>

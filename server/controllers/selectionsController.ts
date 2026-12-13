@@ -524,7 +524,7 @@ export function registerSelectionsController(app: Express): void {
       const inFourWeeks = new Date(Date.now() + 28 * 86400000).toISOString().split("T")[0];
       const pastThreeDays = new Date(Date.now() - 3 * 86400000).toISOString().split("T")[0];
 
-      // High-fidelity commercial MEP selection categories matched to BOV St. Venera BOQ items
+      // Sample selection categories
       const seedData = [
         {
           name: "Architectural Office Luminaires & Linear LED",
@@ -698,7 +698,7 @@ export function registerSelectionsController(app: Express): void {
           catData.approved_by || null,
           catData.approved_by ? now : null,
           catData.approval_notes || null,
-          catData.approved_by ? "SIG-BOV-" + crypto.randomBytes(3).toString("hex").toUpperCase() : null,
+          catData.approved_by ? "SIG-" + crypto.randomBytes(3).toString("hex").toUpperCase() : null,
           catData.boq_ref,
           now,
           now

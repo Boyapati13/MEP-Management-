@@ -124,12 +124,6 @@ export function matchProjectFromQuery(query: string, projects: any[]): any | nul
     // Direct code match (e.g. PRJ-BC-892, PRJ-255)
     if (pCode && pCode.length >= 3 && q.includes(pCode)) {
       matched = true;
-    } else if (pName.includes("burj crown") && q.includes("burj crown")) {
-      matched = true;
-    } else if ((pName.includes("venera") || pName.includes("bov")) && (q.includes("venera") || q.includes("bov"))) {
-      matched = true;
-    } else if (pName.includes("marina bay") && q.includes("marina bay")) {
-      matched = true;
     } else if (pName.length >= 6 && q.includes(pName)) {
       matched = true;
     }
@@ -775,7 +769,6 @@ function generatePortfolioResponse(allProjects: any[]): string {
     out += `| \`${p.code || p.project_code || 'PRJ'}\` | **${p.name}** | ${p.client || p.client_name || 'Commercial Client'} | ${pCur} ${Number(p.budget || 0).toLocaleString()} | ${p.status || 'Active'} |\n`;
   });
 
-  out += `\n💡 *Tip: To deep-dive into any project's BOQ, work packages, tasks, or snags, ask about that project by name (e.g., "Show me BOV St. Venera details") or select it from the context dropdown above.*`;
   return out;
 }
 

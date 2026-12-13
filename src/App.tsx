@@ -324,7 +324,6 @@ function PublicLandingPage({ onSignIn }: { onSignIn: () => void }) {
 
         <div className="mx-auto grid max-w-[1600px] gap-10 px-5 pb-12 pt-8 sm:px-9 lg:grid-cols-[minmax(0,1.55fr)_minmax(360px,.85fr)] lg:items-center lg:gap-12 lg:px-12 lg:pb-16 lg:pt-12">
           <div className="min-w-0">
-            <p className="text-sm font-semibold uppercase tracking-[.13em] text-slate-100">Complete MEP project management platform</p>
             <h1 className="mt-5 max-w-4xl text-4xl font-extrabold leading-[1.12] tracking-tight sm:text-5xl xl:text-6xl">From <span className="text-sky-400">Design</span> to <span className="text-sky-400">Handover</span><span className="block">All in One Platform</span></h1>
             <p className="mt-6 max-w-2xl text-base leading-8 text-slate-100 sm:text-lg">Plan, coordinate, execute and deliver Mechanical, Electrical, Plumbing and Fire Protection projects through one connected workspace.</p>
             <div id="features" className="mt-10 grid grid-cols-2 gap-5 sm:grid-cols-4 xl:grid-cols-8">
@@ -332,7 +331,6 @@ function PublicLandingPage({ onSignIn }: { onSignIn: () => void }) {
             </div>
             <div id="about" className="mt-10 rounded-2xl border border-white/15 bg-[#081523]/75 p-5 backdrop-blur-sm">
               <p className="text-xs font-bold uppercase tracking-[.15em] text-sky-300">One workspace for the full project lifecycle</p>
-              <p className="mt-2 text-sm leading-6 text-slate-200">Engineering coordination · Work packages · Site reporting · Procurement · Quality · Commercial management</p>
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 <a
                   href={`${getApiBaseUrl()}/api/mobile/android-apk`}
