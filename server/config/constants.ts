@@ -395,7 +395,8 @@ export const TABLE_CONFIG: Record<string, { cols: string[]; module: string }> = 
   },
   dependencies: {
     cols: [
-      "id", "project_id", "task_id", "predecessor_task_id", "dependency_type", "task_owner", "dependent_party", "description",
+      "id", "project_id", "task_id", "predecessor_task_id", "successor_id", "predecessor_id",
+      "dependency_type", "task_owner", "dependent_party", "description",
       "dependency_owner", "required_date", "completed_date", "status", "impact_if_late",
       "programme_impact", "commercial_impact", "next_action"
     ],

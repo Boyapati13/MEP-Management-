@@ -87,9 +87,9 @@ export function calculateTaskReadiness(db: DatabaseSync, taskId: string): TaskRe
   const uncompletedPredecessors = db.prepare(`
     SELECT t.id, t.title, t.status
     FROM dependencies d
-    JOIN tasks t ON (t.id = d.predecessor_task_id OR t.id = d.predecessor_id)
-    WHERE (d.task_id = ? OR d.successor_id = ?) AND t.status NOT IN ('Completed', 'Closed')
-  `).all(taskId, taskId) as any[];
+    JOIN tasks t ON t.project_id = d.project_id AND (t.id = d.predecessor_task_id OR t.id = d.predecessor_id)
+    WHERE d.project_id = ? AND (d.task_id = ? OR d.successor_id = ?) AND t.status NOT IN ('Completed', 'Closed')
+  `).all(task.project_id, taskId, taskId) as any[];
 
   if (uncompletedPredecessors.length > 0) {
     predStatus = 'failed';

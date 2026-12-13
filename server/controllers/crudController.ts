@@ -83,6 +83,7 @@ import {
 } from "../services/contractorDocIntelligence";
 import { createMissingBoqTasks } from "../services/boqTaskService";
 import { copyTaskOccurrences, getTaskOccurrences } from "../services/taskRecurrence";
+import { saveTaskDependency, TaskDependencyError } from "../services/taskDependencies";
 import { computeTaskDurationDays, resequenceProjectSchedule } from "../services/scheduleService";
 
 function resolveActualTable(table: string): string {
@@ -96,6 +97,25 @@ function resolveActualTable(table: string): string {
   if (table === "commissioning") return "commissioning_tests";
   if (table === "handover") return "handover_items";
   return table;
+}
+
+function writeCrudRecord(
+  res: Response,
+  table: string,
+  projectId: string,
+  data: Record<string, unknown>,
+  recordId: string | null,
+  write: () => void,
+): boolean {
+  try {
+    if (table === "dependencies") saveTaskDependency(db, projectId, data, recordId, write);
+    else write();
+    return true;
+  } catch (error) {
+    if (!(error instanceof TaskDependencyError)) throw error;
+    res.status(error.status).json({ error: error.message });
+    return false;
+  }
 }
 
 function recalculateProjectProgress(projectId: string | undefined | null): void {
@@ -654,10 +674,12 @@ export function registerCrudController(app: Express): void {
       if (typeof data.attachment_data === "string" && data.attachment_data.length > 10 * 1024 * 1024) {
         data.attachment_data = data.attachment_data.slice(0, 512);
       }
-      const values = cols.map(c => (c === "id" ? id : data[c] !== undefined ? data[c] : null));
-      const placeholders = cols.map(() => "?").join(",");
-      db.prepare(`INSERT INTO ${actualTable} (${cols.join(",")}) VALUES (${placeholders})`).run(...values);
-      db.prepare("INSERT OR IGNORE INTO record_owners VALUES (?, ?, ?)").run(module, id, req.user!.user_id);
+      if (!writeCrudRecord(res, actualTable, data.project_id, data, null, () => {
+        const values = cols.map(c => (c === "id" ? id : data[c] !== undefined ? data[c] : null));
+        const placeholders = cols.map(() => "?").join(",");
+        db.prepare(`INSERT INTO ${actualTable} (${cols.join(",")}) VALUES (${placeholders})`).run(...values);
+        db.prepare("INSERT OR IGNORE INTO record_owners VALUES (?, ?, ?)").run(module, id, req.user!.user_id);
+      })) return;
 
       if (actualTable === "purchase_orders") {
         if (data.task_id) {
@@ -898,19 +920,21 @@ export function registerCrudController(app: Express): void {
         }
       }
 
-      const editableCols = cols.filter(c => c !== "id" && c !== "project_id");
-      const updates: string[] = [];
-      const values: any[] = [];
-      for (const c of editableCols) {
-        if (c in data) {
-          updates.push(`${c}=?`);
-          values.push(data[c]);
+      if (!writeCrudRecord(res, actualTable, existing.project_id, data, existing.id, () => {
+        const editableCols = cols.filter(c => c !== "id" && c !== "project_id");
+        const updates: string[] = [];
+        const values: any[] = [];
+        for (const c of editableCols) {
+          if (c in data) {
+            updates.push(`${c}=?`);
+            values.push(data[c]);
+          }
         }
-      }
-      if (updates.length > 0) {
-        values.push(req.params.id);
-        db.prepare(`UPDATE ${actualTable} SET ${updates.join(",")} WHERE id=?`).run(...values);
-      }
+        if (updates.length > 0) {
+          values.push(req.params.id);
+          db.prepare(`UPDATE ${actualTable} SET ${updates.join(",")} WHERE id=?`).run(...values);
+        }
+      })) return;
       const updated = db.prepare(`SELECT * FROM ${actualTable} WHERE id=?`).get(req.params.id) as any;
 
       if (actualTable === "purchase_orders") {
