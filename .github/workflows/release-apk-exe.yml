@@ -98,17 +98,16 @@ jobs:
           name: MEP-FieldHub-Windows-EXE
           path: release-assets
 
-      - name: Create or Update Latest GitHub Release with .apk and .exe
+      - name: Publish versioned GitHub release with .apk and .exe
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.5.0-latest"
-          gh release delete "$TAG" --repo "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
+          TAG="fieldhub-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$TAG" \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             release-assets/MEP-FieldHub-Android.apk \
             release-assets/MEP-FieldHub-Windows.exe \
-            --title "MEP FieldHub Enterprise ERP v1.5.0 (Android .apk & Windows .exe)" \
-            --notes "Automated production build containing **MEP-FieldHub-Android.apk** (Android mobile installer) and **MEP-FieldHub-Windows.exe** (Windows standalone desktop executable)." \
+            --title "MEP FieldHub Android and Windows builds (${GITHUB_SHA:0:7})" \
+            --notes "Build from commit ${GITHUB_SHA}. Includes the Android debug APK and Windows desktop launcher." \
             --latest

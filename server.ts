@@ -18,7 +18,7 @@ async function startServer() {
   configureAppMiddleware(app);
   registerAllServerRoutes(app);
 
-  const GITHUB_RELEASE_BASE = "https://github.com/Boyapati13/MEP-Management-/releases/download/v1.5.0-latest";
+  const GITHUB_RELEASE_BASE = "https://github.com/Boyapati13/MEP-Management-/releases/latest/download";
 
   app.get("/api/mobile/android-apk", (_req, res) => {
     const apkPath = path.join(process.cwd(), "android", "app", "build", "outputs", "apk", "debug", "app-debug.apk");

@@ -58,7 +58,10 @@ function collectFiles(dir, base = '') {
   return entries;
 }
 
-const payloadMap = collectFiles(distDir, 'dist');
+const payloadMap = {
+  ...collectFiles(distDir, 'dist'),
+  ...collectFiles(path.join(rootDir, 'migrations'), 'migrations'),
+};
 const payloadJson = JSON.stringify({
   version: require(path.join(rootDir, 'package.json')).version || '1.5.0',
   buildTime: new Date().toISOString(),
