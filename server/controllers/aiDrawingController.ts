@@ -4,6 +4,8 @@ import multer from "multer";
 import { GoogleGenAI } from "@google/genai";
 import { MEP_REFERENCE_KNOWLEDGE, MEP_DEFECT_PATTERNS, suggestFixFallback } from "../../mep_brain";
 import { db, rowToDict } from "../db/connection";
+import { parseDelimitedBoq } from "../services/boqDelimitedParser";
+import { createMissingBoqTasks } from "../services/boqTaskService";
 import {
   SESSION_LIFETIME_MS,
   ROLE_DEFINITIONS,
@@ -215,31 +217,19 @@ export function registerAiDrawingController(app: Express): void {
     },
     async (req: Request, res: Response) => {
       try {
-        let projectId = req.body?.project_id;
-        // Project ID fallback if empty, undefined, or 'all'
-        if (!projectId || projectId === "all" || projectId === "ALL") {
-          if (req.user!.role === "Admin") {
-            const firstProj = db.prepare("SELECT id FROM projects ORDER BY rowid DESC LIMIT 1").get() as any;
-            if (firstProj) projectId = firstProj.id;
-          } else {
-            const userProj = db.prepare(
-              "SELECT project_id FROM project_memberships WHERE user_id=? AND active=1 LIMIT 1"
-            ).get(req.user!.user_id) as any;
-            if (userProj) projectId = userProj.project_id;
-            else {
-              const anyProj = db.prepare("SELECT id FROM projects LIMIT 1").get() as any;
-              if (anyProj) projectId = anyProj.id;
-            }
-          }
-        }
-
-        if (!projectId) {
+        const projectId = typeof req.body?.project_id === "string" ? req.body.project_id.trim() : "";
+        if (!projectId || projectId.toLowerCase() === "all") {
           res.status(400).json({ error: "No active project found. Please select or create a project first." });
           return;
         }
 
-        if (!hasProjectAccess(req.user!, projectId) && req.user!.role !== "Admin") {
+        if (!hasProjectAccess(req.user!, projectId)) {
           res.status(403).json({ error: "You do not have access to this project" });
+          return;
+        }
+
+        if (!db.prepare("SELECT id FROM projects WHERE id=?").get(projectId)) {
+          res.status(404).json({ error: "Project not found" });
           return;
         }
 
@@ -270,45 +260,7 @@ export function registerAiDrawingController(app: Express): void {
         const textContent = textExtraction.kind === "text" ? textExtraction.text : file.buffer.toString("utf-8");
 
         const extractedMeta = extractContractorDocumentIntelligence(textContent, filename);
-        const lines = textContent.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-
-        const parsedRows: Array<Record<string, any>> = [];
-
-        // Search for delimited table header within first 30 lines
-        const headerIdx = lines.findIndex(l =>
-          /(description|item|scope|particulars|material)/i.test(l) &&
-          /(qty|quantity|rate|amount|total|price|unit|uom|disc|trade)/i.test(l) &&
-          /[,;\t|]/.test(l)
-        );
-
-        if (headerIdx !== -1) {
-          const headerLine = lines[headerIdx];
-          const separator = headerLine.includes("\t") ? "\t" : headerLine.includes("|") ? "|" : headerLine.includes(";") ? ";" : ",";
-          const headerCols = headerLine.split(separator).map(normaliseHeader);
-          for (let i = headerIdx + 1; i < lines.length; i++) {
-            const parts = lines[i].split(separator);
-            const rowObj: Record<string, string> = {};
-            for (let j = 0; j < headerCols.length; j++) {
-              rowObj[headerCols[j]] = (parts[j] || "").trim().replace(/^["']|["']$/g, "");
-            }
-            if (rowObj.description || rowObj.itemdescription || rowObj.scope || rowObj.name || rowObj.item || rowObj.particulars) {
-              parsedRows.push(rowObj);
-            }
-          }
-        } else if (lines.length >= 2 && /[,;\t]/.test(lines[0])) {
-          const separator = lines[0].includes("\t") ? "\t" : lines[0].includes(";") ? ";" : ",";
-          const headerCols = lines[0].split(separator).map(normaliseHeader);
-          for (let i = 1; i < lines.length; i++) {
-            const parts = lines[i].split(separator);
-            const rowObj: Record<string, string> = {};
-            for (let j = 0; j < headerCols.length; j++) {
-              rowObj[headerCols[j]] = (parts[j] || "").trim().replace(/^["']|["']$/g, "");
-            }
-            if (rowObj.description || rowObj.itemdescription || rowObj.scope || rowObj.name) {
-              parsedRows.push(rowObj);
-            }
-          }
-        }
+        const parsedRows = parseDelimitedBoq(textContent);
 
         // If not a simple delimited file (e.g., PDF/DOCX/Contract or complex header BOQ), use intelligent BOQ extractor
         if (parsedRows.length === 0) {
@@ -331,232 +283,251 @@ export function registerAiDrawingController(app: Express): void {
           }
         }
 
-      const docId = crypto.randomUUID();
-      const today = new Date().toISOString().split("T")[0];
-      db.prepare("INSERT INTO documents (id, project_id, name, category, revision, date_added, attachment_name, attachment_data, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
-        docId, projectId, filename, "BOQ / Tender", "Imported", today, filename, attData, req.user!.user_id
-      );
-
-      let imported = 0;
-      let totalAmount = 0.0;
-      const disciplines = new Set<string>();
-      const systems = new Set<string>();
-      const now = new Date().toISOString();
-
-      const insertBoq = db.prepare(`
-        INSERT INTO boq_items (
-          id, project_id, item_number, description, specification, unit,
-          tender_quantity, tender_rate, tender_amount, revised_quantity,
-          installed_quantity, claimed_quantity, certified_quantity,
-          discipline, system, building, floor, area, source_document_id, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      const createdBoqRows: Array<{ id: string; code: string; desc: string; spec: string; disc: string; sys: string; unit: string; qty: number; amount: number; area: string }> = [];
-
-      for (const r of parsedRows) {
-        const description = r.description || r.itemdescription || r.scope || r.name || r.material || r.item;
-        if (!description) continue;
-
-        const qty = parseImportNumber(r.tenderquantity || r.quantity || r.qty) || 1;
-        const rate = parseImportNumber(r.tenderrate || r.rate || r.unitrate || r.price);
-        const amount = parseImportNumber(r.tenderamount || r.amount || r.total || r.value) || (qty * rate);
-        const calcRate = rate > 0 ? rate : (qty > 0 ? Math.round((amount / qty) * 100) / 100 : amount);
-        const discipline = (r.discipline || r.trade || r.category || "MEP").trim();
-        const system = (r.system || r.subsystem || `${discipline} System`).trim();
-        const itemCode = r.itemnumber || r.itemno || r.code || r.number || `${imported + 1}.01`;
-        const unit = r.unit || r.uom || "Item";
-        const specText =
-          r.specification ||
-          r.spec ||
-          r.technicalspecification ||
-          r.specifications ||
-          r.notes ||
-          r.remarks ||
-          `${discipline} — ${system} | ${description} (BOQ #${itemCode}, UOM: ${unit})`;
-        const areaText = r.area || r.room || "Site-Wide";
-        const itemId = crypto.randomUUID();
-
-        insertBoq.run(
-          itemId, projectId, itemCode, description, specText,
-          unit, qty, calcRate, amount,
-          parseImportNumber(r.revisedquantity) || qty, parseImportNumber(r.installedquantity),
-          parseImportNumber(r.claimedquantity), parseImportNumber(r.certifiedquantity),
-          discipline, system, r.building || "Main Building", r.floor || r.level || "All Levels", areaText,
-          docId, now
-        );
-
-        createdBoqRows.push({ id: itemId, code: itemCode, desc: description, spec: specText, disc: discipline, sys: system, unit, qty, amount, area: areaText });
-        imported++;
-        totalAmount += amount;
-        if (discipline) disciplines.add(discipline);
-        if (system) systems.add(`${discipline}:${system}`);
-      }
-
-      if (imported === 0) {
-        res.status(400).json({ error: "No rows contained a usable description column" });
+      if (parsedRows.length === 0) {
+        res.status(400).json({ error: "No readable BOQ rows were found in the uploaded file" });
         return;
       }
 
-      // Auto-fill Project Master fields (budget + any blank client/dates/contractor fields extracted from the document)
-      const projRow = db.prepare("SELECT * FROM projects WHERE id=?").get(projectId) as any;
-      if (projRow) {
-        const finalBudget = totalAmount > 0 ? totalAmount : (extractedMeta.budget || projRow.budget || 0);
-        const nextClient = (!projRow.client || projRow.client === "Primary Employer / Client") && extractedMeta.client ? extractedMeta.client : projRow.client;
-        const nextStart = !projRow.start_date && extractedMeta.startDate ? extractedMeta.startDate : projRow.start_date;
-        const nextEnd = !projRow.end_date && extractedMeta.endDate ? extractedMeta.endDate : projRow.end_date;
-        const nextContractor = !projRow.main_contractor && extractedMeta.mainContractor ? extractedMeta.mainContractor : projRow.main_contractor;
-        const nextConsultant = !projRow.consultant && extractedMeta.consultant ? extractedMeta.consultant : projRow.consultant;
-        const nextLocation = !projRow.location && extractedMeta.location ? extractedMeta.location : projRow.location;
-        db.prepare(`
-          UPDATE projects
-          SET budget=?, contract_value=?, client=?, client_name=?, start_date=?, end_date=?,
-              main_contractor=?, consultant=?, location=?
-          WHERE id=?
-        `).run(finalBudget, finalBudget, nextClient, nextClient, nextStart, nextEnd, nextContractor, nextConsultant, nextLocation, projectId);
+      const previous = db.prepare(`
+        SELECT d.id, COUNT(b.id) AS imported, SUM(b.tender_amount) AS tender_amount
+        FROM documents d JOIN boq_items b ON b.source_document_id=d.id AND b.project_id=d.project_id
+        WHERE d.project_id=? AND d.category='BOQ / Tender' AND d.attachment_data=?
+        GROUP BY d.id ORDER BY d.rowid LIMIT 1
+      `).get(projectId, attData);
+      if (previous) {
+        res.json({
+          document_id: previous.id,
+          filename,
+          imported: previous.imported,
+          imported_lines: previous.imported,
+          tender_amount: previous.tender_amount,
+          tasks_created: 0,
+          material_requests_created: 0,
+          already_imported: true,
+        });
+        return;
       }
 
-      // Update Job Costing Budget lines (by discipline)
-      db.prepare("DELETE FROM costs WHERE project_id=? AND category='BOQ / Tender Import'").run(projectId);
-      const discTotals = new Map<string, number>();
-      for (const row of createdBoqRows) {
-        discTotals.set(row.disc, (discTotals.get(row.disc) || 0) + row.amount);
-      }
-      const insertCost = db.prepare("INSERT INTO costs (id, project_id, category, description, planned, actual, date_logged) VALUES (?, ?, ?, ?, ?, ?, ?)");
-      for (const [disc, sumAmt] of discTotals.entries()) {
-        insertCost.run(
-          crypto.randomUUID(), projectId, disc || "BOQ / Tender Import",
-          `${disc} Trade Budget (Auto-filled from ${filename})`, sumAmt, 0, today
+      db.exec("SAVEPOINT import_boq");
+      let importCommitted = false;
+      try {
+        const docId = crypto.randomUUID();
+        const today = new Date().toISOString().split("T")[0];
+        db.prepare("INSERT INTO documents (id, project_id, name, category, revision, date_added, attachment_name, attachment_data, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+          docId, projectId, filename, "BOQ / Tender", "Imported", today, filename, attData, req.user!.user_id
         );
-      }
 
-      // Auto-fill WBS & Work Packages
-      const insertWbs = db.prepare("INSERT INTO wbs_items (id, project_id, parent_id, code, name, level, discipline, system, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-      const existingWps = new Set(
-        (db.prepare("SELECT UPPER(discipline) as d FROM work_packages WHERE project_id=?").all(projectId) as any[]).map(w => w.d)
-      );
-      let wpCreatedCount = 0;
-      for (const d of disciplines) {
-        insertWbs.run(crypto.randomUUID(), projectId, null, d.slice(0, 12).toUpperCase(), d, "Discipline", d, "", 1);
-        if (!existingWps.has(d.toUpperCase())) {
+        let imported = 0;
+        let totalAmount = 0.0;
+        const disciplines = new Set<string>();
+        const systems = new Set<string>();
+        const now = new Date().toISOString();
+
+        const insertBoq = db.prepare(`
+          INSERT INTO boq_items (
+            id, project_id, item_number, description, specification, unit,
+            tender_quantity, tender_rate, tender_amount, revised_quantity,
+            installed_quantity, claimed_quantity, certified_quantity,
+            discipline, system, building, floor, area, source_document_id, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        const createdBoqRows: Array<{ id: string; code: string; desc: string; spec: string; disc: string; sys: string; unit: string; qty: number; amount: number; area: string }> = [];
+
+        for (const r of parsedRows) {
+          const description = r.description || r.itemdescription || r.scope || r.particulars || r.name || r.material || r.item;
+          if (!description) continue;
+
+          const qty = parseImportNumber(r.tenderquantity || r.quantity || r.qty);
+          const suppliedRate = r.tenderrate || r.rate || r.unitrate || r.price;
+          const suppliedAmount = r.tenderamount || r.amount || r.total || r.value;
+          const rate = parseImportNumber(suppliedRate);
+          const amount = suppliedAmount ? parseImportNumber(suppliedAmount) : qty * rate;
+          const calcRate = suppliedRate || qty === 0 ? rate : Math.round((amount / qty) * 100) / 100;
+          const discipline = (r.discipline || r.trade || r.category || "MEP").trim();
+          const system = (r.system || r.subsystem || `${discipline} System`).trim();
+          const itemCode = r.itemnumber || r.itemno || r.code || r.number || `${imported + 1}.01`;
+          const unit = r.unit || r.uom || "Item";
+          const specText =
+            r.specification ||
+            r.spec ||
+            r.technicalspecification ||
+            r.specifications ||
+            r.notes ||
+            r.remarks ||
+            `${discipline} — ${system} | ${description} (BOQ #${itemCode}, UOM: ${unit})`;
+          const areaText = r.area || r.room || "Site-Wide";
+          const itemId = crypto.randomUUID();
+
+          insertBoq.run(
+            itemId, projectId, itemCode, description, specText,
+            unit, qty, calcRate, amount,
+            r.revisedquantity ? parseImportNumber(r.revisedquantity) : qty, parseImportNumber(r.installedquantity),
+            parseImportNumber(r.claimedquantity), parseImportNumber(r.certifiedquantity),
+            discipline, system, r.building || "Main Building", r.floor || r.level || "All Levels", areaText,
+            docId, now
+          );
+
+          createdBoqRows.push({ id: itemId, code: itemCode, desc: description, spec: specText, disc: discipline, sys: system, unit, qty, amount, area: areaText });
+          imported++;
+          totalAmount += amount;
+          if (discipline) disciplines.add(discipline);
+          if (system) systems.add(`${discipline}:${system}`);
+        }
+
+        if (imported === 0) {
+          db.exec("ROLLBACK TO import_boq; RELEASE import_boq");
+          res.status(400).json({ error: "No rows contained a usable description column" });
+          return;
+        }
+
+        // Auto-fill Project Master fields (budget + any blank client/dates/contractor fields extracted from the document)
+        const projRow = db.prepare("SELECT * FROM projects WHERE id=?").get(projectId) as any;
+        if (projRow) {
+          const finalBudget = totalAmount > 0 ? totalAmount : (extractedMeta.budget || projRow.budget || 0);
+          const nextClient = (!projRow.client || projRow.client === "Primary Employer / Client") && extractedMeta.client ? extractedMeta.client : projRow.client;
+          const nextStart = !projRow.start_date && extractedMeta.startDate ? extractedMeta.startDate : projRow.start_date;
+          const nextEnd = !projRow.end_date && extractedMeta.endDate ? extractedMeta.endDate : projRow.end_date;
+          const nextContractor = !projRow.main_contractor && extractedMeta.mainContractor ? extractedMeta.mainContractor : projRow.main_contractor;
+          const nextConsultant = !projRow.consultant && extractedMeta.consultant ? extractedMeta.consultant : projRow.consultant;
+          const nextLocation = !projRow.location && extractedMeta.location ? extractedMeta.location : projRow.location;
           db.prepare(`
-            INSERT INTO work_packages (id, project_id, name, code, discipline, description, budget_allocated, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'Active', ?)
-          `).run(
-            crypto.randomUUID(), projectId, `${d} Engineering & Installation Package`,
-            `WP-${d.slice(0, 4).toUpperCase()}`, d, `Auto-created from BOQ import (${filename})`,
-            discTotals.get(d) || 0, now
-          );
-          existingWps.add(d.toUpperCase());
-          wpCreatedCount++;
+            UPDATE projects
+            SET budget=?, contract_value=?, client=?, client_name=?, start_date=?, end_date=?,
+                main_contractor=?, consultant=?, location=?
+            WHERE id=?
+          `).run(finalBudget, finalBudget, nextClient, nextClient, nextStart, nextEnd, nextContractor, nextConsultant, nextLocation, projectId);
         }
-      }
-      for (const s of systems) {
-        const [d, sys] = s.split(":");
-        insertWbs.run(crypto.randomUUID(), projectId, null, `${d.slice(0, 6).toUpperCase()}-${sys.slice(0, 6).toUpperCase()}`, sys, "System", d, sys, 1);
-      }
 
-      const wpByDisc = new Map<string, string>();
-      const allProjectWps = db.prepare("SELECT id, discipline FROM work_packages WHERE project_id=?").all(projectId) as any[];
-      for (const w of allProjectWps) {
-        if (w.discipline) wpByDisc.set(String(w.discipline).toUpperCase(), w.id);
-      }
-
-      // Auto-fill Programme Tasks & Material Requests from imported BOQ
-      const existingTasks = new Set(
-        (db.prepare("SELECT LOWER(title) as t FROM tasks WHERE project_id=?").all(projectId) as any[]).map(r => r.t)
-      );
-      const existingMats = new Set(
-        (db.prepare("SELECT LOWER(COALESCE(material, item, description, '')) as i FROM material_requests WHERE project_id=?").all(projectId) as any[]).map(r => r.i)
-      );
-      let tasksCreated = 0;
-      let matsCreated = 0;
-      const baseStart = extractedMeta.startDate || today;
-      for (const s of systems) {
-        const [d, sys] = s.split(":");
-        const title = `${sys || d} — Supply, Installation & Testing`;
-        if (!existingTasks.has(title.toLowerCase())) {
-          const endIso = new Date(Date.now() + (14 + tasksCreated * 7) * 86400000).toISOString().split("T")[0];
-          const wpId = wpByDisc.get((d || "").toUpperCase()) || allProjectWps[0]?.id || null;
-          db.prepare(`
-            INSERT INTO tasks (id, project_id, title, trade, assignee, start, end, progress, status, wbs_code, priority, work_package_id, description)
-            VALUES (?, ?, ?, ?, 'MEP Site Team', ?, ?, 0, 'Not Started', ?, 'High', ?, ?)
-          `).run(crypto.randomUUID(), projectId, title, d || "MEP", baseStart, endIso, `BOQ-${tasksCreated + 1}`, wpId, `Auto-generated from BOQ system: ${sys}`);
-          existingTasks.add(title.toLowerCase());
-          tasksCreated++;
+        // Update Job Costing Budget lines (by discipline)
+        db.prepare("DELETE FROM costs WHERE project_id=? AND category='BOQ / Tender Import'").run(projectId);
+        const discTotals = new Map<string, number>();
+        for (const row of createdBoqRows) {
+          discTotals.set(row.disc, (discTotals.get(row.disc) || 0) + row.amount);
         }
-      }
-
-      const insertMatReq = db.prepare(`
-        INSERT INTO material_requests (
-          id, project_id, location, discipline, system, material, item, specification, spec,
-          description, quantity, unit, required_date, boq_reference, boq_item_id, wbs_code,
-          supplier, work_package_id, requested_by, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      const insertProcItem = db.prepare(`
-        INSERT INTO procurement_items (
-          id, project_id, pr_number, material, specification, boq_reference,
-          quantity, unit, required_on_site, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-
-      for (const row of createdBoqRows) {
-        if (!existingMats.has(row.desc.toLowerCase())) {
-          const reqDate = new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0];
-          const wpId = wpByDisc.get((row.disc || "").toUpperCase()) || allProjectWps[0]?.id || null;
-          insertMatReq.run(
-            crypto.randomUUID(),
-            projectId,
-            row.area || "Site-Wide",
-            row.disc || "MEP",
-            row.sys || "General",
-            row.desc,
-            row.desc,
-            row.spec,
-            row.spec,
-            row.spec,
-            row.qty,
-            row.unit,
-            reqDate,
-            row.code,
-            row.id,
-            row.code,
-            "Approved MEP Vendor",
-            wpId,
-            req.user!.user_id,
-            "Draft"
+        const insertCost = db.prepare("INSERT INTO costs (id, project_id, category, description, planned, actual, date_logged) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        for (const [disc, sumAmt] of discTotals.entries()) {
+          insertCost.run(
+            crypto.randomUUID(), projectId, disc || "BOQ / Tender Import",
+            `${disc} Trade Budget (Auto-filled from ${filename})`, sumAmt, 0, today
           );
-          insertProcItem.run(
-            crypto.randomUUID(),
-            projectId,
-            `MR-${row.code}`,
-            row.desc,
-            row.spec,
-            row.code,
-            row.qty,
-            row.unit,
-            reqDate,
-            "Requested"
-          );
-          existingMats.add(row.desc.toLowerCase());
-          matsCreated++;
         }
-      }
 
-      writeAudit(req.user!.user_id, "budget", docId, projectId, "import_boq", null, { file: filename, lines: imported, amount: totalAmount });
-      res.status(200).json({
-        document_id: docId,
-        filename,
-        imported,
-        imported_lines: imported,
-        tender_amount: totalAmount,
-        disciplines: Array.from(disciplines).sort(),
-        systems: systems.size,
-        work_packages_created: wpCreatedCount,
-        tasks_created: tasksCreated,
-        material_requests_created: matsCreated,
-        project_budget_updated: totalAmount > 0,
-      });
+        // Auto-fill WBS & Work Packages
+        const insertWbs = db.prepare("INSERT INTO wbs_items (id, project_id, parent_id, code, name, level, discipline, system, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        const existingWps = new Set(
+          (db.prepare("SELECT UPPER(discipline) as d FROM work_packages WHERE project_id=?").all(projectId) as any[]).map(w => w.d)
+        );
+        let wpCreatedCount = 0;
+        for (const d of disciplines) {
+          insertWbs.run(crypto.randomUUID(), projectId, null, d.slice(0, 12).toUpperCase(), d, "Discipline", d, "", 1);
+          if (!existingWps.has(d.toUpperCase())) {
+            db.prepare(`
+              INSERT INTO work_packages (id, project_id, name, code, discipline, description, budget_allocated, status, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, 'Active', ?)
+            `).run(
+              crypto.randomUUID(), projectId, `${d} Engineering & Installation Package`,
+              `WP-${d.slice(0, 4).toUpperCase()}`, d, `Auto-created from BOQ import (${filename})`,
+              discTotals.get(d) || 0, now
+            );
+            existingWps.add(d.toUpperCase());
+            wpCreatedCount++;
+          }
+        }
+        for (const s of systems) {
+          const [d, sys] = s.split(":");
+          insertWbs.run(crypto.randomUUID(), projectId, null, `${d.slice(0, 6).toUpperCase()}-${sys.slice(0, 6).toUpperCase()}`, sys, "System", d, sys, 1);
+        }
+
+        const wpByDisc = new Map<string, string>();
+        const allProjectWps = db.prepare("SELECT id, discipline FROM work_packages WHERE project_id=?").all(projectId) as any[];
+        for (const w of allProjectWps) {
+          if (w.discipline) wpByDisc.set(String(w.discipline).toUpperCase(), w.id);
+        }
+
+        const taskResult = createMissingBoqTasks(db, projectId, docId);
+        const existingMats = new Set(
+          (db.prepare("SELECT LOWER(COALESCE(material, item, description, '')) as i FROM material_requests WHERE project_id=?").all(projectId) as any[]).map(r => r.i)
+        );
+        let matsCreated = 0;
+
+        const insertMatReq = db.prepare(`
+          INSERT INTO material_requests (
+            id, project_id, location, discipline, system, material, item, specification, spec,
+            description, quantity, unit, required_date, boq_reference, boq_item_id, wbs_code,
+            supplier, work_package_id, requested_by, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        const insertProcItem = db.prepare(`
+          INSERT INTO procurement_items (
+            id, project_id, pr_number, material, specification, boq_reference,
+            quantity, unit, required_on_site, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+
+        for (const row of createdBoqRows) {
+          if (row.qty > 0 && !existingMats.has(row.desc.toLowerCase())) {
+            const reqDate = new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0];
+            const wpId = wpByDisc.get((row.disc || "").toUpperCase()) || allProjectWps[0]?.id || null;
+            insertMatReq.run(
+              crypto.randomUUID(),
+              projectId,
+              row.area || "Site-Wide",
+              row.disc || "MEP",
+              row.sys || "General",
+              row.desc,
+              row.desc,
+              row.spec,
+              row.spec,
+              row.spec,
+              row.qty,
+              row.unit,
+              reqDate,
+              row.code,
+              row.id,
+              row.code,
+              "Approved MEP Vendor",
+              wpId,
+              req.user!.user_id,
+              "Draft"
+            );
+            insertProcItem.run(
+              crypto.randomUUID(),
+              projectId,
+              `MR-${row.code}`,
+              row.desc,
+              row.spec,
+              row.code,
+              row.qty,
+              row.unit,
+              reqDate,
+              "Requested"
+            );
+            existingMats.add(row.desc.toLowerCase());
+            matsCreated++;
+          }
+        }
+
+        db.exec("RELEASE import_boq");
+        importCommitted = true;
+        writeAudit(req.user!.user_id, "budget", docId, projectId, "import_boq", null, { file: filename, lines: imported, amount: totalAmount });
+        res.status(200).json({
+          document_id: docId,
+          filename,
+          imported,
+          imported_lines: imported,
+          tender_amount: totalAmount,
+          disciplines: Array.from(disciplines).sort(),
+          systems: systems.size,
+          work_packages_created: wpCreatedCount,
+          tasks_created: taskResult.created,
+          tasks_unscheduled: taskResult.unscheduled,
+          material_requests_created: matsCreated,
+          project_budget_updated: totalAmount > 0,
+        });
+      } catch (error) {
+        if (!importCommitted) db.exec("ROLLBACK TO import_boq; RELEASE import_boq");
+        throw error;
+      }
     } catch (err: any) {
       res.status(500).json({ error: err?.message || "BOQ import failed" });
     }

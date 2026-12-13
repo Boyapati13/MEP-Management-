@@ -7,7 +7,7 @@ function parseIsoDay(val?: string | null): number | null {
   const m = String(val).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return null;
   const ts = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Number.isNaN(ts) ? null : ts;
+  return Number.isNaN(ts) || formatIsoDay(ts) !== m[0] ? null : ts;
 }
 
 function formatIsoDay(ts: number): string {
@@ -48,6 +48,23 @@ export function classifyMepPhase(
   }
   // Default: Phase 2 — First Fix / Main Pipework, Ductwork & Cabling
   return { phaseOrder: 2, startFrac: 0.16, endFrac: 0.58 };
+}
+
+export function proposeTaskDates(
+  projectStart: string | null | undefined,
+  projectEnd: string | null | undefined,
+  title: string,
+  trade: string | null,
+) {
+  const firstDay = parseIsoDay(projectStart);
+  const lastDay = parseIsoDay(projectEnd);
+  if (firstDay === null || lastDay === null || lastDay < firstDay) return null;
+
+  const span = (lastDay - firstDay) / DAY_MS;
+  const phase = classifyMepPhase(title, trade);
+  const start = formatIsoDay(firstDay + Math.round(phase.startFrac * span) * DAY_MS);
+  const end = formatIsoDay(firstDay + Math.round(phase.endFrac * span) * DAY_MS);
+  return { start, end, duration: computeTaskDurationDays(start, end) };
 }
 
 /**
