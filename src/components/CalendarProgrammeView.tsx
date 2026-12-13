@@ -186,6 +186,10 @@ export function CalendarProgrammeView({
   const [rescheduleStart, setRescheduleStart] = useState('');
   const [rescheduleEnd, setRescheduleEnd] = useState('');
   const [reschedulingLoading, setReschedulingLoading] = useState(false);
+  const [scheduleAction, setScheduleAction] = useState<'move' | 'copy'>('move');
+  const [copyFrequency, setCopyFrequency] = useState('once');
+  const [copyThrough, setCopyThrough] = useState('');
+  const [scheduleError, setScheduleError] = useState('');
 
   // Fetch milestones and optional project records.
   useEffect(() => {
@@ -469,6 +473,10 @@ export function CalendarProgrammeView({
   // Quick Reschedule Handler
   const handleOpenReschedule = (task: CalendarTask, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    setScheduleAction('move');
+    setCopyFrequency('once');
+    setCopyThrough('');
+    setScheduleError('');
     setReschedulingTask(task);
     setRescheduleStart(task.start || formatDateISO(new Date()));
     setRescheduleEnd(task.end || task.start || formatDateISO(new Date()));
@@ -476,17 +484,24 @@ export function CalendarProgrammeView({
 
   const handleSaveReschedule = async () => {
     if (!reschedulingTask) return;
+    setScheduleError('');
     setReschedulingLoading(true);
     try {
-      await tasksApi.update(reschedulingTask.id, {
-        start: rescheduleStart,
-        end: rescheduleEnd
-      });
-      if (addToast) addToast('success', `Rescheduled "${reschedulingTask.title}"`);
+      if (scheduleAction === 'copy') {
+        const result = await tasksApi.repeat(reschedulingTask.id, {
+          first_date: rescheduleStart,
+          through_date: copyFrequency === 'once' ? undefined : copyThrough,
+          frequency: copyFrequency,
+        });
+        addToast?.('success', `Created ${result.created_count} copies. ${result.skipped_count} dates already scheduled.`);
+      } else {
+        await tasksApi.update(reschedulingTask.id, { start: rescheduleStart, end: rescheduleEnd });
+        addToast?.('success', `Rescheduled "${reschedulingTask.title}"`);
+      }
       if (onRefreshTasks) onRefreshTasks();
       setReschedulingTask(null);
     } catch (err: any) {
-      if (addToast) addToast('error', err.message || 'Failed to reschedule task');
+      setScheduleError(err.message || 'Could not save schedule changes.');
     } finally {
       setReschedulingLoading(false);
     }
@@ -557,7 +572,7 @@ export function CalendarProgrammeView({
             type="button"
             onClick={handleJumpToPhase}
             className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg hover:bg-amber-100 transition-colors"
-            title="Jump to the active BOV St. Venera construction phase"
+            title="Jump to the first scheduled task for this project"
           >
             <Zap size={12} /> Jump to Active Phase
           </button>
@@ -1291,16 +1306,19 @@ export function CalendarProgrammeView({
       {reschedulingTask && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
-          onClick={() => setReschedulingTask(null)}
+          onClick={() => { if (!reschedulingLoading) setReschedulingTask(null); }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="schedule-dialog-title"
             className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-sm w-full p-5 border border-slate-200 dark:border-slate-800 space-y-4"
             onClick={e => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Reschedule Scope Dates
+                <h3 id="schedule-dialog-title" className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Schedule Task
                 </h3>
                 <p className="text-xs text-slate-500 font-mono truncate max-w-[220px]">
                   {reschedulingTask.wbs_code || 'TASK'}: {reschedulingTask.title}
@@ -1308,6 +1326,8 @@ export function CalendarProgrammeView({
               </div>
               <button
                 type="button"
+                aria-label="Close schedule dialog"
+                disabled={reschedulingLoading}
                 onClick={() => setReschedulingTask(null)}
                 className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg transition-colors"
               >
@@ -1315,12 +1335,27 @@ export function CalendarProgrammeView({
               </button>
             </div>
 
-            <div className="space-y-3">
+            <fieldset disabled={reschedulingLoading} className="space-y-3">
+              <label className="block text-xs font-semibold">
+                Action
+                <select
+                  value={scheduleAction}
+                  onChange={e => {
+                    setScheduleAction(e.target.value === 'copy' ? 'copy' : 'move');
+                    setScheduleError('');
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent p-2 dark:border-slate-700"
+                >
+                  <option value="move">Reschedule</option>
+                  <option value="copy">Copy or repeat</option>
+                </select>
+              </label>
               <div>
-                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block mb-1">
-                  Start Date
+                <label htmlFor="schedule-task-start" className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block mb-1">
+                  {scheduleAction === 'copy' ? 'First occurrence' : 'Start date'}
                 </label>
                 <input
+                  id="schedule-task-start"
                   type="date"
                   value={rescheduleStart}
                   onChange={e => setRescheduleStart(e.target.value)}
@@ -1328,22 +1363,42 @@ export function CalendarProgrammeView({
                 />
               </div>
 
-              <div>
-                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block mb-1">
+              {scheduleAction === 'move' ? <div>
+                <label htmlFor="schedule-task-end" className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block mb-1">
                   Target Finish Date
                 </label>
                 <input
+                  id="schedule-task-end"
                   type="date"
                   value={rescheduleEnd}
                   onChange={e => setRescheduleEnd(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
-              </div>
-            </div>
+              </div> : <>
+                <label className="block text-xs font-semibold">
+                  Frequency
+                  <select value={copyFrequency} onChange={e => setCopyFrequency(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent p-2 dark:border-slate-700">
+                    <option value="once">Once</option>
+                    <option value="daily">Daily</option>
+                    <option value="weekly">Weekly</option>
+                    <option value="monthly">Monthly</option>
+                  </select>
+                </label>
+                {copyFrequency !== 'once' && <label className="block text-xs font-semibold">
+                  Repeat through
+                  <input type="date" min={rescheduleStart} value={copyThrough}
+                    onChange={e => setCopyThrough(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent p-2 dark:border-slate-700" />
+                </label>}
+              </>}
+              {scheduleError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{scheduleError}</p>}
+            </fieldset>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
+                disabled={reschedulingLoading}
                 onClick={() => setReschedulingTask(null)}
                 className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
@@ -1352,10 +1407,11 @@ export function CalendarProgrammeView({
               <button
                 type="button"
                 onClick={handleSaveReschedule}
-                disabled={reschedulingLoading}
+                disabled={reschedulingLoading || !rescheduleStart ||
+                  (scheduleAction === 'copy' && copyFrequency !== 'once' && !copyThrough)}
                 className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm flex items-center gap-1.5 disabled:opacity-50"
               >
-                <Check size={14} /> {reschedulingLoading ? 'Updating...' : 'Save Dates'}
+                <Check size={14} /> {reschedulingLoading ? 'Saving…' : scheduleAction === 'copy' ? 'Create copies' : 'Save dates'}
               </button>
             </div>
           </div>

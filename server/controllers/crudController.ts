@@ -82,6 +82,7 @@ import {
   normalizeDate,
 } from "../services/contractorDocIntelligence";
 import { createMissingBoqTasks } from "../services/boqTaskService";
+import { copyTaskOccurrences, getTaskOccurrences } from "../services/taskRecurrence";
 import { computeTaskDurationDays, resequenceProjectSchedule } from "../services/scheduleService";
 
 function resolveActualTable(table: string): string {
@@ -1120,6 +1121,37 @@ export function registerCrudController(app: Express): void {
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/tasks/:id/repeat", authRequired, (req, res) => {
+    const user = req.user!;
+    const source = db.prepare("SELECT * FROM tasks WHERE id=?").get(req.params.id) as any;
+    if (!source || !canAccessRecord(user, source, "view", "tasks")) {
+      res.status(404).json({ error: "Task not found" });
+      return;
+    }
+    if (!canEdit(user, "tasks") || !canAccessRecord(user, source, "edit", "tasks")
+      || !canAccessRecord(user, source, "create", "tasks")) {
+      res.status(403).json({ error: "Task edit and create access is required" });
+      return;
+    }
+    if (source.is_summary) {
+      res.status(400).json({ error: "Open an individual task to create copies." });
+      return;
+    }
+
+    try {
+      const dates = getTaskOccurrences(req.body?.first_date, req.body?.through_date, req.body?.frequency);
+      const { created, skipped } = copyTaskOccurrences(db, source, dates, user.user_id);
+      if (created.length) {
+        recalculateProjectProgress(source.project_id);
+        writeAudit(user.user_id, "tasks", source.id, source.project_id, "repeat_task", null, { created });
+      }
+      res.json({ created_count: created.length, skipped_count: skipped });
+    } catch (error) {
+      const invalid = error instanceof RangeError;
+      res.status(invalid ? 400 : 500).json({ error: invalid ? error.message : "Could not copy the task" });
     }
   });
 

@@ -93,6 +93,18 @@ try {
   assert.equal(replay.tasks_created, 0);
   assert.equal((await request(`/boq_items?project_id=${otherProject.id}`)).length, 2);
   assert.equal((await request(`/tasks?project_id=${project.id}`)).length, 2);
+
+  const repeatPath = `/tasks/${generated.id}/repeat`;
+  const repeat = { first_date: "2027-01-31", through_date: "2027-03-31", frequency: "monthly" };
+  await request(repeatPath, "POST", { ...repeat, first_date: "2027-02-31" }, 400);
+  assert.equal((await request(repeatPath, "POST", repeat)).created_count, 3);
+  const repeatingTasks = (await request(`/tasks?project_id=${project.id}`))
+    .filter((task: any) => task.id.startsWith("repeat-"));
+  assert.deepEqual(repeatingTasks.map((task: any) => task.start).sort(), ["2027-01-31", "2027-02-28", "2027-03-31"]);
+  assert.ok(repeatingTasks.every((task: any) => task.progress === 0 && !task.boq_item_id));
+  assert.equal((await request(repeatPath, "POST", repeat)).skipped_count, 3);
+  assert.equal((await request(`/boq/${existingItem.id}/details`)).tasks.length, 1);
+  assert.equal((await request(`/tasks?project_id=${otherProject.id}`)).length, 2);
   console.log("BOQ import and task generation passed");
 } finally {
   await request(`/projects/${otherProject.id}`, "DELETE");

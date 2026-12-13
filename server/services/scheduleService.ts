@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 
-const DAY_MS = 86400000;
+export const DAY_MS = 86400000;
 
-function parseIsoDay(val?: string | null): number | null {
+export function parseIsoDay(val?: string | null): number | null {
   if (!val) return null;
   const m = String(val).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return null;
@@ -10,7 +10,7 @@ function parseIsoDay(val?: string | null): number | null {
   return Number.isNaN(ts) || formatIsoDay(ts) !== m[0] ? null : ts;
 }
 
-function formatIsoDay(ts: number): string {
+export function formatIsoDay(ts: number): string {
   return new Date(ts).toISOString().slice(0, 10);
 }
 
