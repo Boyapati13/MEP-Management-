@@ -6,7 +6,7 @@ import { RequiredPasswordChange } from './components/RequiredPasswordChange';
 import React, { useState, useEffect, useCallback, createContext, useContext, useRef, type ReactNode, type FormEvent } from 'react';
 import {
   Building2, Users, MapPin, ClipboardList, Calendar, Clock, DollarSign,
-  BarChart3, Settings, Bell, LogOut, Menu, X, ChevronRight, ChevronDown,
+  BarChart3, Settings, Bell, LogOut, X, ChevronRight, ChevronDown,
   CheckCircle, AlertCircle, AlertTriangle, XCircle, Timer, Loader2,
   Plus, Edit2, Eye, Lock, RefreshCw, Download, Search, Filter,
   Navigation, Wifi, WifiOff, Camera, FileText, ArrowLeft, Award,
@@ -34,6 +34,7 @@ import { ProjectDecisionsRegister } from './components/ProjectDecisionsRegister'
 import { RiskMatrixHeatMapModal } from './components/RiskMatrixHeatMapModal';
 import { InternalLayout } from './layouts/InternalLayout';
 import { SubcontractorLayout } from './layouts/SubcontractorLayout';
+import { AssignedWorkPackages } from './components/AssignedWorkPackages';
 import { exportFormalDocumentPdf } from './utils/printDocument';
 import { ClientPortalLayout } from './layouts/ClientPortalLayout';
 import { NavigationDomain, ROUTE_ITEMS } from './app/routes';
@@ -259,139 +260,6 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 }
 
 // ─── Login Page ───────────────────────────────────────────────────────────────
-function PublicLandingPage({ onSignIn }: { onSignIn: () => void }) {
-  const { setUser } = useAuth();
-  const { addToast } = useToast();
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  async function signIn(e: FormEvent) {
-    e.preventDefault();
-    if (loading) return;
-    setLoading(true);
-    setError('');
-    try {
-      const response: any = await authApi.login(username, password);
-      const token = response.token;
-      const signedInUser = response.user || response;
-      if (!token) throw new Error('Missing authentication token');
-      setToken(token);
-      setUser(signedInUser);
-      addToast('success', `Welcome back, ${signedInUser.name || 'team member'}!`);
-    } catch {
-      setError('Unable to sign in. Check your credentials and try again.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  const capabilities = [
-    { icon: Calendar, label: 'Project Planning' },
-    { icon: Layers, label: 'BIM & Drawings' },
-    { icon: HardHat, label: 'Site Execution' },
-    { icon: Shield, label: 'Quality & Inspections' },
-    { icon: Package, label: 'Procurement & Materials' },
-    { icon: BarChart3, label: 'Cost Control' },
-    { icon: CheckCircle, label: 'Testing & Commissioning' },
-    { icon: FileText, label: 'Handover & O&M' },
-  ];
-  const featureCards = [
-    { title: 'MEP Engineering', detail: 'Drawings, RFIs, Submittals', image: 'https://images.unsplash.com/photo-1581092335878-2d9ff86ca2bf?auto=format&fit=crop&w=900&q=80', href: '#solutions' },
-    { title: 'Site Execution', detail: 'Tasks, Progress, Daily Reports', image: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=900&q=80', href: '#solutions' },
-    { title: 'Quality & Commissioning', detail: 'Inspections, Testing, Snags', image: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=900&q=80', href: '#solutions' },
-    { title: 'Commercial Control', detail: 'BOQ, Procurement, Costs, Variations', image: 'https://images.unsplash.com/photo-1497366754035-f200968a6e72?auto=format&fit=crop&w=900&q=80', href: '#solutions' },
-  ];
-
-  return (
-    <main id="home" className="min-h-screen bg-[#0c1724] text-white">
-      <section className="relative isolate overflow-hidden">
-        <div aria-hidden="true" className="absolute inset-0 -z-20 bg-[url('https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=2000&q=85')] bg-cover bg-center" />
-        <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-r from-[#081523]/95 via-[#0b192b]/80 to-[#081523]/65" />
-        <header className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-5 py-6 sm:px-9 lg:px-12">
-          <a href="#home" className="flex items-center gap-3" aria-label="MEP FieldHub home">
-            <span className="rounded-xl border border-sky-400/40 bg-blue-600/80 p-3"><Layers size={30} /></span>
-            <span><span className="block text-2xl font-extrabold tracking-tight sm:text-3xl"><span className="text-sky-400">MEP</span> FieldHub</span><span className="block text-[10px] font-semibold uppercase tracking-[.22em] text-slate-200">Plan · Build · Track · Deliver</span></span>
-          </a>
-          <button type="button" className="rounded-lg border border-white/30 p-2 lg:hidden" aria-label="Toggle navigation" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen(!mobileMenuOpen)}><Menu size={22}/></button>
-          <nav aria-label="Homepage navigation" className={`${mobileMenuOpen ? 'flex bg-[#081523]/95 backdrop-blur-md p-4 rounded-xl border border-white/15 shadow-2xl mt-2' : 'hidden'} w-full flex-col gap-3.5 text-sm font-semibold lg:flex lg:w-auto lg:flex-row lg:items-center lg:gap-8 lg:bg-transparent lg:backdrop-blur-none lg:p-0 lg:rounded-none lg:border-0 lg:shadow-none lg:mt-0`}>
-            {[['Home','#home'],['Solutions','#solutions'],['Features','#features'],['Industries','#industries'],['About us','#about'],['Contact','#contact']].map(([label,href]) => <a key={label} href={href} onClick={() => setMobileMenuOpen(false)} className="text-slate-100 hover:text-sky-300 focus-visible:underline">{label}</a>)}
-          </nav>
-        </header>
-
-        <div className="mx-auto grid max-w-[1600px] gap-10 px-5 pb-12 pt-8 sm:px-9 lg:grid-cols-[minmax(0,1.55fr)_minmax(360px,.85fr)] lg:items-center lg:gap-12 lg:px-12 lg:pb-16 lg:pt-12">
-          <div className="min-w-0">
-            <h1 className="mt-5 max-w-4xl text-4xl font-extrabold leading-[1.12] tracking-tight sm:text-5xl xl:text-6xl">From <span className="text-sky-400">Design</span> to <span className="text-sky-400">Handover</span><span className="block">All in One Platform</span></h1>
-            <p className="mt-6 max-w-2xl text-base leading-8 text-slate-100 sm:text-lg">Plan, coordinate, execute and deliver Mechanical, Electrical, Plumbing and Fire Protection projects through one connected workspace.</p>
-            <div id="features" className="mt-10 grid grid-cols-2 gap-5 sm:grid-cols-4 xl:grid-cols-8">
-              {capabilities.map(({ icon: Icon, label }) => <div key={label} className="text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-white/25 bg-[#0c1a2c]/85 text-sky-300 shadow-lg"><Icon size={24}/></span><span className="mt-3 block text-xs font-semibold leading-5 text-white">{label}</span></div>)}
-            </div>
-            <div id="about" className="mt-10 rounded-2xl border border-white/15 bg-[#081523]/75 p-5 backdrop-blur-sm">
-              <p className="text-xs font-bold uppercase tracking-[.15em] text-sky-300">One workspace for the full project lifecycle</p>
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <a
-                  href={`${getApiBaseUrl()}/api/mobile/android-apk`}
-                  download="MEP-FieldHub-Android.apk"
-                  className="inline-flex items-center gap-2 rounded-xl bg-sky-500 hover:bg-sky-400 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-lg transition-colors"
-                >
-                  <Smartphone size={15} /> Download Android App (.apk)
-                </a>
-                <a
-                  href={`${getApiBaseUrl()}/api/desktop/windows-exe`}
-                  download="MEP-FieldHub-Windows.exe"
-                  className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 px-4 py-2.5 text-xs font-bold text-white shadow-lg transition-colors"
-                >
-                  <Download size={15} /> Download Windows Desktop (.exe)
-                </a>
-              </div>
-            </div>
-          </div>
-
-          <section aria-label="Sign in to MEP FieldHub" className="rounded-[22px] border border-slate-200 bg-white px-5 py-8 text-slate-900 shadow-2xl sm:px-9 sm:py-10">
-            <div className="mb-9 flex items-center justify-center gap-3">
-              <span className="rounded-xl bg-blue-600 p-2.5 text-white"><Layers size={28}/></span>
-              <div><p className="text-xl font-extrabold tracking-tight"><span className="text-blue-600">MEP</span> FieldHub</p><p className="text-[9px] font-semibold uppercase tracking-widest text-slate-500">Plan · Build · Track · Deliver</p></div>
-            </div>
-            <h2 className="text-3xl font-extrabold tracking-tight">Welcome Back</h2>
-            <p className="mt-2 text-sm text-slate-600">Sign in to access your MEP project workspace</p>
-            <form onSubmit={signIn} aria-busy={loading} className="mt-7 space-y-4">
-              {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-              <div><label htmlFor="home-login-username" className="mb-1.5 block text-sm font-semibold text-slate-800">Email ID or Username</label><input id="home-login-username" autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required disabled={loading} placeholder="Enter your Email ID (e.g. admin@mepfieldhub.com) or username" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3.5 text-sm text-slate-900 placeholder:text-slate-500 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"/></div>
-              <div><label htmlFor="home-login-password" className="mb-1.5 block text-sm font-semibold text-slate-800">Password</label><div className="relative"><input id="home-login-password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required disabled={loading} placeholder="Password" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3.5 pr-14 text-sm text-slate-900 placeholder:text-slate-500 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"/><button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 right-3 text-xs font-semibold text-blue-700 hover:text-blue-800">{showPassword ? 'Hide' : 'Show'}</button></div></div>
-              <button type="submit" disabled={loading} className="flex w-full items-center justify-center gap-3 rounded-xl bg-blue-600 px-4 py-3.5 font-bold text-white shadow-md hover:bg-blue-700 disabled:opacity-60">{loading ? 'Signing in…' : 'Sign In'} <ChevronRight size={18}/></button>
-            </form>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <button type="button" onClick={onSignIn} className="font-semibold text-indigo-700 hover:underline">
-                Activate Main Admin (Email ID) →
-              </button>
-              <button type="button" onClick={onSignIn} className="font-semibold text-slate-600 hover:text-slate-900 hover:underline">
-                Forgot password?
-              </button>
-            </div>
-            <p className="mt-4 text-center text-xs leading-6 text-slate-600">Access is provided by your project administrator. Contact your administrator if you need an account or password assistance.</p>
-          </section>
-        </div>
-      </section>
-
-      <section id="solutions" aria-labelledby="solutions-heading" className="mx-auto max-w-[1600px] px-5 py-9 sm:px-9 lg:px-12">
-        <h2 id="solutions-heading" className="sr-only">Explore MEP FieldHub solutions</h2>
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-          {featureCards.map(({ title, detail, image, href }) => <a key={title} href={href} className="group relative isolate flex min-h-[235px] flex-col justify-end overflow-hidden rounded-2xl border border-white/10 bg-slate-800 shadow-xl">
-            <div aria-hidden="true" className="absolute inset-0 -z-20 bg-cover bg-center transition-transform duration-300 group-hover:scale-105" style={{ backgroundImage: `url("${image}")` }}/>
-            <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-t from-[#07121e] via-[#07121e]/45 to-transparent"/>
-            <div className="flex items-end justify-between gap-3 p-5"><div><h3 className="text-lg font-bold">{title}</h3><p className="mt-1 text-sm text-slate-200">{detail}</p></div><ChevronRight className="shrink-0 rounded-full border border-white/70 p-1" size={30}/></div>
-          </a>)}
-        </div>
-      </section>
-      <section id="industries" className="mx-auto max-w-[1600px] px-5 pb-12 sm:px-9 lg:px-12"><h2 className="text-2xl font-bold">Built for MEP project delivery</h2><p className="mt-2 max-w-3xl text-sm leading-7 text-slate-300">Mechanical, electrical, plumbing, fire protection and commissioning teams can coordinate work within their assigned projects and workspaces.</p></section>
-      <footer id="contact" className="border-t border-white/10 bg-[#08111d] px-5 py-7 text-center text-xs text-slate-300">MEP FieldHub · Plan · Build · Track · Deliver · support@mepfieldhub.com</footer>
-    </main>
-  );
-}
-
 function LoginPage() {
   const { setUser } = useAuth();
   const { addToast } = useToast();
@@ -402,7 +270,6 @@ function LoginPage() {
   const [loginError, setLoginError] = useState('');
   const [resetNotice, setResetNotice] = useState('');
   const [resetIdentifier, setResetIdentifier] = useState('');
-  const [activeSpotlight, setActiveSpotlight] = useState<'drawings' | 'submittals' | 'hierarchy' | 'control'>('drawings');
   const [showPassword, setShowPassword] = useState(false);
 
   async function handleLogin(e: FormEvent) {
@@ -411,7 +278,10 @@ function LoginPage() {
     setLoginError('');
     setLoading(true);
     try {
-      const res: any = await authApi.login(username, password); const token = res.token; const user = res.user || res;
+      const res = await authApi.login(username.trim(), password);
+      const token = res.token;
+      const user = res.user || res;
+      if (!token) throw new Error('Missing authentication token');
       setToken(token);
       setUser(user);
       addToast('success', `Welcome back, ${user.name}!`);
@@ -438,210 +308,115 @@ function LoginPage() {
     }
   }
 
-  const SPOTLIGHT_FEATURES = {
-    drawings: {
-      title: 'Drawings, Revisions & Live Markups',
-      desc: 'Publish drawing revisions and mark up sheets directly on site with pen, clouds, arrows, and pins.',
-      accent: 'from-sky-500/20 via-blue-600/10 to-transparent border-sky-400/30',
-    },
-    submittals: {
-      title: 'Material Submittals & AI Copilot',
-      desc: 'Manage technical submittals and get instant answers grounded in your project drawings and documents.',
-      accent: 'from-emerald-500/20 via-teal-600/10 to-transparent border-emerald-400/30',
-    },
-    hierarchy: {
-      title: 'Team & Partner Access',
-      desc: 'Dedicated workspaces for your project managers, site supervisors, clients, and subcontractors.',
-      accent: 'from-indigo-500/20 via-purple-600/10 to-transparent border-indigo-400/30',
-    },
-    control: {
-      title: 'Control Tower & Field Workforce',
-      desc: 'Track schedules, blockers, site attendance, quality inspections, and commercial progress.',
-      accent: 'from-amber-500/20 via-orange-600/10 to-transparent border-amber-400/30',
-    },
-  } as const;
-
-  const currentSpotlight = SPOTLIGHT_FEATURES[activeSpotlight];
-
   return (
-    <main className="min-h-screen bg-[#040d1a] text-white flex flex-col lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(420px,0.9fr)]">
-      {/* Left Hero Showcase */}
-      <section aria-label="MEP FieldHub platform overview" className="relative isolate hidden md:flex flex-col justify-between overflow-hidden px-6 py-8 sm:px-10 lg:min-h-screen lg:px-14 lg:py-12 border-b lg:border-b-0 lg:border-r border-slate-800/80">
-        <div className="absolute inset-0 -z-30 bg-[url('https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=1800&q=85')] bg-cover bg-center opacity-35 scale-105" />
-        <div className="absolute inset-0 -z-20 bg-gradient-to-br from-[#040d1a]/95 via-[#071930]/92 to-[#091e3a]/88" />
-        <div className="absolute inset-0 -z-10 opacity-20 [background-image:linear-gradient(rgba(56,189,248,.16)_1px,transparent_1px),linear-gradient(90deg,rgba(56,189,248,.16)_1px,transparent_1px)] [background-size:40px_40px]" />
-        <div className="pointer-events-none absolute -top-28 -left-28 -z-10 h-96 w-96 rounded-full bg-sky-500/20 blur-3xl" />
-
-        <header className="flex items-center gap-3.5">
-          <div className="rounded-2xl border border-sky-400/40 bg-gradient-to-br from-sky-500/30 to-blue-700/30 p-3 shadow-lg shadow-sky-500/10">
-            <HardHat size={26} className="text-sky-300" />
-          </div>
-          <div>
-            <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
-              MEP <span className="bg-gradient-to-r from-sky-400 to-indigo-300 bg-clip-text text-transparent">FieldHub</span>
-            </span>
-            <p className="text-[10px] font-semibold uppercase tracking-[.24em] text-sky-200/75 mt-0.5">
-              Plan · Build · Track · Deliver
-            </p>
-          </div>
+    <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-900 sm:px-8 sm:py-12">
+      <section aria-labelledby="fieldhub-auth-title" className="mx-auto w-full max-w-md">
+        <header className="mb-6 flex items-center gap-3 text-white">
+          <span className="rounded-xl bg-blue-600 p-2.5"><Layers size={24} /></span>
+          <span className="text-xl font-bold tracking-tight">MEP FieldHub</span>
         </header>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
+          <h1 id="fieldhub-auth-title" className="mb-5 text-2xl font-bold tracking-tight">
+            {authMode === 'signin' ? 'Sign in' : 'Reset password'}
+          </h1>
 
-        <div className="my-auto max-w-xl py-8 space-y-6">
-          <div>
-            <h1 className="text-3xl font-extrabold leading-[1.14] tracking-tight sm:text-4xl xl:text-[42px] text-white">
-              From <span className="bg-gradient-to-r from-sky-400 via-cyan-300 to-indigo-300 bg-clip-text text-transparent">Design</span> to <span className="bg-gradient-to-r from-sky-400 via-cyan-300 to-indigo-300 bg-clip-text text-transparent">Handover.</span>
-            </h1>
-            <p className="mt-3 text-sm sm:text-base leading-relaxed text-slate-300">
-              One connected platform for Mechanical, Electrical, Plumbing &amp; Fire Protection projects.
-            </p>
-          </div>
+          {loginError && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">{loginError}</div>}
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {[
-              { id: 'drawings' as const, Icon: Layers, label: 'Drawings' },
-              { id: 'submittals' as const, Icon: FileCheck2, label: 'Submittals' },
-              { id: 'hierarchy' as const, Icon: Shield, label: 'Team Access' },
-              { id: 'control' as const, Icon: BarChart3, label: 'Control Tower' },
-            ].map(({ id, Icon, label }) => {
-              const active = activeSpotlight === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setActiveSpotlight(id)}
-                  className={cn(
-                    'text-left rounded-xl border p-3.5 transition-all cursor-pointer backdrop-blur-md',
-                    active
-                      ? 'border-sky-400 bg-sky-500/20 shadow-lg shadow-sky-500/10'
-                      : 'border-white/10 bg-slate-900/50 hover:border-white/25 hover:bg-slate-900/70'
-                  )}
-                >
-                  <Icon size={18} className={cn('mb-2', active ? 'text-sky-300' : 'text-slate-400')} />
-                  <span className="text-xs font-bold text-white block leading-tight">{label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className={cn('rounded-2xl border bg-gradient-to-br p-5 backdrop-blur-md transition-all', currentSpotlight.accent)}>
-            <h3 className="text-base font-bold text-white">{currentSpotlight.title}</h3>
-            <p className="mt-1.5 text-xs sm:text-sm text-slate-200/90 leading-relaxed">{currentSpotlight.desc}</p>
-          </div>
-        </div>
-
-        <footer className="border-t border-white/10 pt-4 text-xs text-slate-400">
-          Mechanical · Electrical · Plumbing · Fire Protection
-        </footer>
-      </section>
-
-      {/* Right Sign-In Card */}
-      <section aria-label="Secure sign in" className="relative flex flex-1 items-center justify-center bg-gradient-to-b from-[#f8fafc] via-[#f1f5f9] to-[#e8eff8] px-4 py-8 sm:px-8 sm:py-12 text-slate-900 lg:min-h-screen lg:px-12">
-        <div className="w-full max-w-md mx-auto">
-          <div className="mb-6 flex md:hidden items-center gap-2.5">
-            <div className="rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 p-2 text-white shadow-md">
-              <HardHat size={20}/>
-            </div>
-            <p className="text-lg font-extrabold tracking-tight text-slate-900">MEP <span className="text-blue-700">FieldHub</span></p>
-          </div>
-
-          <div className="rounded-3xl bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-xl shadow-slate-900/5 p-6 sm:p-8">
-            <div className="mb-5">
-              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
-                {authMode === 'signin' ? 'Welcome back' : 'Reset Password'}
-              </h2>
-            </div>
-
-            {loginError && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">{loginError}</div>}
-
-            {authMode === 'signin' && (
-            <form onSubmit={handleLogin} aria-busy={loading} className="space-y-4">
-              <div>
-                <label htmlFor="mep-login-username" className="mb-1.5 block text-xs font-bold text-slate-700">
-                  Email ID or Username
-                </label>
-                <input
-                  id="mep-login-username"
-                  autoComplete="username"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50/60 focus:bg-white px-3.5 py-3 text-sm text-slate-900 shadow-xs outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100 touch-manipulation"
-                  placeholder="Enter your email or username"
-                  value={username}
-                  onChange={e => setUsername(e.target.value)}
-                  required
-                  disabled={loading}
-                />
-              </div>
-              <div>
-                <div className="mb-1.5 flex items-center justify-between">
-                  <label htmlFor="mep-login-password" className="block text-xs font-bold text-slate-700">
-                    Password
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(v => !v)}
-                    className="text-[11px] font-semibold text-slate-500 hover:text-blue-700 cursor-pointer"
-                  >
-                    {showPassword ? 'Hide' : 'Show'}
-                  </button>
-                </div>
-                <input
-                  id="mep-login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50/60 focus:bg-white px-3.5 py-3 text-sm text-slate-900 shadow-xs outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100 touch-manipulation"
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  required
-                />
-              </div>
-              <button
-                type="submit"
+          {authMode === 'signin' && (
+          <form onSubmit={handleLogin} aria-busy={loading} className="space-y-4">
+            <div>
+              <label htmlFor="mep-login-username" className="mb-1.5 block text-xs font-bold text-slate-700">
+                Email or username
+              </label>
+              <input
+                id="mep-login-username"
+                autoComplete="username"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50/60 focus:bg-white px-3.5 py-3 text-sm text-slate-900 shadow-xs outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100 touch-manipulation"
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                required
                 disabled={loading}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:from-blue-700 hover:to-indigo-700 active:scale-[0.99] focus-visible:outline focus-visible:outline-4 focus-visible:outline-blue-200 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer touch-manipulation"
+              />
+            </div>
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label htmlFor="mep-login-password" className="block text-xs font-bold text-slate-700">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword(v => !v)}
+                  className="text-[11px] font-semibold text-slate-500 hover:text-blue-700 cursor-pointer"
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+              <input
+                id="mep-login-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50/60 focus:bg-white px-3.5 py-3 text-sm text-slate-900 shadow-xs outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100 touch-manipulation"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:from-blue-700 hover:to-indigo-700 active:scale-[0.99] focus-visible:outline focus-visible:outline-4 focus-visible:outline-blue-200 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer touch-manipulation"
+            >
+              {loading ? (
+                <><Spinner size={16}/> Signing in…</>
+              ) : (
+                <><Lock size={15}/> Sign in <ChevronRight size={16}/></>
+              )}
+            </button>
+          </form>
+          )}
+
+          {authMode === 'signin' && (
+            <div className="mt-4 flex items-center justify-between text-xs pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => { setAuthMode('forgot'); setLoginError(''); setResetNotice(''); }}
+                className="font-semibold text-slate-600 hover:text-blue-700 hover:underline cursor-pointer"
               >
-                {loading ? (
-                  <><Spinner size={16}/> Signing in…</>
-                ) : (
-                  <><Lock size={15}/> Sign in <ChevronRight size={16}/></>
-                )}
+                Forgot password?
+              </button>
+              <span>New account? Contact your administrator.</span>
+            </div>
+          )}
+
+          {authMode === 'forgot' && (
+            <form onSubmit={handleForgotPassword} className="space-y-3">
+              <div className="flex items-center justify-between mb-1">
+                <button type="button" onClick={() => { setAuthMode('signin'); setLoginError(''); setResetNotice(''); }} className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer">
+                  Back to Sign In
+                </button>
+              </div>
+              {resetNotice && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800">
+                  {resetNotice}
+                </div>
+              )}
+              <input required aria-label="Email or username" value={resetIdentifier} onChange={e => setResetIdentifier(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900" />
+              <button type="submit" disabled={loading} className="w-full rounded-xl bg-slate-900 hover:bg-slate-800 py-3 text-sm font-bold text-white cursor-pointer">
+                {loading ? 'Submitting...' : 'Request Reset'}
               </button>
             </form>
-            )}
-
-            {authMode === 'signin' && (
-              <div className="mt-4 flex items-center justify-between text-xs pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => { setAuthMode('forgot'); setLoginError(''); setResetNotice(''); }}
-                  className="font-semibold text-slate-600 hover:text-blue-700 hover:underline cursor-pointer"
-                >
-                  Forgot password?
-                </button>
-                <span>New account? Contact your administrator.</span>
-              </div>
-            )}
-
-            {authMode === 'forgot' && (
-              <form onSubmit={handleForgotPassword} className="space-y-3">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-bold uppercase text-slate-500">Password Recovery</span>
-                  <button type="button" onClick={() => setAuthMode('signin')} className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer">
-                    Back to Sign In
-                  </button>
-                </div>
-                {resetNotice && (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800">
-                    {resetNotice}
-                  </div>
-                )}
-                <input required placeholder="Enter your email or username" value={resetIdentifier} onChange={e => setResetIdentifier(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900" />
-                <button type="submit" disabled={loading} className="w-full rounded-xl bg-slate-900 hover:bg-slate-800 py-3 text-sm font-bold text-white cursor-pointer">
-                  {loading ? 'Submitting...' : 'Request Reset'}
-                </button>
-              </form>
-            )}
-          </div>
+          )}
         </div>
+        <nav aria-label="App downloads and support" className="mt-5 flex flex-wrap gap-3 text-sm text-slate-200">
+          <a className="inline-flex items-center gap-1.5 hover:text-white hover:underline" href={`${getApiBaseUrl()}/api/mobile/android-apk`} download="MEP-FieldHub-Android.apk">
+            <Smartphone size={15} /> Android APK
+          </a>
+          <a className="inline-flex items-center gap-1.5 hover:text-white hover:underline" href={`${getApiBaseUrl()}/api/desktop/windows-exe`} download="MEP-FieldHub-Windows.exe">
+            <Download size={15} /> Windows installer
+          </a>
+          <a className="hover:text-white hover:underline" href="mailto:support@mepfieldhub.com">Support</a>
+        </nav>
       </section>
     </main>
   );
@@ -725,6 +500,8 @@ function AppShell() {
   const navigate = useCallback((p: Page, param?: string) => {
     setPage(p);
     setPageParam(param || '');
+    const nextDomain = ROUTE_ITEMS.find(route => route.id === p)?.domain;
+    if (nextDomain) setActiveDomain(nextDomain);
   }, []);
 
   const handleInternalNavigate = useCallback((domain: NavigationDomain, routeId: string) => {
@@ -822,20 +599,7 @@ function AppShell() {
           onSelectProject={setSelectedProject}
           onOpenAssistant={() => setAssistantOpen(true)}
           renderContent={(tab) => {
-            if (tab === 'home') {
-              return (
-                <div className="space-y-5">
-                  <div>
-                    <h1 className="text-2xl font-bold text-gray-900">My Project</h1>
-                    <p className="text-sm text-gray-500 mt-1">Assigned work packages, current tasks and delivery obligations.</p>
-                  </div>
-                  <div className="rounded-2xl border border-blue-100 bg-blue-50 p-5">
-                    <p className="font-semibold text-blue-900">Work-package scoped workspace</p>
-                    <p className="text-sm text-blue-700 mt-1">Choose your assigned package above, then open the Work Package view for current tasks, blockers and progress.</p>
-                  </div>
-                </div>
-              );
-            }
+            if (tab === 'home') return <AssignedWorkPackages key={selectedProject} projectId={selectedProject} />;
             if (tab === 'work') return <TasksBoardPage navigate={navigate} projects={projects} selectedProject={selectedProject} setSelectedProject={setSelectedProject} addToast={addToast} user={user} />;
             if (tab === 'technical') return <EnterpriseModulesView page="rfis" selectedProject={selectedProject} projects={projects} user={user} />;
             if (tab === 'progress') return <ProjectUpdatesPage navigate={navigate} />;
@@ -3004,77 +2768,12 @@ function ProjectDashboardPage({ navigate }: { navigate: (page: Page, param?: str
 
   return (
     <div className="space-y-6">
-      {/* Executive Welcome Banner & Quick Actions */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-950 text-white p-6 shadow-xl border border-slate-800">
-        <div className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-sky-500/20 blur-3xl" />
-        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
-              Welcome back, <span className="bg-gradient-to-r from-sky-300 to-indigo-200 bg-clip-text text-transparent">{user?.name || 'Administrator'}</span>
-            </h1>
-            {user?.company && (
-              <p className="text-xs text-slate-300 mt-1">{user.company}</p>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {['Admin', 'ProjectManager'].includes(user?.role) && (
-              <button
-                onClick={() => setShowNewProjectModal(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 px-4 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-sky-500/25 transition cursor-pointer"
-              >
-                <Plus size={15} /> Create Project
-              </button>
-            )}
-          </div>
-        </div>
-
-        {portfolio.length === 0 && !loading && (
-          <div className="mt-5 pt-4 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div
-              onClick={() => setShowNewProjectModal(true)}
-              className="group rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-sky-400/50 p-3.5 transition-all cursor-pointer"
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-white">Create First Project</span>
-                <Plus size={15} className="text-sky-300" />
-              </div>
-              <p className="text-[11px] text-slate-300/80">Set up project details &amp; budget</p>
-            </div>
-
-            <div
-              onClick={() => navigate('admin-hierarchy')}
-              className="group rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-indigo-400/50 p-3.5 transition-all cursor-pointer"
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-white">Add Team &amp; Partners</span>
-                <ChevronRight size={15} className="text-indigo-300" />
-              </div>
-              <p className="text-[11px] text-slate-300/80">Employees, clients &amp; subcontractors</p>
-            </div>
-
-            <div
-              onClick={() => navigate('documents-hub')}
-              className="group rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-emerald-400/50 p-3.5 transition-all cursor-pointer"
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-white">Upload Drawings</span>
-                <ChevronRight size={15} className="text-emerald-300" />
-              </div>
-              <p className="text-[11px] text-slate-300/80">Revisions &amp; site markups</p>
-            </div>
-
-            <div
-              onClick={() => navigate('material-submittals')}
-              className="group rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-amber-400/50 p-3.5 transition-all cursor-pointer"
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-bold text-white">Material Submittals</span>
-                <ChevronRight size={15} className="text-amber-300" />
-              </div>
-              <p className="text-[11px] text-slate-300/80">Technical approvals &amp; AI search</p>
-            </div>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Projects overview</h1>
+        {['Admin', 'ProjectManager'].includes(user?.role) && (
+          <button type="button" onClick={() => setShowNewProjectModal(true)} className={btnPrimary}>
+            <Plus size={14} /> New project
+          </button>
         )}
       </div>
 
@@ -3089,7 +2788,7 @@ function ProjectDashboardPage({ navigate }: { navigate: (page: Page, param?: str
                 : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
             }`}
           >
-            <Zap size={14} /> Control Tower & Lookahead
+            <Zap size={14} /> Control Tower
           </button>
           <button
             onClick={() => setDashboardView('portfolio')}
@@ -3099,14 +2798,11 @@ function ProjectDashboardPage({ navigate }: { navigate: (page: Page, param?: str
                 : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
             }`}
           >
-            <Briefcase size={14} /> Portfolio Overview ({portfolio.length})
+            <Briefcase size={14} /> Portfolio ({portfolio.length})
           </button>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={() => navigate('updates')} className={btnSecondary}><TrendingUp size={14} />Site Updates</button>
-          {['Admin', 'ProjectManager'].includes(user?.role) && (
-            <button onClick={() => setShowNewProjectModal(true)} className={btnPrimary}><Plus size={14} />New Project</button>
-          )}
         </div>
       </div>
 
@@ -4715,7 +4411,6 @@ function ToastProvider({ children }: { children: ReactNode }) {
 
 // ─── Root App ─────────────────────────────────────────────────────────────────
 export default function App() {
-  const [showSignIn, setShowSignIn] = useState(false);
   const [user, setUser] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [projects, setProjects] = useState<any[]>([]);
@@ -4772,7 +4467,7 @@ export default function App() {
       <AuthContext.Provider value={{ user, setUser, logout }}>
         <ProjectContext.Provider value={{ projects, selectedProject, setSelectedProject, reload: loadProjects }}>
           <RealtimeProvider enabled={Boolean(user)}>
-            {user ? <AppShell /> : showSignIn ? <LoginPage /> : <PublicLandingPage onSignIn={() => setShowSignIn(true)} />}
+            {user ? <AppShell /> : <LoginPage />}
           </RealtimeProvider>
         </ProjectContext.Provider>
       </AuthContext.Provider>

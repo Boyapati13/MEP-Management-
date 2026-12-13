@@ -810,7 +810,6 @@ export function TasksBoardPage({
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-gray-900 leading-tight">BOQ Work Programme</h1>
-          <p className="text-xs text-gray-400 mt-0.5">Construction task board · drag tasks to Done · attach evidence photos</p>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
           {/* View Toggle */}
