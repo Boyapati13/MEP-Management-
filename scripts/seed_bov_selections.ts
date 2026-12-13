@@ -64,7 +64,7 @@ const seedData = [
     name: 'Modular 10kVA Online Double-Conversion UPS System',
     trade: 'Critical Power',
     allowance: 9200,
-    cutoff: pastThreeDays, // Past due to demonstrate Buildertrend cutoff alert
+    cutoff: pastThreeDays, // Past due to exercise the cutoff alert
     boq_ref: 'BOQ-2618-UPS.01',
     status: 'Pending Client Choice',
     choices: [

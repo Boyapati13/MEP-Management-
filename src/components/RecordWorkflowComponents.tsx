@@ -82,7 +82,7 @@ export function LiveSyncStatusPill({
   );
 }
 
-// ─── 2. Odoo-Style Clickable Stage / Status Ribbon ────────────────────────────
+// ─── 2. Clickable Stage / Status Ribbon ────────────────────────────
 export interface StageRibbonProps {
   stages: string[];
   currentStage: string;
@@ -188,7 +188,7 @@ export function CrossModuleLinks({
   );
 }
 
-// ─── 4. Unified Odoo / Buildertrend Per-Record Chatter & Audit Feed ───────────
+// ─── 4. Per-record discussion and audit feed ───────────
 export interface RecordChatterProps {
   projectId?: string;
   moduleName: string;

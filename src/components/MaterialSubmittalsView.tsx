@@ -6,7 +6,7 @@ import {
 import { api } from '../api';
 import { exportFormalDocumentPdf } from '../utils/printDocument';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
-import { CrossModuleLinks, RecordChatter, StageRibbon } from './OdooAssemblyKit';
+import { CrossModuleLinks, RecordChatter, StageRibbon } from './RecordWorkflowComponents';
 
 interface MaterialSubmittalsViewProps {
   projectId: string;

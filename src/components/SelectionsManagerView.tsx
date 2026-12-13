@@ -11,7 +11,6 @@ import {
   Trash2,
   Edit3,
   FileText,
-  Sparkles,
   ExternalLink,
   ChevronDown,
   ChevronUp,
@@ -29,7 +28,7 @@ import {
 } from 'lucide-react';
 import { selectionsApi, api } from '../api';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
-import { CrossModuleLinks, StageRibbon } from './OdooAssemblyKit';
+import { CrossModuleLinks, StageRibbon } from './RecordWorkflowComponents';
 
 interface Choice {
   id: string;
@@ -162,18 +161,6 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
     projectId,
   });
 
-  async function handleSeedDefaults() {
-    try {
-      setLoading(true);
-      await selectionsApi.seedDefaults(projectId, true);
-      addToast('success', 'Buildertrend-style MEP selection categories seeded successfully');
-      await loadData();
-    } catch (err: any) {
-      addToast('error', err?.message || 'Failed to seed selections');
-      setLoading(false);
-    }
-  }
-
   async function handleCreateCategory(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -301,21 +288,11 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
                 Selections &amp; Allowances Manager
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Buildertrend-grade allowance budgets, client choice catalogs, cutoff deadline management &amp; variation sync
-              </p>
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={handleSeedDefaults}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors border border-slate-200 dark:border-slate-700"
-            title="Populate demo MEP allowances & options"
-          >
-            <Sparkles size={14} className="text-amber-500" /> Demo Selections
-          </button>
           <button
             onClick={loadData}
             className="p-2 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
@@ -332,7 +309,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
         </div>
       </div>
 
-      {/* ─── Buildertrend Allowance Cockpit (Financial Rollup Strip) ─────────────── */}
+      {/* ─── Allowance totals ─────────────── */}
       {metrics && (
         <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3">
           {/* Total Allowances */}
@@ -494,16 +471,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-12 text-center">
           <Sliders size={36} className="mx-auto text-slate-300 dark:text-slate-600 mb-3" />
           <h3 className="text-base font-bold text-slate-800 dark:text-slate-200">No Selections Categories Found</h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto mt-1 mb-4">
-            Create your first allowance category or click "Demo Selections" to populate real commercial MEP equipment options.
-          </p>
           <div className="flex items-center justify-center gap-3">
-            <button
-              onClick={handleSeedDefaults}
-              className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-colors"
-            >
-              Populate Demo Selections
-            </button>
             <button
               onClick={() => setIsCategoryModalOpen(true)}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors"
@@ -624,7 +592,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                 </div>
               </div>
 
-              {/* Buildertrend Variation Claim Banner (when variance > 0) */}
+              {/* Variation claim (when variance > 0) */}
               {category.variance > 0 && (
                 <div className="px-5 py-2.5 bg-amber-500/10 border-b border-amber-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300 font-medium">
@@ -673,7 +641,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                 </div>
               )}
 
-              {/* Choices Comparison Grid (Buildertrend Showroom Cards) */}
+              {/* Choice comparison */}
               <div className="p-4 sm:p-5">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {category.choices.map((choice) => {

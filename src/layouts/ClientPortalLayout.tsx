@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Building2, LogOut, Eye, Calendar, TrendingUp, FileText, MessageSquare, Sparkles, Sliders } from 'lucide-react';
-import { LiveSyncStatusPill } from '../components/OdooAssemblyKit';
+import { LiveSyncStatusPill } from '../components/RecordWorkflowComponents';
 
 export type ClientTab = 'overview' | 'programme' | 'progress' | 'documents' | 'clarifications' | 'selections';
 

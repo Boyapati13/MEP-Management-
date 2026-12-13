@@ -1009,7 +1009,7 @@ export function registerCrudController(app: Express): void {
     });
   }
 
-  // --- BUILDERTREND UNIFIED BOQ ITEM INSPECTOR API ---
+  // --- BOQ ITEM INSPECTOR API ---
   app.get("/api/boq/:id/details", authRequired, (req, res) => {
     try {
       const item = db.prepare("SELECT * FROM boq_items WHERE id=?").get(req.params.id) as any;

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Building2, LogOut, HardHat, CheckSquare, FileText, TrendingUp, DollarSign, Sparkles } from 'lucide-react';
-import { LiveSyncStatusPill } from '../components/OdooAssemblyKit';
+import { LiveSyncStatusPill } from '../components/RecordWorkflowComponents';
 
 export type SubcontractorTab = 'home' | 'work' | 'technical' | 'progress' | 'commercial';
 

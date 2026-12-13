@@ -396,7 +396,7 @@ export function registerUserController(app: Express): void {
   app.get("/api/audit_logs", authRequired, handleGetAuditLogs);
   app.get("/api/audit", authRequired, handleGetAuditLogs);
 
-  // Unified Odoo-style per-record Chatter (audit_logs + status history + comments + linked messages)
+  // Per-record activity feed (audit_logs + status history + comments + linked messages)
   app.get("/api/chatter/:module/:recordId", authRequired, (req: Request, res: Response) => {
     try {
       const { module, recordId } = req.params;

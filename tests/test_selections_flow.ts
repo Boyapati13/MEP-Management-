@@ -2,7 +2,7 @@ import { db, rowToDict } from '../server/db/connection';
 import { initDb } from '../server/db/schema';
 
 console.log('================================================================');
-console.log('RUNNING BUILDERTREND SELECTIONS & ALLOWANCES AUTOMATED TEST SUITE');
+console.log('RUNNING SELECTIONS & ALLOWANCES AUTOMATED TEST SUITE');
 console.log('================================================================');
 
 let passed = 0;
@@ -165,7 +165,7 @@ async function runTests() {
     assert(approvedCat.approved_by === signer, 'Approved by name recorded correctly');
     assert(approvedCat.signature_token === sigToken, 'Digital E-Signature token recorded');
 
-    // 9. Test Buildertrend Change Order Auto-Generation Sync
+    // 9. Test Change Order Auto-Generation Sync
     const coId = 'co_sel_test_01';
     const coNumber = 'VoR-SEL-3.0-TEST';
     db.prepare(`

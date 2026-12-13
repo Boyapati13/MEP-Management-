@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
-import { LiveSyncStatusPill } from './OdooAssemblyKit';
+import { LiveSyncStatusPill } from './RecordWorkflowComponents';
 
 interface SaasVendorPortalProps {
   user: any;
