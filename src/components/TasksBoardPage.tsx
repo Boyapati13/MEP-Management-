@@ -739,12 +739,11 @@ export function TasksBoardPage({
 
   const [recalculating, setRecalculating] = useState(false);
   const handleRecalculateSchedule = async () => {
-    const targetProj = selectedProject && selectedProject !== 'all' ? selectedProject : projects[0]?.id;
-    if (!targetProj) return;
+    if (!selectedProject || selectedProject === 'all') return;
     setRecalculating(true);
     try {
-      const res = await api.post<any>(`/api/projects/${targetProj}/recalculate-schedule`, {});
-      addToast('success', `Master Schedule sequenced accurately (${res.updated_count || 0} tasks updated)`);
+      const res = await api.post<{ updated_count: number }>(`/api/projects/${encodeURIComponent(selectedProject)}/recalculate-schedule`, {});
+      addToast('success', res.updated_count ? `Updated ${res.updated_count} planned tasks.` : 'The planned task dates are up to date.');
       await loadTasks();
     } catch (err: any) {
       addToast('error', err?.message || 'Failed to recalculate schedule');
@@ -851,9 +850,9 @@ export function TasksBoardPage({
           </div>
           <button
             onClick={handleRecalculateSchedule}
-            disabled={recalculating}
+            disabled={recalculating || !selectedProject || selectedProject === 'all'}
             className="flex items-center gap-1.5 px-3 py-2 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-bold rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors disabled:opacity-50"
-            title="Sequence tasks across project contract dates by MEP construction phase"
+            title={!selectedProject || selectedProject === 'all' ? 'Select one project to sequence its schedule' : 'Recalculate planned dates for unstarted tasks'}
           >
             <Sparkles size={13} /> {recalculating ? 'Sequencing…' : 'Auto-Sequence'}
           </button>

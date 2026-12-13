@@ -95,10 +95,14 @@ async function run() {
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mep-control-tower-test-'));
   const testDbFile = path.join(tmpDir, 'control_tower_test.db');
+  const serverArtifact = process.env.MEP_TEST_SERVER_ARTIFACT;
+  const serverArgs = serverArtifact
+    ? [path.resolve(serverArtifact)]
+    : [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'server.ts'];
   let serverLogs = '';
   const serverProc: ChildProcess = spawn(
     process.execPath,
-    [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'server.ts'],
+    serverArgs,
     {
       cwd: process.cwd(),
       env: {
@@ -106,7 +110,7 @@ async function run() {
         PORT: String(TEST_PORT),
         MEP_DB_PATH: testDbFile,
         JWT_SECRET: 'test-secret-control-tower-v1.3',
-        NODE_ENV: 'test',
+        NODE_ENV: serverArtifact ? 'production' : 'test',
       },
       stdio: 'pipe'
     }
@@ -408,6 +412,49 @@ async function run() {
       token: adminToken
     });
     assert(finalTaskRes.body.status === 'In Progress', 'Verified task persisted in database as In Progress');
+
+    console.log('\n>>> 5. Task Dependency Integrity');
+    const dependencyPath = `/api/dependencies/${depRes.body.id}`;
+    const createDependency = (body: Record<string, unknown>) => req({
+      path: '/api/dependencies', method: 'POST', token: adminToken, body: { project_id: projectId, ...body },
+    });
+
+    // Simulate a dependency persisted by an older FieldHub release.
+    const legacyDb = new DatabaseSync(testDbFile);
+    try {
+      legacyDb.prepare('INSERT INTO dependencies (id, project_id, predecessor_id, successor_id, status) VALUES (?, ?, ?, ?, ?)')
+        .run('legacy-dependency', projectId, succTaskId, cableTaskId, 'Pending');
+    } finally {
+      legacyDb.close();
+    }
+
+    const self = await createDependency({ task_id: predTaskId, predecessor_task_id: predTaskId });
+    assert(self.status === 409 && /itself/.test(self.body.error), 'Rejects a self-dependency');
+    const cycle = await createDependency({ successor_id: predTaskId, predecessor_id: cableTaskId });
+    assert(cycle.status === 409 && /circular/.test(cycle.body.error), 'Rejects a multi-step cycle through a legacy dependency');
+    const invalidUpdate = await req({
+      path: dependencyPath, method: 'PUT', token: adminToken, body: { predecessor_task_id: cableTaskId },
+    });
+    assert(invalidUpdate.status === 409, 'Rejects a circular dependency edit');
+    const original = await req({ path: dependencyPath, token: adminToken });
+    assert(original.body.predecessor_task_id === predTaskId, 'Rejected edits preserve the original predecessor');
+
+    const reverse = await req({
+      path: dependencyPath, method: 'PUT', token: adminToken,
+      body: { task_id: predTaskId, predecessor_task_id: succTaskId },
+    });
+    assert(reverse.status === 200, 'Valid edits exclude the original link from cycle detection');
+    const external = await createDependency({ task_id: predTaskId, description: 'Awaiting permit from the utility' });
+    assert(external.status === 201, 'Keeps external dependencies without a predecessor task');
+    const missingTask = await createDependency({ task_id: predTaskId, predecessor_task_id: 'missing-task' });
+    assert(missingTask.status === 400 && /belong to this project/.test(missingTask.body.error), 'Rejects a nonexistent predecessor');
+
+    const otherProject = await req({ path: '/api/projects', method: 'POST', token: adminToken, body: { name: 'Another project' } });
+    const otherTask = await req({
+      path: '/api/tasks', method: 'POST', token: adminToken, body: { project_id: otherProject.body.id, title: 'Unrelated task' },
+    });
+    const crossProject = await createDependency({ task_id: predTaskId, predecessor_task_id: otherTask.body.id });
+    assert(otherTask.status === 201 && crossProject.status === 400, 'Rejects a predecessor belonging to another project');
 
     console.log('\n================================================================================');
     console.log(`  CONTROL TOWER SUITE COMPLETE: ${passed} PASSED, ${failed} FAILED`);

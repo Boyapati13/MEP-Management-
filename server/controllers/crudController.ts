@@ -81,7 +81,11 @@ import {
   applyContractorIntelligenceAndVerify,
   normalizeDate,
 } from "../services/contractorDocIntelligence";
-import { computeTaskDurationDays, resequenceProjectSchedule } from "../services/scheduleService";
+import { createMissingBoqTasks } from "../services/boqTaskService";
+import { syncBoqMaterialRequest } from "../services/boqProcurement";
+import { copyTaskOccurrences, getTaskOccurrences } from "../services/taskRecurrence";
+import { saveTaskDependency, TaskDependencyError } from "../services/taskDependencies";
+import { computeTaskDurationDays, resequenceProjectSchedule, ScheduleWindowError } from "../services/scheduleService";
 
 function resolveActualTable(table: string): string {
   if (table === "drawings") return "documents";
@@ -94,6 +98,25 @@ function resolveActualTable(table: string): string {
   if (table === "commissioning") return "commissioning_tests";
   if (table === "handover") return "handover_items";
   return table;
+}
+
+function writeCrudRecord(
+  res: Response,
+  table: string,
+  projectId: string,
+  data: Record<string, unknown>,
+  recordId: string | null,
+  write: () => void,
+): boolean {
+  try {
+    if (table === "dependencies") saveTaskDependency(db, projectId, data, recordId, write);
+    else write();
+    return true;
+  } catch (error) {
+    if (!(error instanceof TaskDependencyError)) throw error;
+    res.status(error.status).json({ error: error.message });
+    return false;
+  }
 }
 
 function recalculateProjectProgress(projectId: string | undefined | null): void {
@@ -169,79 +192,21 @@ function syncInspectionVerifiedProgress(inspRow: any, userName: string): void {
 function syncBoqToMaterialRequestAndCosts(boqRow: any, userId: string): void {
   if (!boqRow || !boqRow.project_id || !boqRow.description) return;
   try {
-    const specText =
-      boqRow.specification ||
-      `${boqRow.discipline || "MEP"} — ${boqRow.system || "General"} | ${boqRow.description} (BOQ #${boqRow.item_number || "1.01"}, UOM: ${boqRow.unit || "Item"})`;
-    const reqDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+    syncBoqMaterialRequest(db, boqRow, userId);
+    if (boqRow.source_document_id) return;
+    const costId = "boq-cost-" + boqRow.id;
+    const existingCost = db.prepare("SELECT actual FROM costs WHERE project_id=? AND id=?").get(boqRow.project_id, costId);
     const today = new Date().toISOString().slice(0, 10);
-
-    const existingMr = db.prepare(
-      `SELECT * FROM material_requests WHERE project_id = ? AND (boq_item_id = ? OR LOWER(COALESCE(material, item, '')) = LOWER(?)) LIMIT 1`
-    ).get(boqRow.project_id, boqRow.id, boqRow.description) as any;
-
-    if (existingMr) {
-      db.prepare(`
-        UPDATE material_requests
-        SET material = ?, item = ?, specification = ?, spec = ?, description = ?,
-            discipline = ?, system = ?, quantity = ?, unit = ?, boq_reference = ?, wbs_code = ?, boq_item_id = ?
-        WHERE id = ?
-      `).run(
-        boqRow.description,
-        boqRow.description,
-        specText,
-        specText,
-        specText,
-        boqRow.discipline || "MEP",
-        boqRow.system || "General",
-        Number(boqRow.revised_quantity ?? boqRow.tender_quantity ?? 1),
-        boqRow.unit || "Item",
-        boqRow.item_number || "1.01",
-        boqRow.item_number || "1.01",
-        boqRow.id,
-        existingMr.id
-      );
-    } else {
-      db.prepare(`
-        INSERT INTO material_requests (
-          id, project_id, location, discipline, system, material, item, specification, spec,
-          description, quantity, unit, required_date, boq_reference, boq_item_id, wbs_code,
-          supplier, requested_by, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Draft')
-      `).run(
-        crypto.randomUUID(),
-        boqRow.project_id,
-        boqRow.area || "Site-Wide",
-        boqRow.discipline || "MEP",
-        boqRow.system || "General",
-        boqRow.description,
-        boqRow.description,
-        specText,
-        specText,
-        specText,
-        Number(boqRow.tender_quantity ?? 1),
-        boqRow.unit || "Item",
-        reqDate,
-        boqRow.item_number || "1.01",
-        boqRow.id,
-        boqRow.item_number || "1.01",
-        "Approved MEP Vendor",
-        userId
-      );
-    }
-
-    const existingCost = db.prepare(
-      `SELECT * FROM costs WHERE project_id = ? AND LOWER(description) = LOWER(?) LIMIT 1`
-    ).get(boqRow.project_id, boqRow.description) as any;
     const plannedAmt = Number(boqRow.tender_amount ?? 0);
     const actualAmt = (Number(boqRow.installed_quantity ?? 0) > 0 && Number(boqRow.tender_rate ?? 0) > 0)
       ? Math.round(Number(boqRow.installed_quantity) * Number(boqRow.tender_rate) * 100) / 100
       : (existingCost?.actual || 0);
 
     if (existingCost) {
-      db.prepare(`UPDATE costs SET planned = ?, actual = ? WHERE id = ?`).run(plannedAmt, actualAmt, existingCost.id);
+      db.prepare(`UPDATE costs SET planned = ?, actual = ? WHERE id = ?`).run(plannedAmt, actualAmt, costId);
     } else if (plannedAmt > 0) {
-      db.prepare(`INSERT INTO costs (id, project_id, category, description, planned, actual, date) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
-        crypto.randomUUID(),
+      db.prepare(`INSERT INTO costs (id, project_id, category, description, planned, actual, date_logged) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+        costId,
         boqRow.project_id,
         boqRow.discipline || "MEP",
         boqRow.description,
@@ -652,10 +617,12 @@ export function registerCrudController(app: Express): void {
       if (typeof data.attachment_data === "string" && data.attachment_data.length > 10 * 1024 * 1024) {
         data.attachment_data = data.attachment_data.slice(0, 512);
       }
-      const values = cols.map(c => (c === "id" ? id : data[c] !== undefined ? data[c] : null));
-      const placeholders = cols.map(() => "?").join(",");
-      db.prepare(`INSERT INTO ${actualTable} (${cols.join(",")}) VALUES (${placeholders})`).run(...values);
-      db.prepare("INSERT OR IGNORE INTO record_owners VALUES (?, ?, ?)").run(module, id, req.user!.user_id);
+      if (!writeCrudRecord(res, actualTable, data.project_id, data, null, () => {
+        const values = cols.map(c => (c === "id" ? id : data[c] !== undefined ? data[c] : null));
+        const placeholders = cols.map(() => "?").join(",");
+        db.prepare(`INSERT INTO ${actualTable} (${cols.join(",")}) VALUES (${placeholders})`).run(...values);
+        db.prepare("INSERT OR IGNORE INTO record_owners VALUES (?, ?, ?)").run(module, id, req.user!.user_id);
+      })) return;
 
       if (actualTable === "purchase_orders") {
         if (data.task_id) {
@@ -896,19 +863,21 @@ export function registerCrudController(app: Express): void {
         }
       }
 
-      const editableCols = cols.filter(c => c !== "id" && c !== "project_id");
-      const updates: string[] = [];
-      const values: any[] = [];
-      for (const c of editableCols) {
-        if (c in data) {
-          updates.push(`${c}=?`);
-          values.push(data[c]);
+      if (!writeCrudRecord(res, actualTable, existing.project_id, data, existing.id, () => {
+        const editableCols = cols.filter(c => c !== "id" && c !== "project_id");
+        const updates: string[] = [];
+        const values: any[] = [];
+        for (const c of editableCols) {
+          if (c in data) {
+            updates.push(`${c}=?`);
+            values.push(data[c]);
+          }
         }
-      }
-      if (updates.length > 0) {
-        values.push(req.params.id);
-        db.prepare(`UPDATE ${actualTable} SET ${updates.join(",")} WHERE id=?`).run(...values);
-      }
+        if (updates.length > 0) {
+          values.push(req.params.id);
+          db.prepare(`UPDATE ${actualTable} SET ${updates.join(",")} WHERE id=?`).run(...values);
+        }
+      })) return;
       const updated = db.prepare(`SELECT * FROM ${actualTable} WHERE id=?`).get(req.params.id) as any;
 
       if (actualTable === "purchase_orders") {
@@ -936,8 +905,12 @@ export function registerCrudController(app: Express): void {
             db.prepare(`
               UPDATE tasks
               SET progress = ?, status = ?
-              WHERE project_id = ? AND (boq_item_id = ? OR (boq_ref IS NOT NULL AND boq_ref = ?))
-            `).run(pct, linkedStatus, updated.project_id, updated.id, updated.item_number || "");
+              WHERE project_id = ? AND (
+                boq_item_id = ? OR (COALESCE(boq_item_id, '') = '' AND boq_ref = ? AND boq_ref <> ''
+                  AND (SELECT COUNT(*) FROM boq_items WHERE project_id=? AND item_number=?) = 1)
+              )
+            `).run(pct, linkedStatus, updated.project_id, updated.id, updated.item_number ?? null,
+              updated.project_id, updated.item_number ?? null);
             recalculateProjectProgress(updated.project_id);
           }
         } catch {}
@@ -1049,34 +1022,46 @@ export function registerCrudController(app: Express): void {
         return;
       }
       const materialRequests = db.prepare(
-        "SELECT * FROM material_requests WHERE project_id=? AND (boq_item_id=? OR boq_reference=? OR LOWER(COALESCE(material, item, '')) = LOWER(?))"
-      ).all(item.project_id, item.id, item.item_number, item.description) as any[];
+        `SELECT * FROM material_requests WHERE project_id=? AND (
+          boq_item_id=? OR (COALESCE(boq_item_id, '')='' AND boq_reference=? AND boq_reference<>''
+            AND (SELECT COUNT(*) FROM boq_items WHERE project_id=? AND item_number=?)=1)
+        )`
+      ).all(item.project_id, item.id, item.item_number, item.project_id, item.item_number) as any[];
 
       const purchaseOrders = db.prepare(
-        "SELECT * FROM purchase_orders WHERE project_id=? AND (description LIKE ? OR vendor_quote_ref=?)"
-      ).all(item.project_id, `%${item.item_number}%`, item.item_number) as any[];
+        "SELECT * FROM purchase_orders WHERE project_id=? AND boq_item_id=?"
+      ).all(item.project_id, item.id) as any[];
 
       const inspections = db.prepare(
         "SELECT * FROM inspections WHERE project_id=? AND boq_item_id=?"
       ).all(item.project_id, item.id) as any[];
 
-      const tasks = db.prepare(
-        "SELECT id, title, trade, status, progress, start, end, boq_ref, drawing_ref, work_package_id FROM tasks WHERE project_id=? AND (boq_item_id=? OR boq_ref=? OR boq_ref=? OR title LIKE ?)"
-      ).all(item.project_id, item.id, item.item_number, item.item_code || '', `%${(item.description || '').slice(0, 15)}%`) as any[];
+      const tasks = db.prepare(`
+        SELECT id, project_id, title, trade, status, progress, start, end, boq_ref,
+          drawing_ref, work_package_id, company_id, assignee, assigned_worker_id
+        FROM tasks
+        WHERE project_id=? AND (
+          boq_item_id=? OR (
+            COALESCE(boq_item_id, '')='' AND boq_ref=? AND boq_ref<>'' AND
+            (SELECT COUNT(*) FROM boq_items WHERE project_id=? AND item_number=?)=1
+          )
+        )
+      `).all(item.project_id, item.id, item.item_number, item.project_id, item.item_number) as any[];
 
       res.json({
         boq_item: rowToDict(item),
         material_requests: materialRequests.map(rowToDict),
         purchase_orders: purchaseOrders.map(rowToDict),
         inspections: inspections.map(rowToDict),
-        tasks: tasks.map(rowToDict)
+        tasks: tasks.filter((task) => canAccessRecord(req.user!, task, "view", "tasks"))
+          .map(({ project_id, company_id, assignee, assigned_worker_id, ...task }) => task)
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
   });
 
-  // --- CONVERT 100% OF BOQ ITEMS TO WBS TASKS ENDPOINT ---
+  // --- CREATE MISSING TASKS FROM PROJECT BOQ ---
   app.post("/api/projects/:id/convert-boq-to-tasks", authRequired, (req, res) => {
     try {
       const projectId = req.params.id;
@@ -1089,187 +1074,58 @@ export function registerCrudController(app: Express): void {
         return;
       }
 
-      const boqItems = db.prepare(`
-        SELECT id, item_number, description, unit, tender_quantity, tender_rate, tender_amount, discipline, system
-        FROM boq_items
-        WHERE project_id = ?
-        ORDER BY rowid ASC
-      `).all(projectId) as any[];
-
-      if (boqItems.length === 0) {
-        res.status(400).json({ error: "No BOQ items found for this project to convert." });
+      const result = createMissingBoqTasks(db, projectId);
+      if (result.total === 0) {
+        res.status(400).json({ error: "No BOQ items found for this project." });
         return;
       }
 
-      const insertTask = db.prepare(`
-        INSERT INTO tasks (
-          id, project_id, title, trade, assignee, start, end, duration, progress,
-          completion_percent, status, priority, is_summary, is_milestone,
-          work_package_id, drawing_ref, boq_ref, boq_item_id, description
-        ) VALUES (
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        )
-      `);
-
-      db.prepare("DELETE FROM tasks WHERE project_id = ?").run(projectId);
-
-      let converted = 0;
-      for (const item of boqItems) {
-        const num = String(item.item_number || '').trim();
-        const desc = String(item.description || '').trim();
-
-        // Work Package logic
-        let wpId = 'wp-02';
-        if (num.startsWith('1.') || num.startsWith('2.') || num.startsWith('3.') || num.startsWith('4.') || num.startsWith('5.')) {
-          wpId = 'wp-01';
-        } else if (num.startsWith('E-01') || num.startsWith('E-02')) {
-          wpId = 'wp-02';
-        } else if (num.startsWith('E-03') || num.startsWith('E-04') || num.startsWith('E-05') || num.startsWith('E-06') || num.startsWith('E-07')) {
-          wpId = 'wp-03';
-        } else if (num.startsWith('E-08.09') || num.startsWith('E-08.13') || num.startsWith('E-08.14') || num.startsWith('E-08.15') || num.startsWith('E-08.16') || num.startsWith('E-10') || num.startsWith('E-11') || num.startsWith('E-12') || num.startsWith('E-14')) {
-          wpId = 'wp-04';
-        } else if (num.startsWith('E-08.01') || num.startsWith('E-08.02') || num.startsWith('E-08.03') || num.startsWith('E-08.04') || num.startsWith('E-08.05') || num.startsWith('E-08.06') || num.startsWith('E-08.08') || num.startsWith('E-15') || num.startsWith('E-16')) {
-          wpId = 'wp-05';
-        } else if (num.startsWith('E-17')) {
-          wpId = 'wp-03';
-        } else if (num.startsWith('E-18') || num.startsWith('E-20') || num.startsWith('E-22')) {
-          wpId = 'wp-02';
-        } else if (num.startsWith('D-01') || num.startsWith('D-02') || num.startsWith('D-03') || num.startsWith('D-04') || num.startsWith('D-05') || num.startsWith('D-06') || num.startsWith('D-07') || num.startsWith('D-08') || num.startsWith('D-09') || num.startsWith('D-23')) {
-          wpId = 'wp-06';
-        } else if (num.startsWith('D-12') || num.startsWith('D-13') || num.startsWith('D-14') || num.startsWith('D-16') || num.startsWith('D-17') || num.startsWith('D-19')) {
-          wpId = 'wp-07';
-        } else if (num.startsWith('UPS')) {
-          wpId = 'wp-08';
-        }
-
-        // Drawing Ref logic
-        let dwgRef = '2618-S-ELE-01';
-        if (num.startsWith('E-01') || num.startsWith('E-02') || num.startsWith('E-03') || num.startsWith('E-05') || num.startsWith('E-06') || num.startsWith('E-07') || num.startsWith('UPS')) {
-          dwgRef = '2618-S-ELE-01';
-        } else if (num.startsWith('E-08.01') || num.startsWith('E-08.02') || num.startsWith('E-08.03') || num.startsWith('E-08.04') || num.startsWith('E-08.05') || num.startsWith('E-08.06') || num.startsWith('E-08.08') || num.startsWith('E-15') || num.startsWith('E-16')) {
-          dwgRef = '2618-L-LTG-01';
-        } else if (num.startsWith('E-08.09') || num.startsWith('E-08.13') || num.startsWith('E-08.14') || num.startsWith('E-08.15') || num.startsWith('E-08.16') || num.startsWith('E-10') || num.startsWith('E-11') || num.startsWith('E-12') || num.startsWith('E-14')) {
-          dwgRef = '2618-L-PWR-01';
-        } else if (num.startsWith('D-')) {
-          dwgRef = '2618-L-DTA-01';
-        } else if (num.includes('17.08') || num.includes('17.09') || num.includes('17.10') || num.includes('17.11')) {
-          dwgRef = '2618-L-SEC-01';
-        } else if (num.startsWith('1.') || num.startsWith('2.') || num.startsWith('3.') || num.startsWith('4.') || num.startsWith('5.') || num.startsWith('E-17') || num.startsWith('E-19')) {
-          dwgRef = '2618-L-CON-01';
-        }
-
-        // Trade & Assignee
-        let trade = 'Electrical';
-        let assignee = 'David Sterling';
-        let priority = 'Medium';
-        let progress = 0;
-        let status = 'Pending';
-        let start = '2026-06-01';
-        let end = '2026-06-25';
-
-        if (wpId === 'wp-01') {
-          trade = 'Management';
-          assignee = 'David Sterling';
-          progress = 100;
-          status = 'Completed';
-          priority = 'High';
-          start = '2026-05-02';
-          end = '2026-05-18';
-        } else if (wpId === 'wp-02') {
-          trade = 'Electrical';
-          assignee = 'Lucas Vance';
-          progress = 35;
-          status = 'In Progress';
-          priority = 'Critical';
-          start = '2026-05-20';
-          end = '2026-07-15';
-        } else if (wpId === 'wp-03') {
-          trade = 'Containment';
-          assignee = 'Marcus Brody';
-          progress = 80;
-          status = 'In Progress';
-          priority = 'High';
-          start = '2026-05-15';
-          end = '2026-06-30';
-        } else if (wpId === 'wp-04') {
-          trade = 'Electrical';
-          assignee = 'Marcus Brody';
-          progress = 45;
-          status = 'In Progress';
-          priority = 'Medium';
-          start = '2026-06-05';
-          end = '2026-07-25';
-        } else if (wpId === 'wp-05') {
-          trade = 'Lighting';
-          assignee = 'Lucas Vance';
-          progress = 30;
-          status = 'In Progress';
-          priority = 'Medium';
-          start = '2026-06-12';
-          end = '2026-08-05';
-        } else if (wpId === 'wp-06') {
-          trade = 'ELV/Data';
-          assignee = 'Elena Rossi';
-          progress = 35;
-          status = 'In Progress';
-          priority = 'High';
-          start = '2026-06-15';
-          end = '2026-08-10';
-        } else if (wpId === 'wp-07') {
-          trade = 'AV/Sound';
-          assignee = 'Elena Rossi';
-          progress = 15;
-          status = 'In Progress';
-          priority = 'Medium';
-          start = '2026-07-01';
-          end = '2026-08-20';
-        } else if (wpId === 'wp-08') {
-          trade = 'UPS Specialist';
-          assignee = 'Lucas Vance';
-          progress = 0;
-          status = 'Pending';
-          priority = 'Critical';
-          start = '2026-07-20';
-          end = '2026-08-30';
-        }
-
-        const taskId = crypto.randomUUID();
-        const title = `[${num}] ${desc}`;
-        const duration = 14;
-
-        insertTask.run(
-          taskId,
-          projectId,
-          title,
-          trade,
-          assignee,
-          start,
-          end,
-          duration,
-          progress,
-          progress,
-          status,
-          priority,
-          0,
-          0,
-          wpId,
-          dwgRef,
-          num,
-          item.id,
-          `${desc} (BOQ Item #${num}, Qty: ${item.tender_quantity || 1} ${item.unit || 'Item'})`
-        );
-        converted++;
+      if (result.created > 0) {
+        recalculateProjectProgress(projectId);
+        writeAudit(req.user!.user_id, "tasks", projectId, projectId, "convert_boq_to_tasks", null, {
+          converted_count: result.created,
+        });
       }
-
-      writeAudit(req.user!.user_id, "tasks", projectId, projectId, "convert_boq_to_tasks", null, { converted_count: converted });
       res.json({
         ok: true,
-        message: `Successfully converted ${converted} BOQ items into individual WBS tasks!`,
-        converted_count: converted,
-        project_id: projectId
+        converted_count: result.created,
+        already_linked_count: result.alreadyLinked,
+        unscheduled_count: result.unscheduled,
+        project_id: projectId,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post("/api/tasks/:id/repeat", authRequired, (req, res) => {
+    const user = req.user!;
+    const source = db.prepare("SELECT * FROM tasks WHERE id=?").get(req.params.id) as any;
+    if (!source || !canAccessRecord(user, source, "view", "tasks")) {
+      res.status(404).json({ error: "Task not found" });
+      return;
+    }
+    if (!canEdit(user, "tasks") || !canAccessRecord(user, source, "edit", "tasks")
+      || !canAccessRecord(user, source, "create", "tasks")) {
+      res.status(403).json({ error: "Task edit and create access is required" });
+      return;
+    }
+    if (source.is_summary) {
+      res.status(400).json({ error: "Open an individual task to create copies." });
+      return;
+    }
+
+    try {
+      const dates = getTaskOccurrences(req.body?.first_date, req.body?.through_date, req.body?.frequency);
+      const { created, skipped } = copyTaskOccurrences(db, source, dates, user.user_id);
+      if (created.length) {
+        recalculateProjectProgress(source.project_id);
+        writeAudit(user.user_id, "tasks", source.id, source.project_id, "repeat_task", null, { created });
+      }
+      res.json({ created_count: created.length, skipped_count: skipped });
+    } catch (error) {
+      const invalid = error instanceof RangeError;
+      res.status(invalid ? 400 : 500).json({ error: invalid ? error.message : "Could not copy the task" });
     }
   });
 
@@ -1286,18 +1142,23 @@ export function registerCrudController(app: Express): void {
         return;
       }
       const result = resequenceProjectSchedule(db, projectId);
-      recalculateProjectProgress(projectId);
-      writeAudit(req.user!.user_id, "tasks", projectId, projectId, "recalculate_schedule", null, {
-        updated_count: result.updatedCount,
-      });
+      if (result.updatedCount) {
+        writeAudit(req.user!.user_id, "tasks", projectId, projectId, "recalculate_schedule", null, {
+          updated_count: result.updatedCount,
+        });
+      }
       res.json({
         ok: true,
         project_id: projectId,
         updated_count: result.updatedCount,
         tasks: result.tasks.map(rowToDict),
       });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
+    } catch (error) {
+      if (error instanceof ScheduleWindowError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      throw error;
     }
   });
 

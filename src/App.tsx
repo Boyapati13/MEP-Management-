@@ -1,3 +1,4 @@
+import { RequiredPasswordChange } from './components/RequiredPasswordChange';
 /**
  * MEP Management Platform — Complete SaaS Frontend
  * React 19 + Tailwind CSS + Lucide React
@@ -396,52 +397,15 @@ function PublicLandingPage({ onSignIn }: { onSignIn: () => void }) {
 function LoginPage() {
   const { setUser } = useAuth();
   const { addToast } = useToast();
-  const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
+  const [authMode, setAuthMode] = useState<'signin' | 'forgot'>('signin');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [resetNotice, setResetNotice] = useState('');
   const [resetIdentifier, setResetIdentifier] = useState('');
-  const [orgForm, setOrgForm] = useState({
-    organization_name: '',
-    country: 'Global',
-    currency: 'EUR',
-    plan: 'Enterprise',
-    admin_name: '',
-    username: '',
-    email: '',
-    password: '',
-  });
-  const [verifiedEmailInfo, setVerifiedEmailInfo] = useState<string>('');
   const [activeSpotlight, setActiveSpotlight] = useState<'drawings' | 'submittals' | 'hierarchy' | 'control'>('drawings');
   const [showPassword, setShowPassword] = useState(false);
-
-  async function verifyMainAdminEmail(emailToCheck?: string) {
-    const targetEmail = (emailToCheck ?? orgForm.email).trim();
-    if (!targetEmail) {
-      setLoginError('Please enter your Main Admin Email ID first.');
-      return;
-    }
-    setLoginError('');
-    setVerifiedEmailInfo('');
-    try {
-      const res: any = await api.get(`/api/auth/check-main-admin-email?email=${encodeURIComponent(targetEmail)}`);
-      if (res?.authorized) {
-        setOrgForm(s => ({
-          ...s,
-          email: res.email || targetEmail,
-          admin_name: res.admin_name || s.admin_name,
-          organization_name: res.company_name || s.organization_name,
-          username: res.username || s.username,
-          plan: res.plan || s.plan,
-        }));
-        setVerifiedEmailInfo(`✓ Permission Verified by Our Company: ${res.admin_name} · ${res.company_name} (${res.plan} Plan)`);
-      }
-    } catch (err: any) {
-      setLoginError(err?.message || 'This Email ID has not yet been granted Main Admin permission by Our Company.');
-    }
-  }
 
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
@@ -455,28 +419,6 @@ function LoginPage() {
       addToast('success', `Welcome back, ${user.name}!`);
     } catch (err: any) {
       setLoginError('Unable to sign in. Check your Email ID / username and password.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleOrgSignup(e: FormEvent) {
-    e.preventDefault();
-    if (loading) return;
-    setLoginError('');
-    setLoading(true);
-    try {
-      const res: any = await api.post('/api/auth/register-organization', {
-        ...orgForm,
-        require_preauth: true,
-      });
-      if (res?.token && res?.user) {
-        setToken(res.token);
-        setUser(res.user);
-        addToast('success', `Main Admin account "${res.user.email || orgForm.email}" activated!`);
-      }
-    } catch (err: any) {
-      setLoginError(err?.message || 'Unable to activate Main Admin account.');
     } finally {
       setLoading(false);
     }
@@ -605,36 +547,9 @@ function LoginPage() {
           </div>
 
           <div className="rounded-3xl bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-xl shadow-slate-900/5 p-6 sm:p-8">
-            <div className="mb-6 grid grid-cols-2 rounded-xl bg-slate-100 p-1 border border-slate-200/80">
-              <button
-                type="button"
-                onClick={() => { setAuthMode('signin'); setLoginError(''); }}
-                className={cn(
-                  'rounded-lg py-2 text-xs font-bold transition-all cursor-pointer',
-                  authMode === 'signin'
-                    ? 'bg-white text-blue-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                )}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => { setAuthMode('signup'); setLoginError(''); }}
-                className={cn(
-                  'rounded-lg py-2 text-xs font-bold transition-all cursor-pointer',
-                  authMode === 'signup'
-                    ? 'bg-white text-indigo-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                )}
-              >
-                Activate Account
-              </button>
-            </div>
-
             <div className="mb-5">
               <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
-                {authMode === 'signin' ? 'Welcome back' : authMode === 'signup' ? 'Activate Main Admin' : 'Reset Password'}
+                {authMode === 'signin' ? 'Welcome back' : 'Reset Password'}
               </h2>
             </div>
 
@@ -704,44 +619,8 @@ function LoginPage() {
                 >
                   Forgot password?
                 </button>
-                <button
-                  type="button"
-                  onClick={() => { setAuthMode('signup'); setLoginError(''); }}
-                  className="font-bold text-indigo-700 hover:text-indigo-900 hover:underline cursor-pointer"
-                >
-                  Activate Account →
-                </button>
+                <span>New account? Contact your administrator.</span>
               </div>
-            )}
-
-            {authMode === 'signup' && (
-              <form onSubmit={handleOrgSignup} className="space-y-3">
-                {verifiedEmailInfo && (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-                    {verifiedEmailInfo}
-                  </div>
-                )}
-                <div className="flex gap-2">
-                  <input required type="email" placeholder="Authorized Email ID *" value={orgForm.email} onChange={e => { setOrgForm(s => ({ ...s, email: e.target.value })); setVerifiedEmailInfo(''); }} className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 font-mono" />
-                  <button type="button" onClick={() => verifyMainAdminEmail()} className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold whitespace-nowrap cursor-pointer">
-                    Verify
-                  </button>
-                </div>
-                <input required placeholder="Full Name *" value={orgForm.admin_name} onChange={e => setOrgForm(s => ({ ...s, admin_name: e.target.value }))} className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900" />
-                <input required placeholder="Company Name *" value={orgForm.organization_name} onChange={e => setOrgForm(s => ({ ...s, organization_name: e.target.value }))} className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900" />
-                <div className="grid grid-cols-2 gap-2">
-                  <input placeholder="Username (optional)" value={orgForm.username} onChange={e => setOrgForm(s => ({ ...s, username: e.target.value }))} className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 font-mono" />
-                  <select value={orgForm.plan} onChange={e => setOrgForm(s => ({ ...s, plan: e.target.value }))} className="rounded-xl border border-slate-300 px-2 py-2 text-xs text-slate-900 bg-white">
-                    <option value="Enterprise">Enterprise</option>
-                    <option value="Professional">Professional</option>
-                    <option value="Starter">Starter</option>
-                  </select>
-                </div>
-                <input required type="password" minLength={6} placeholder="Create Password (min 6 chars) *" value={orgForm.password} onChange={e => setOrgForm(s => ({ ...s, password: e.target.value }))} className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900" />
-                <button type="submit" disabled={loading} className="w-full rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 py-3 text-sm font-bold text-white shadow-md cursor-pointer">
-                  {loading ? 'Activating...' : 'Activate Account'}
-                </button>
-              </form>
             )}
 
             {authMode === 'forgot' && (
@@ -4858,7 +4737,7 @@ export default function App() {
   }, []);
 
   const loadProjects = useCallback(async () => {
-    if (!user) return;
+    if (!user || user.must_change_password) return;
     try {
       const p = await projectsApi.list();
       setProjects(p);
@@ -4870,7 +4749,7 @@ export default function App() {
   }, [user, selectedProject]);
 
   useEffect(() => { loadProjects(); }, [loadProjects]);
-  useRealtimeRefresh(loadProjects, { modules: ['projects'], enabled: Boolean(user) });
+  useRealtimeRefresh(loadProjects, { modules: ['projects'], enabled: Boolean(user && !user.must_change_password) });
 
   if (loading) {
     return (
@@ -4884,6 +4763,10 @@ export default function App() {
         </div>
       </div>
     );
+  }
+
+  if (user?.must_change_password) {
+    return <RequiredPasswordChange onComplete={async () => setUser(await authApi.me())} onSignOut={logout} />;
   }
 
   return (

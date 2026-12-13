@@ -396,7 +396,13 @@ const BoqAndJobCostingWorkspace: React.FC<{
     setConvertingBoq(true);
     try {
       const res = await api.post<any>(`/api/projects/${targetProj}/convert-boq-to-tasks`, {});
-      setBoqUploadMsg(`✓ ${res.message || 'Successfully converted all BOQ items into individual WBS schedule tasks!'}`);
+      const created = res.converted_count ?? 0;
+      const unscheduled = res.unscheduled_count ?? 0;
+      setBoqUploadMsg(
+        `Created ${created} BOQ tasks. ${res.already_linked_count ?? 0} already linked.` +
+        (created > unscheduled ? ' Review proposed dates in the Master Schedule.' : '') +
+        (unscheduled ? ` Add project dates to schedule the ${unscheduled} undated tasks.` : '')
+      );
       await loadData();
       onProjectUpdated?.();
     } catch (err: any) {
@@ -421,9 +427,10 @@ const BoqAndJobCostingWorkspace: React.FC<{
       fd.append('file', f);
       fd.append('project_id', targetProj);
       const res = await api.post<any>('/api/boq/import', fd);
-      setBoqUploadMsg(
-        `✓ Imported ${res.imported_lines || res.imported || 0} BOQ lines ($${Number(res.tender_amount || 0).toLocaleString()}) & generated ${res.material_requests_created || 0} Material Requests with specifications.`
-      );
+      setBoqUploadMsg(res.already_imported
+        ? `This file already has ${res.imported_lines} BOQ lines in this project.`
+        : `Imported ${res.imported_lines} BOQ lines, created ${res.tasks_created} tasks and ${res.material_requests_created} material requests.` +
+          (res.tasks_unscheduled ? ` ${res.tasks_unscheduled} tasks need project dates.` : ''));
       await loadData();
       onProjectUpdated?.();
     } catch (err: any) {
@@ -531,7 +538,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
             disabled={convertingBoq}
             onClick={handleConvertBoqToTasks}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
-            title="Convert 100% of BOQ line items into individual WBS schedule tasks with drawings & work packages linked"
+            title="Create tasks for BOQ lines that do not have a linked task"
           >
             <Zap size={15} />
             {convertingBoq ? 'Converting BOQ to Tasks...' : '⚡ Convert BOQ to Tasks'}
@@ -624,7 +631,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
           >
             <Zap size={14} />
-            {convertingBoq ? 'Converting...' : 'Re-sync / Convert BOQ to Tasks'}
+            {convertingBoq ? 'Converting...' : 'Create Missing BOQ Tasks'}
           </button>
           <a
             href="#/tasks"

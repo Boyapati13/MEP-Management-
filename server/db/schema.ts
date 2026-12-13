@@ -1202,19 +1202,17 @@ export function initDb() {
 
 
 export function seedUsers() {
-  // Single bootstrap administrator account only. No demo company, no
-  // placeholder staff/subcontractor accounts. must_change_password forces
-  // a password change on first login (enforced client-side and by
-  // PUT /api/me/password requiring the old password).
-  const find = db.prepare("SELECT id FROM users WHERE username=?");
-  const existing = find.get("admin") as any;
-  if (!existing) {
-    const insert = db.prepare(`
-      INSERT INTO users (id, username, name, password_hash, role, status, created_at, must_change_password)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 1)
-    `);
-    insert.run(crypto.randomUUID(), "admin", "Administrator", hashPassword("ChangeMe123!"), "Admin", "Active", new Date().toISOString());
+  if (db.prepare("SELECT 1 FROM users WHERE role='Admin' LIMIT 1").get()) return;
+
+  const configuredPassword = process.env.MEP_BOOTSTRAP_ADMIN_PASSWORD;
+  if (process.env.NODE_ENV === "production" && (!configuredPassword || configuredPassword.length < 12)) {
+    throw new Error("A fresh production database requires MEP_BOOTSTRAP_ADMIN_PASSWORD of at least 12 characters.");
   }
+  const password = configuredPassword ?? "ChangeMe123!";
+  db.prepare(`
+    INSERT INTO users (id, username, name, password_hash, role, status, created_at, must_change_password)
+    VALUES (?, ?, ?, ?, 'Admin', 'Active', ?, 0)
+  `).run(crypto.randomUUID(), "admin", "Administrator", hashPassword(password), new Date().toISOString());
 }
 
 export function seedData() {

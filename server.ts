@@ -73,8 +73,19 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*", (_req, res) => {
+    for (const directory of ["assets", "frontend", "original_drawings", "vendor"]) {
+      app.use(`/${directory}`, express.static(path.join(distPath, directory), { index: false }));
+    }
+    for (const file of ["index.html", "api-config.js", "manifest.json"]) {
+      app.get(`/${file}`, (_req, res, next) => {
+        res.sendFile(path.join(distPath, file), (error) => { if (error) next(error); });
+      });
+    }
+    app.get("*", (req, res) => {
+      if (path.posix.extname(req.path)) {
+        res.sendStatus(404);
+        return;
+      }
       res.sendFile(path.join(distPath, "index.html"));
     });
   }

@@ -98,6 +98,8 @@ export const authApi = {
   login: (username: string, password: string) =>
     api.post<{ token: string; user: any }>('/api/auth/login', { username, password }),
   me: () => api.get<any>('/api/me'),
+  changePassword: (current: string, next: string) =>
+    api.put<{ ok: boolean }>('/api/me/password', { current_password: current, new_password: next }),
 };
 
 // Sites
@@ -280,6 +282,8 @@ export const tasksApi = {
   update: (id: string, data: any) => api.put<any>(`/api/tasks/${id}`, data),
   delete: (id: string) => api.delete<any>(`/api/tasks/${id}`),
   history: (id: string) => api.get<any[]>(`/api/tasks/${id}/history`),
+  repeat: (id: string, data: { first_date: string; through_date?: string; frequency: string }) =>
+    api.post<{ created_count: number; skipped_count: number }>(`/api/tasks/${encodeURIComponent(id)}/repeat`, data),
   completeWithEvidence: (id: string, data: { evidence_url?: string; evidence_notes?: string; actual_end_date?: string }) =>
     api.post<any>(`/api/tasks/${id}/complete-with-evidence`, data),
 };

@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MEP_DB_PATH: /tmp/mep-ci.db
+      MEP_BOOTSTRAP_ADMIN_PASSWORD: ChangeMe123!
 
     steps:
       - name: Checkout repository
@@ -76,6 +77,8 @@ jobs:
         run: npm run test:workforce
 
       - name: Run Project Control Tower Suite
+        env:
+          MEP_TEST_SERVER_ARTIFACT: dist/server.cjs
         run: npm run test:control-tower
 
       - name: Run Project Master & Task Engine Suite
@@ -92,6 +95,9 @@ jobs:
 
       - name: Run full project lifecycle
         run: npx --no-install tsx tests/test_full_project_lifecycle_e2e.ts
+
+      - name: Run BOQ import and task generation checks
+        run: npx --no-install tsx tests/test_boq_task_generation.ts
 
       - name: Run contractor document import and addendum checks
         run: npm run test:doc-extraction
