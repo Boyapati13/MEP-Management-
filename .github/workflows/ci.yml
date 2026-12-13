@@ -76,6 +76,8 @@ jobs:
         run: npm run test:workforce
 
       - name: Run Project Control Tower Suite
+        env:
+          MEP_TEST_SERVER_ARTIFACT: dist/server.cjs
         run: npm run test:control-tower
 
       - name: Run Project Master & Task Engine Suite

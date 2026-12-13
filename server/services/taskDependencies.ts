@@ -1,4 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
+const odooQueryDirectory = typeof __dirname === "string"
+  ? join(__dirname, "third-party", "odoo")
+  : resolve("server", "third-party", "odoo");
+const taskCycleSql = readFileSync(join(odooQueryDirectory, "task_cycle.sql"), "utf8");
 
 type DependencyFields = Record<string, unknown>;
 
@@ -69,21 +76,7 @@ export function saveTaskDependency(
     }
 
     if (predecessor && successor) {
-      // UNION visits each task once, including when historical data already contains a loop.
-      const wouldCycle = db.prepare(`
-        WITH RECURSIVE reachable(id) AS (
-          SELECT ?
-          UNION
-          SELECT next_task.id
-          FROM reachable
-          JOIN dependencies d ON d.project_id = ?
-            AND (d.predecessor_task_id = reachable.id OR d.predecessor_id = reachable.id)
-          JOIN tasks next_task ON next_task.project_id = d.project_id
-            AND (next_task.id = d.task_id OR next_task.id = d.successor_id)
-          WHERE d.id IS NOT ?
-        )
-        SELECT 1 FROM reachable WHERE id = ? LIMIT 1
-      `).get(successor, projectId, dependencyId, predecessor);
+      const wouldCycle = db.prepare(taskCycleSql).get(predecessor, successor, projectId, dependencyId);
       if (wouldCycle) {
         throw new TaskDependencyError("This link would create a circular dependency. Choose a different predecessor or successor.", 409);
       }

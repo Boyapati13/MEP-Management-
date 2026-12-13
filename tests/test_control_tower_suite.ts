@@ -95,10 +95,14 @@ async function run() {
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mep-control-tower-test-'));
   const testDbFile = path.join(tmpDir, 'control_tower_test.db');
+  const serverArtifact = process.env.MEP_TEST_SERVER_ARTIFACT;
+  const serverArgs = serverArtifact
+    ? [path.resolve(serverArtifact)]
+    : [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'server.ts'];
   let serverLogs = '';
   const serverProc: ChildProcess = spawn(
     process.execPath,
-    [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'server.ts'],
+    serverArgs,
     {
       cwd: process.cwd(),
       env: {
@@ -106,7 +110,7 @@ async function run() {
         PORT: String(TEST_PORT),
         MEP_DB_PATH: testDbFile,
         JWT_SECRET: 'test-secret-control-tower-v1.3',
-        NODE_ENV: 'test',
+        NODE_ENV: serverArtifact ? 'production' : 'test',
       },
       stdio: 'pipe'
     }
