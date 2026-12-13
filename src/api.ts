@@ -98,6 +98,8 @@ export const authApi = {
   login: (username: string, password: string) =>
     api.post<{ token: string; user: any }>('/api/auth/login', { username, password }),
   me: () => api.get<any>('/api/me'),
+  changePassword: (current: string, next: string) =>
+    api.put<{ ok: boolean }>('/api/me/password', { current_password: current, new_password: next }),
 };
 
 // Sites

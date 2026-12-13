@@ -138,7 +138,9 @@ export function registerAuthController(app: Express): void {
     }
     const cleanIdent = String(username).trim();
     const user = db.prepare("SELECT * FROM users WHERE LOWER(username)=LOWER(?) OR LOWER(email)=LOWER(?)").get(cleanIdent, cleanIdent) as any;
-    if (!user || !verifyPassword(password, user.password_hash)) {
+    const usesLegacyBootstrapPassword = process.env.NODE_ENV === "production"
+      && user?.username === "admin" && Boolean(user.must_change_password) && password === "ChangeMe123!";
+    if (!user || usesLegacyBootstrapPassword || !verifyPassword(password, user.password_hash)) {
       recordLoginFailure(username);
       res.status(401).json({ error: "Invalid email ID / username or password" });
       return;
@@ -435,8 +437,12 @@ export function registerAuthController(app: Express): void {
     res.json({ ok: true });
   });
 
-  // Check if an Email ID has been granted Main Admin permission by Our Company
-  app.get("/api/auth/check-main-admin-email", (req, res) => {
+  // The authorization register contains organization and contact information.
+  app.get("/api/auth/check-main-admin-email", authRequired, (req, res) => {
+    if (req.user!.role !== "Admin") {
+      res.status(403).json({ error: "Organization provisioning requires an administrator." });
+      return;
+    }
     try {
       const cleanEmail = String(req.query.email || "").trim().toLowerCase();
       if (!cleanEmail) {
@@ -469,15 +475,19 @@ export function registerAuthController(app: Express): void {
     }
   });
 
-  // Self-service SaaS Organization Signup & Authorized Main Admin Email ID Activation
-  app.post("/api/auth/register-organization", (req, res) => {
-    const { organization_name, country, currency, plan, admin_name, username, email, password, require_preauth } = req.body || {};
+  // Organization provisioning is performed by an authenticated administrator.
+  app.post("/api/auth/register-organization", authRequired, (req, res) => {
+    if (req.user!.role !== "Admin") {
+      res.status(403).json({ error: "Organization provisioning requires an administrator." });
+      return;
+    }
+    const { organization_name, country, currency, plan, admin_name, username, email, password } = req.body || {};
     const cleanEmail = String(email || "").trim().toLowerCase();
     const preAuth = cleanEmail
       ? (db.prepare("SELECT * FROM authorized_main_admins WHERE LOWER(email)=?").get(cleanEmail) as any)
       : null;
 
-    if (require_preauth && (!preAuth || preAuth.status === "Revoked")) {
+    if (preAuth?.status === "Revoked") {
       res.status(403).json({
         error: `Access Denied: Our Company has not granted Main Admin permission to Email ID "${cleanEmail || "provided"}". Our Company must first authorize your Email ID in Step 1 before you can activate a Main Admin account.`,
       });
@@ -498,8 +508,13 @@ export function registerAuthController(app: Express): void {
     }
     const existingByEmailOrUser = db.prepare("SELECT * FROM users WHERE LOWER(username)=? OR ( ? != '' AND LOWER(email)=? )").get(finalUsername, cleanEmail, cleanEmail) as any;
 
+    if (existingByEmailOrUser || preAuth?.user_id || preAuth?.status === "Activated") {
+      res.status(409).json({ error: "An account already uses this email or username." });
+      return;
+    }
+
     const orgId = `org-${crypto.randomUUID().slice(0, 8)}`;
-    const userId = existingByEmailOrUser?.id || preAuth?.user_id || crypto.randomUUID();
+    const userId = crypto.randomUUID();
     const now = new Date().toISOString();
     const chosenPlan = ["Starter", "Professional", "Enterprise"].includes(plan || preAuth?.plan) ? (plan || preAuth?.plan) : "Enterprise";
     const maxUsers = chosenPlan === "Starter" ? 15 : chosenPlan === "Professional" ? 75 : 500;
@@ -522,16 +537,10 @@ export function registerAuthController(app: Express): void {
       );
     } catch {}
 
-    if (existingByEmailOrUser) {
-      db.prepare(
-        `UPDATE users SET password_hash=?, name=?, role='Admin', email=COALESCE(NULLIF(?,''), email), company=?, status='Active', stakeholder_type='Main Admin', must_change_password=0 WHERE id=?`
-      ).run(hashPassword(password), finalAdminName, cleanEmail, finalOrgName, existingByEmailOrUser.id);
-    } else {
-      db.prepare(
-        `INSERT INTO users (id, username, password_hash, name, role, email, company, status, stakeholder_type, organization_id, created_at)
-         VALUES (?, ?, ?, ?, 'Admin', ?, ?, 'Active', 'Main Admin', ?, ?)`
-      ).run(userId, finalUsername, hashPassword(password), finalAdminName, cleanEmail, finalOrgName, orgId, now);
-    }
+    db.prepare(
+      `INSERT INTO users (id, username, password_hash, name, role, email, company, status, stakeholder_type, organization_id, created_at)
+       VALUES (?, ?, ?, ?, 'Admin', ?, ?, 'Active', 'Main Admin', ?, ?)`
+    ).run(userId, finalUsername, hashPassword(password), finalAdminName, cleanEmail, finalOrgName, orgId, now);
 
     if (cleanEmail) {
       try {
@@ -549,15 +558,10 @@ export function registerAuthController(app: Express): void {
       } catch {}
     }
 
-    const token = crypto.randomBytes(32).toString("hex");
-    const expiresAt = new Date(Date.now() + SESSION_LIFETIME_MS).toISOString();
-    db.prepare("INSERT INTO sessions (token, user_id, name, role, created_at, expires_at) VALUES (?, ?, ?, 'Admin', ?, ?)").run(token, userId, finalAdminName, now, expiresAt);
-    res.cookie("mep_session", token, { httpOnly: true, sameSite: "lax", maxAge: SESSION_LIFETIME_MS, path: "/" });
-    writeAudit(userId, "organizations", orgId, "SYSTEM", "ACTIVATE_MAIN_ADMIN", null, { organization_name: finalOrgName, email: cleanEmail, plan: chosenPlan });
+    writeAudit(req.user!.user_id, "organizations", orgId, "SYSTEM", "ACTIVATE_MAIN_ADMIN", null, { organization_name: finalOrgName, email: cleanEmail, plan: chosenPlan });
 
     res.status(201).json({
       ok: true,
-      token,
       user: {
         id: userId,
         user_id: userId,

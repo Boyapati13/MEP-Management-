@@ -15,6 +15,7 @@ export interface AuthenticatedUser {
   worker_id?: string;
   access_scope?: 'company' | 'work_package' | 'explicit_packages';
   allowed_work_package_ids?: string[] | string;
+  must_change_password?: boolean;
   _projectAccessCache?: Map<string, boolean>;
 }
 
@@ -355,7 +356,7 @@ export function getCurrentUser(req: Request): AuthenticatedUser | null {
     return null;
   }
   // Re-fetch current live user and verify active status on every request (P1 session revocation)
-  const userRow = db.prepare("SELECT id, username, name, role, status, email, phone, company_id, company, trade, work_package_id, worker_id, access_scope, allowed_work_package_ids FROM users WHERE id=?").get(session.user_id) as any;
+  const userRow = db.prepare("SELECT id, username, name, role, status, email, phone, company_id, company, trade, work_package_id, worker_id, access_scope, allowed_work_package_ids, must_change_password FROM users WHERE id=?").get(session.user_id) as any;
   if (!userRow || userRow.status !== "Active") {
     db.prepare("DELETE FROM sessions WHERE token=?").run(token);
     return null;
@@ -366,6 +367,10 @@ export function getCurrentUser(req: Request): AuthenticatedUser | null {
       db.prepare("DELETE FROM sessions WHERE token=?").run(token);
       return null;
     }
+  }
+  const mustChangePassword = Boolean(userRow.must_change_password);
+  if (mustChangePassword && !["/api/me", "/api/me/password", "/api/logout", "/api/auth/logout"].includes(req.path)) {
+    return null;
   }
   return {
     user_id: userRow.id,
@@ -379,6 +384,7 @@ export function getCurrentUser(req: Request): AuthenticatedUser | null {
     worker_id: userRow.worker_id || undefined,
     access_scope: userRow.access_scope || 'work_package',
     allowed_work_package_ids: userRow.allowed_work_package_ids || undefined,
+    must_change_password: mustChangePassword,
   };
 }
 

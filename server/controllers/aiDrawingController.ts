@@ -6,6 +6,7 @@ import { MEP_REFERENCE_KNOWLEDGE, MEP_DEFECT_PATTERNS, suggestFixFallback } from
 import { db, rowToDict } from "../db/connection";
 import { parseDelimitedBoq } from "../services/boqDelimitedParser";
 import { createMissingBoqTasks } from "../services/boqTaskService";
+import { syncBoqMaterialRequest } from "../services/boqProcurement";
 import {
   SESSION_LIFETIME_MS,
   ROLE_DEFINITIONS,
@@ -320,7 +321,7 @@ export function registerAiDrawingController(app: Express): void {
         let imported = 0;
         let totalAmount = 0.0;
         const disciplines = new Set<string>();
-        const systems = new Set<string>();
+        const systems = new Map<string, [string, string]>();
         const now = new Date().toISOString();
 
         const insertBoq = db.prepare(`
@@ -331,7 +332,7 @@ export function registerAiDrawingController(app: Express): void {
             discipline, system, building, floor, area, source_document_id, created_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
-        const createdBoqRows: Array<{ id: string; code: string; desc: string; spec: string; disc: string; sys: string; unit: string; qty: number; amount: number; area: string }> = [];
+        const createdBoqRows: Array<Parameters<typeof syncBoqMaterialRequest>[1] & { tender_amount: number }> = [];
 
         for (const r of parsedRows) {
           const description = r.description || r.itemdescription || r.scope || r.particulars || r.name || r.material || r.item;
@@ -358,20 +359,24 @@ export function registerAiDrawingController(app: Express): void {
           const areaText = r.area || r.room || "Site-Wide";
           const itemId = crypto.randomUUID();
 
+          const revisedQty = r.revisedquantity ? parseImportNumber(r.revisedquantity) : qty;
           insertBoq.run(
             itemId, projectId, itemCode, description, specText,
             unit, qty, calcRate, amount,
-            r.revisedquantity ? parseImportNumber(r.revisedquantity) : qty, parseImportNumber(r.installedquantity),
+            revisedQty, parseImportNumber(r.installedquantity),
             parseImportNumber(r.claimedquantity), parseImportNumber(r.certifiedquantity),
             discipline, system, r.building || "Main Building", r.floor || r.level || "All Levels", areaText,
             docId, now
           );
 
-          createdBoqRows.push({ id: itemId, code: itemCode, desc: description, spec: specText, disc: discipline, sys: system, unit, qty, amount, area: areaText });
+          createdBoqRows.push({
+            id: itemId, project_id: projectId, item_number: itemCode, description, specification: specText,
+            discipline, system, area: areaText, unit, tender_quantity: qty, revised_quantity: revisedQty, tender_amount: amount
+          });
           imported++;
           totalAmount += amount;
           if (discipline) disciplines.add(discipline);
-          if (system) systems.add(`${discipline}:${system}`);
+          if (system) systems.set(JSON.stringify([discipline, system]), [discipline, system]);
         }
 
         if (imported === 0) {
@@ -380,10 +385,16 @@ export function registerAiDrawingController(app: Express): void {
           return;
         }
 
-        // Auto-fill Project Master fields (budget + any blank client/dates/contractor fields extracted from the document)
+        // Fill missing Project Master values without replacing an established contract budget.
         const projRow = db.prepare("SELECT * FROM projects WHERE id=?").get(projectId) as any;
+        let projectBudgetUpdated = false;
         if (projRow) {
-          const finalBudget = totalAmount > 0 ? totalAmount : (extractedMeta.budget || projRow.budget || 0);
+          const currentBudget = Number(projRow.budget) || 0;
+          const currentContractValue = Number(projRow.contract_value) || 0;
+          const proposedBudget = totalAmount > 0 ? totalAmount : Number(extractedMeta.budget) || 0;
+          const finalBudget = currentBudget || currentContractValue || proposedBudget;
+          const finalContractValue = currentContractValue || currentBudget || proposedBudget;
+          projectBudgetUpdated = currentBudget !== finalBudget;
           const nextClient = (!projRow.client || projRow.client === "Primary Employer / Client") && extractedMeta.client ? extractedMeta.client : projRow.client;
           const nextStart = !projRow.start_date && extractedMeta.startDate ? extractedMeta.startDate : projRow.start_date;
           const nextEnd = !projRow.end_date && extractedMeta.endDate ? extractedMeta.endDate : projRow.end_date;
@@ -395,14 +406,14 @@ export function registerAiDrawingController(app: Express): void {
             SET budget=?, contract_value=?, client=?, client_name=?, start_date=?, end_date=?,
                 main_contractor=?, consultant=?, location=?
             WHERE id=?
-          `).run(finalBudget, finalBudget, nextClient, nextClient, nextStart, nextEnd, nextContractor, nextConsultant, nextLocation, projectId);
+          `).run(finalBudget, finalContractValue, nextClient, nextClient, nextStart, nextEnd, nextContractor, nextConsultant, nextLocation, projectId);
         }
 
         // Update Job Costing Budget lines (by discipline)
-        db.prepare("DELETE FROM costs WHERE project_id=? AND category='BOQ / Tender Import'").run(projectId);
         const discTotals = new Map<string, number>();
         for (const row of createdBoqRows) {
-          discTotals.set(row.disc, (discTotals.get(row.disc) || 0) + row.amount);
+          const discipline = row.discipline || "MEP";
+          discTotals.set(discipline, (discTotals.get(discipline) ?? 0) + row.tender_amount);
         }
         const insertCost = db.prepare("INSERT INTO costs (id, project_id, category, description, planned, actual, date_logged) VALUES (?, ?, ?, ?, ?, ?, ?)");
         for (const [disc, sumAmt] of discTotals.entries()) {
@@ -413,13 +424,22 @@ export function registerAiDrawingController(app: Express): void {
         }
 
         // Auto-fill WBS & Work Packages
-        const insertWbs = db.prepare("INSERT INTO wbs_items (id, project_id, parent_id, code, name, level, discipline, system, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        const insertWbs = db.prepare(`
+          INSERT INTO wbs_items (id, project_id, code, name, level, discipline, system, active)
+          SELECT :id,:project,:code,:name,:level,:discipline,:system,1
+          WHERE NOT EXISTS (
+            SELECT 1 FROM wbs_items WHERE project_id=:project AND level=:level
+              AND LOWER(TRIM(discipline))=LOWER(:discipline)
+              AND LOWER(TRIM(COALESCE(system,'')))=LOWER(:system)
+          )
+        `);
         const existingWps = new Set(
           (db.prepare("SELECT UPPER(discipline) as d FROM work_packages WHERE project_id=?").all(projectId) as any[]).map(w => w.d)
         );
         let wpCreatedCount = 0;
         for (const d of disciplines) {
-          insertWbs.run(crypto.randomUUID(), projectId, null, d.slice(0, 12).toUpperCase(), d, "Discipline", d, "", 1);
+          insertWbs.run({ id: crypto.randomUUID(), project: projectId, code: d.slice(0, 12).toUpperCase(),
+            name: d, level: "Discipline", discipline: d, system: "" });
           if (!existingWps.has(d.toUpperCase())) {
             db.prepare(`
               INSERT INTO work_packages (id, project_id, name, code, discipline, description, budget_allocated, status, created_at)
@@ -433,78 +453,26 @@ export function registerAiDrawingController(app: Express): void {
             wpCreatedCount++;
           }
         }
-        for (const s of systems) {
-          const [d, sys] = s.split(":");
-          insertWbs.run(crypto.randomUUID(), projectId, null, `${d.slice(0, 6).toUpperCase()}-${sys.slice(0, 6).toUpperCase()}`, sys, "System", d, sys, 1);
-        }
-
-        const wpByDisc = new Map<string, string>();
-        const allProjectWps = db.prepare("SELECT id, discipline FROM work_packages WHERE project_id=?").all(projectId) as any[];
-        for (const w of allProjectWps) {
-          if (w.discipline) wpByDisc.set(String(w.discipline).toUpperCase(), w.id);
+        for (const [d, sys] of systems.values()) {
+          insertWbs.run({ id: crypto.randomUUID(), project: projectId,
+            code: `${d.slice(0, 6).toUpperCase()}-${sys.slice(0, 6).toUpperCase()}`,
+            name: sys, level: "System", discipline: d, system: sys });
         }
 
         const taskResult = createMissingBoqTasks(db, projectId, docId);
-        const existingMats = new Set(
-          (db.prepare("SELECT LOWER(COALESCE(material, item, description, '')) as i FROM material_requests WHERE project_id=?").all(projectId) as any[]).map(r => r.i)
-        );
-        let matsCreated = 0;
-
-        const insertMatReq = db.prepare(`
-          INSERT INTO material_requests (
-            id, project_id, location, discipline, system, material, item, specification, spec,
-            description, quantity, unit, required_date, boq_reference, boq_item_id, wbs_code,
-            supplier, work_package_id, requested_by, status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
-        const insertProcItem = db.prepare(`
+        const insertProcurementItem = db.prepare(`
           INSERT INTO procurement_items (
-            id, project_id, pr_number, material, specification, boq_reference,
-            quantity, unit, required_on_site, status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            id, project_id, pr_number, material, specification, boq_reference, quantity, unit, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Requested')
         `);
-
+        let matsCreated = 0;
         for (const row of createdBoqRows) {
-          if (row.qty > 0 && !existingMats.has(row.desc.toLowerCase())) {
-            const reqDate = new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0];
-            const wpId = wpByDisc.get((row.disc || "").toUpperCase()) || allProjectWps[0]?.id || null;
-            insertMatReq.run(
-              crypto.randomUUID(),
-              projectId,
-              row.area || "Site-Wide",
-              row.disc || "MEP",
-              row.sys || "General",
-              row.desc,
-              row.desc,
-              row.spec,
-              row.spec,
-              row.spec,
-              row.qty,
-              row.unit,
-              reqDate,
-              row.code,
-              row.id,
-              row.code,
-              "Approved MEP Vendor",
-              wpId,
-              req.user!.user_id,
-              "Draft"
-            );
-            insertProcItem.run(
-              crypto.randomUUID(),
-              projectId,
-              `MR-${row.code}`,
-              row.desc,
-              row.spec,
-              row.code,
-              row.qty,
-              row.unit,
-              reqDate,
-              "Requested"
-            );
-            existingMats.add(row.desc.toLowerCase());
-            matsCreated++;
-          }
+          if (!syncBoqMaterialRequest(db, row, req.user!.user_id)) continue;
+          insertProcurementItem.run(
+            crypto.randomUUID(), projectId, "MR-" + row.item_number, row.description, row.specification,
+            row.item_number, row.revised_quantity ?? row.tender_quantity, row.unit,
+          );
+          matsCreated++;
         }
 
         db.exec("RELEASE import_boq");
@@ -522,7 +490,7 @@ export function registerAiDrawingController(app: Express): void {
           tasks_created: taskResult.created,
           tasks_unscheduled: taskResult.unscheduled,
           material_requests_created: matsCreated,
-          project_budget_updated: totalAmount > 0,
+          project_budget_updated: projectBudgetUpdated,
         });
       } catch (error) {
         if (!importCommitted) db.exec("ROLLBACK TO import_boq; RELEASE import_boq");

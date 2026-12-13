@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MEP_DB_PATH: /tmp/mep-ci.db
+      MEP_BOOTSTRAP_ADMIN_PASSWORD: ChangeMe123!
 
     steps:
       - name: Checkout repository

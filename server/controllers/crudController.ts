@@ -82,9 +82,10 @@ import {
   normalizeDate,
 } from "../services/contractorDocIntelligence";
 import { createMissingBoqTasks } from "../services/boqTaskService";
+import { syncBoqMaterialRequest } from "../services/boqProcurement";
 import { copyTaskOccurrences, getTaskOccurrences } from "../services/taskRecurrence";
 import { saveTaskDependency, TaskDependencyError } from "../services/taskDependencies";
-import { computeTaskDurationDays, resequenceProjectSchedule } from "../services/scheduleService";
+import { computeTaskDurationDays, resequenceProjectSchedule, ScheduleWindowError } from "../services/scheduleService";
 
 function resolveActualTable(table: string): string {
   if (table === "drawings") return "documents";
@@ -191,79 +192,21 @@ function syncInspectionVerifiedProgress(inspRow: any, userName: string): void {
 function syncBoqToMaterialRequestAndCosts(boqRow: any, userId: string): void {
   if (!boqRow || !boqRow.project_id || !boqRow.description) return;
   try {
-    const specText =
-      boqRow.specification ||
-      `${boqRow.discipline || "MEP"} — ${boqRow.system || "General"} | ${boqRow.description} (BOQ #${boqRow.item_number || "1.01"}, UOM: ${boqRow.unit || "Item"})`;
-    const reqDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+    syncBoqMaterialRequest(db, boqRow, userId);
+    if (boqRow.source_document_id) return;
+    const costId = "boq-cost-" + boqRow.id;
+    const existingCost = db.prepare("SELECT actual FROM costs WHERE project_id=? AND id=?").get(boqRow.project_id, costId);
     const today = new Date().toISOString().slice(0, 10);
-
-    const existingMr = db.prepare(
-      `SELECT * FROM material_requests WHERE project_id = ? AND (boq_item_id = ? OR LOWER(COALESCE(material, item, '')) = LOWER(?)) LIMIT 1`
-    ).get(boqRow.project_id, boqRow.id, boqRow.description) as any;
-
-    if (existingMr) {
-      db.prepare(`
-        UPDATE material_requests
-        SET material = ?, item = ?, specification = ?, spec = ?, description = ?,
-            discipline = ?, system = ?, quantity = ?, unit = ?, boq_reference = ?, wbs_code = ?, boq_item_id = ?
-        WHERE id = ?
-      `).run(
-        boqRow.description,
-        boqRow.description,
-        specText,
-        specText,
-        specText,
-        boqRow.discipline || "MEP",
-        boqRow.system || "General",
-        Number(boqRow.revised_quantity ?? boqRow.tender_quantity ?? 1),
-        boqRow.unit || "Item",
-        boqRow.item_number || "1.01",
-        boqRow.item_number || "1.01",
-        boqRow.id,
-        existingMr.id
-      );
-    } else {
-      db.prepare(`
-        INSERT INTO material_requests (
-          id, project_id, location, discipline, system, material, item, specification, spec,
-          description, quantity, unit, required_date, boq_reference, boq_item_id, wbs_code,
-          supplier, requested_by, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Draft')
-      `).run(
-        crypto.randomUUID(),
-        boqRow.project_id,
-        boqRow.area || "Site-Wide",
-        boqRow.discipline || "MEP",
-        boqRow.system || "General",
-        boqRow.description,
-        boqRow.description,
-        specText,
-        specText,
-        specText,
-        Number(boqRow.tender_quantity ?? 1),
-        boqRow.unit || "Item",
-        reqDate,
-        boqRow.item_number || "1.01",
-        boqRow.id,
-        boqRow.item_number || "1.01",
-        "Approved MEP Vendor",
-        userId
-      );
-    }
-
-    const existingCost = db.prepare(
-      `SELECT * FROM costs WHERE project_id = ? AND LOWER(description) = LOWER(?) LIMIT 1`
-    ).get(boqRow.project_id, boqRow.description) as any;
     const plannedAmt = Number(boqRow.tender_amount ?? 0);
     const actualAmt = (Number(boqRow.installed_quantity ?? 0) > 0 && Number(boqRow.tender_rate ?? 0) > 0)
       ? Math.round(Number(boqRow.installed_quantity) * Number(boqRow.tender_rate) * 100) / 100
       : (existingCost?.actual || 0);
 
     if (existingCost) {
-      db.prepare(`UPDATE costs SET planned = ?, actual = ? WHERE id = ?`).run(plannedAmt, actualAmt, existingCost.id);
+      db.prepare(`UPDATE costs SET planned = ?, actual = ? WHERE id = ?`).run(plannedAmt, actualAmt, costId);
     } else if (plannedAmt > 0) {
-      db.prepare(`INSERT INTO costs (id, project_id, category, description, planned, actual, date) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
-        crypto.randomUUID(),
+      db.prepare(`INSERT INTO costs (id, project_id, category, description, planned, actual, date_logged) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+        costId,
         boqRow.project_id,
         boqRow.discipline || "MEP",
         boqRow.description,
@@ -962,8 +905,12 @@ export function registerCrudController(app: Express): void {
             db.prepare(`
               UPDATE tasks
               SET progress = ?, status = ?
-              WHERE project_id = ? AND (boq_item_id = ? OR (boq_ref IS NOT NULL AND boq_ref = ?))
-            `).run(pct, linkedStatus, updated.project_id, updated.id, updated.item_number || "");
+              WHERE project_id = ? AND (
+                boq_item_id = ? OR (COALESCE(boq_item_id, '') = '' AND boq_ref = ? AND boq_ref <> ''
+                  AND (SELECT COUNT(*) FROM boq_items WHERE project_id=? AND item_number=?) = 1)
+              )
+            `).run(pct, linkedStatus, updated.project_id, updated.id, updated.item_number ?? null,
+              updated.project_id, updated.item_number ?? null);
             recalculateProjectProgress(updated.project_id);
           }
         } catch {}
@@ -1075,8 +1022,11 @@ export function registerCrudController(app: Express): void {
         return;
       }
       const materialRequests = db.prepare(
-        "SELECT * FROM material_requests WHERE project_id=? AND (boq_item_id=? OR boq_reference=? OR LOWER(COALESCE(material, item, '')) = LOWER(?))"
-      ).all(item.project_id, item.id, item.item_number, item.description) as any[];
+        `SELECT * FROM material_requests WHERE project_id=? AND (
+          boq_item_id=? OR (COALESCE(boq_item_id, '')='' AND boq_reference=? AND boq_reference<>''
+            AND (SELECT COUNT(*) FROM boq_items WHERE project_id=? AND item_number=?)=1)
+        )`
+      ).all(item.project_id, item.id, item.item_number, item.project_id, item.item_number) as any[];
 
       const purchaseOrders = db.prepare(
         "SELECT * FROM purchase_orders WHERE project_id=? AND boq_item_id=?"
@@ -1192,18 +1142,23 @@ export function registerCrudController(app: Express): void {
         return;
       }
       const result = resequenceProjectSchedule(db, projectId);
-      recalculateProjectProgress(projectId);
-      writeAudit(req.user!.user_id, "tasks", projectId, projectId, "recalculate_schedule", null, {
-        updated_count: result.updatedCount,
-      });
+      if (result.updatedCount) {
+        writeAudit(req.user!.user_id, "tasks", projectId, projectId, "recalculate_schedule", null, {
+          updated_count: result.updatedCount,
+        });
+      }
       res.json({
         ok: true,
         project_id: projectId,
         updated_count: result.updatedCount,
         tasks: result.tasks.map(rowToDict),
       });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
+    } catch (error) {
+      if (error instanceof ScheduleWindowError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      throw error;
     }
   });
 

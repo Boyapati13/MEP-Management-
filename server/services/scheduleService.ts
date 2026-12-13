@@ -67,100 +67,80 @@ export function proposeTaskDates(
   return { start, end, duration: computeTaskDurationDays(start, end) };
 }
 
-/**
- * Resequences all tasks in a project across the project's contract window
- * by MEP construction phase, setting accurate start, end, baseline dates,
- * duration, and clean WBS numbering (1.1, 1.2, ...).
- */
+export class ScheduleWindowError extends Error {}
+
+type ScheduleTask = {
+  id: string;
+  title: string | null;
+  trade: string | null;
+  start: string | null;
+  end: string | null;
+  forecast_start_date: string | null;
+  forecast_end_date: string | null;
+  duration: string | number | null;
+  is_milestone: number | null;
+};
+
+/** Recalculates planned dates for unstarted tasks within the recorded project window. */
 export function resequenceProjectSchedule(
   db: DatabaseSync,
-  projectId: string
-): { updatedCount: number; tasks: any[] } {
-  const project = db.prepare("SELECT id, start_date, end_date FROM projects WHERE id = ?").get(projectId) as any;
-  const rawTasks = db.prepare("SELECT * FROM tasks WHERE project_id = ? ORDER BY rowid ASC").all(projectId) as any[];
-  if (!project || rawTasks.length === 0) {
-    return { updatedCount: 0, tasks: [] };
-  }
-
-  const todayMs = parseIsoDay(new Date().toISOString().slice(0, 10))!;
-  const projStartMs = parseIsoDay(project.start_date) ?? todayMs;
-  let projEndMs = parseIsoDay(project.end_date) ?? projStartMs + 120 * DAY_MS;
-  if (projEndMs <= projStartMs + 14 * DAY_MS) {
-    projEndMs = projStartMs + 120 * DAY_MS;
-  }
-  const totalSpanDays = Math.max(30, Math.round((projEndMs - projStartMs) / DAY_MS));
-
-  const classified = rawTasks.map((t) => ({
-    task: t,
-    phase: classifyMepPhase(t.title, t.trade),
-  }));
-
-  classified.sort((a, b) => {
-    if (a.phase.phaseOrder !== b.phase.phaseOrder) {
-      return a.phase.phaseOrder - b.phase.phaseOrder;
+  projectId: string,
+) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const project = db.prepare("SELECT start_date, end_date FROM projects WHERE id=?").get(projectId) as
+      { start_date: string | null; end_date: string | null } | undefined;
+    const projectStart = parseIsoDay(project?.start_date);
+    const projectEnd = parseIsoDay(project?.end_date);
+    if (projectStart === null || projectEnd === null || projectEnd < projectStart) {
+      throw new ScheduleWindowError("Set a valid project start and end date before sequencing the schedule.");
     }
-    return String(a.task.title || "").localeCompare(String(b.task.title || ""), undefined, { numeric: true });
-  });
+    const tasks = db.prepare(`
+      SELECT * FROM tasks
+      WHERE project_id=? AND COALESCE(progress, 0)<=0 AND COALESCE(completion_percent, 0)<=0
+        AND NULLIF(TRIM(actual_start_date), '') IS NULL AND NULLIF(TRIM(actual_end_date), '') IS NULL
+        AND COALESCE(is_summary, 0)=0
+        AND LOWER(COALESCE(NULLIF(TRIM(status), ''), 'not started'))
+          IN ('not started', 'pending', 'planned', 'draft', 'ready to start')
+      ORDER BY rowid
+    `).all(projectId) as ScheduleTask[];
+    const buckets = new Map<number, { startFrac: number; endFrac: number; tasks: ScheduleTask[] }>();
+    for (const task of tasks) {
+      const { phaseOrder, startFrac, endFrac } = classifyMepPhase(task.title ?? "", task.trade);
+      const bucket = buckets.get(phaseOrder) ?? { startFrac, endFrac, tasks: [] };
+      bucket.tasks.push(task);
+      buckets.set(phaseOrder, bucket);
+    }
 
-  // Group within each phase so tasks in the same phase stagger cleanly
-  const phaseBuckets = new Map<number, typeof classified>();
-  for (const item of classified) {
-    const arr = phaseBuckets.get(item.phase.phaseOrder) || [];
-    arr.push(item);
-    phaseBuckets.set(item.phase.phaseOrder, arr);
+    const update = db.prepare(`
+      UPDATE tasks SET start=?, end=?, forecast_start_date=?, forecast_end_date=?, duration=?
+      WHERE id=? AND project_id=? RETURNING *
+    `);
+    const spanDays = (projectEnd - projectStart) / DAY_MS;
+    const updatedTasks = [];
+    for (const bucket of buckets.values()) {
+      const firstDay = Math.round(bucket.startFrac * spanDays);
+      const lastDay = Math.round(bucket.endFrac * spanDays);
+      const phaseDays = lastDay - firstDay;
+      const step = bucket.tasks.length > 1 ? Math.floor(phaseDays * 0.6 / (bucket.tasks.length - 1)) : 0;
+      const durationDays = Math.max(1, Math.round((phaseDays + 1) * 0.55));
+      bucket.tasks.sort((a, b) => (a.title ?? "").localeCompare(b.title ?? "", undefined, { numeric: true }));
+      bucket.tasks.forEach((task, index) => {
+        const startDay = firstDay + index * step;
+        const endDay = task.is_milestone ? startDay : Math.min(lastDay, startDay + durationDays - 1);
+        const start = formatIsoDay(projectStart + startDay * DAY_MS);
+        const end = formatIsoDay(projectStart + endDay * DAY_MS);
+        const duration = endDay - startDay + 1;
+        if (task.start === start && task.end === end && task.forecast_start_date === start
+          && task.forecast_end_date === end && Number(task.duration) === duration) return;
+        const row = update.get(start, end, start, end, duration, task.id, projectId);
+        if (row) updatedTasks.push(row);
+      });
+    }
+    db.exec("COMMIT");
+    return { updatedCount: updatedTasks.length, tasks: updatedTasks };
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
-
-  const updateStmt = db.prepare(`
-    UPDATE tasks
-    SET start = ?, end = ?, baseline_start_date = ?, baseline_end_date = ?,
-        forecast_start_date = ?, forecast_end_date = ?, duration = ?, wbs_code = ?
-    WHERE id = ?
-  `);
-
-  const updatedTasks: any[] = [];
-  let seq = 1;
-
-  for (const item of classified) {
-    const bucket = phaseBuckets.get(item.phase.phaseOrder)!;
-    const idxInBucket = bucket.indexOf(item);
-    const countInBucket = Math.max(1, bucket.length);
-
-    const phaseStartDay = Math.round(item.phase.startFrac * totalSpanDays);
-    const phaseEndDay = Math.max(phaseStartDay + 7, Math.round(item.phase.endFrac * totalSpanDays));
-    const phaseSpan = Math.max(7, phaseEndDay - phaseStartDay);
-
-    const slotStep = countInBucket > 1 ? Math.floor((phaseSpan * 0.6) / (countInBucket - 1)) : 0;
-    const taskStartOffset = phaseStartDay + idxInBucket * slotStep;
-    const taskDur = Math.max(5, Math.min(phaseSpan, Math.round(phaseSpan * 0.55)));
-    const taskEndOffset = Math.min(totalSpanDays, taskStartOffset + taskDur - 1);
-
-    const startIso = formatIsoDay(projStartMs + taskStartOffset * DAY_MS);
-    const endIso = formatIsoDay(projStartMs + Math.max(taskStartOffset, taskEndOffset) * DAY_MS);
-    const dur = computeTaskDurationDays(startIso, endIso);
-    const wbs = `1.${seq++}`;
-
-    updateStmt.run(
-      startIso,
-      endIso,
-      startIso,
-      endIso,
-      startIso,
-      endIso,
-      dur,
-      wbs,
-      item.task.id
-    );
-
-    updatedTasks.push({
-      ...item.task,
-      start: startIso,
-      end: endIso,
-      baseline_start_date: startIso,
-      baseline_end_date: endIso,
-      duration: dur,
-      wbs_code: wbs,
-    });
-  }
-
-  return { updatedCount: updatedTasks.length, tasks: updatedTasks };
 }
