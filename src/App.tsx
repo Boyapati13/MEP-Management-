@@ -149,14 +149,33 @@ function EmptyState({ icon: Icon, title, subtitle }: { icon: any; title: string;
 }
 
 function Modal({ open, onClose, title, children, size = 'md' }: { open: boolean; onClose: () => void; title: string; children: ReactNode; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    dialog.current?.focus();
+    return () => previous?.focus();
+  }, [open]);
   if (!open) return null;
   const sizes = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-2xl', xl: 'max-w-4xl' };
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div className={cn('bg-white rounded-2xl shadow-2xl w-full overflow-hidden', sizes[size])} onClick={e => e.stopPropagation()}>
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
+        onKeyDown={e => {
+          if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
+          if (e.key !== 'Tab') return;
+          const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:enabled,input:enabled,textarea:enabled,select:enabled,a[href]')).filter(el => el.getClientRects().length);
+          const first = items[0], last = items[items.length - 1];
+          if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) {
+            e.preventDefault(); last?.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault(); first?.focus();
+          }
+        }}
+        className={cn('bg-white rounded-2xl shadow-2xl w-full overflow-hidden', sizes[size])} onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors"><X size={20} /></button>
+          <button aria-label="Close" onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors"><X size={20} /></button>
         </div>
         <div className="p-6 max-h-[80vh] overflow-y-auto">{children}</div>
       </div>
@@ -550,8 +569,8 @@ function AppShell() {
       case 'work-packages': return <ProjectsPage navigate={navigate} />;
       case 'project-detail': return <ProjectDetailPage projectId={pageParam} navigate={navigate} />;
       case 'tasks': return <TasksBoardPage navigate={navigate} projects={projects} selectedProject={selectedProject} setSelectedProject={setSelectedProject} addToast={addToast} user={user} />;
-      case 'messages': return <ProjectMessagesPage projectId={selectedProject} navigate={navigate} addToast={addToast} user={user} />;
-      case 'selections': return <SelectionsManagerView projectId={selectedProject} addToast={addToast} user={user} />;
+      case 'messages': return <ProjectMessagesPage key={selectedProject} projectId={selectedProject} navigate={navigate} addToast={addToast} user={user} />;
+      case 'selections': return <SelectionsManagerView key={selectedProject} projectId={selectedProject} addToast={addToast} user={user} />;
       case 'procurement-risk': return <div className="space-y-6"><ProcurementProgrammeRiskView projectId={selectedProject} /></div>;
       case 'actions': return <div className="space-y-6"><ProjectActionsRegister projectId={selectedProject} /></div>;
       case 'decisions': return <div className="space-y-6"><ProjectDecisionsRegister projectId={selectedProject} /></div>;
@@ -564,13 +583,13 @@ function AppShell() {
       case 'site-control': return <SiteControlPage siteId={pageParam} navigate={navigate} />;
       case 'workers': return <WorkersPage navigate={navigate} />;
       case 'worker-profile': return <WorkerProfilePage workerId={pageParam} navigate={navigate} />;
-      case 'worker-assignments': return <WorkerAssignmentsPage />;
+      case 'worker-assignments': return <WorkerAssignmentsPage key={selectedProject} />;
       case 'site-instructions': return <SiteInstructionsPage navigate={navigate} />;
       case 'instruction-detail': return <InstructionDetailPage instrId={pageParam} navigate={navigate} />;
       case 'leave': return <LeaveCalendarPage />;
-      case 'leave-approvals': return <LeaveApprovalsPage />;
+      case 'leave-approvals': return <LeaveApprovalsPage key={selectedProject} />;
       case 'leave-balances': return <LeaveBalancesPage />;
-      case 'attendance-exceptions': return <AttendanceExceptionsPage />;
+      case 'attendance-exceptions': return <AttendanceExceptionsPage key={selectedProject} />;
       case 'shift-templates': return <ShiftTemplatesPage />;
       case 'payroll': return <PayrollPeriodsPage navigate={navigate} />;
       case 'payroll-detail': return <PayrollPeriodDetailPage periodId={pageParam} navigate={navigate} />;
@@ -607,7 +626,7 @@ function AppShell() {
           }}
         />
 
-        <MepAssistantDrawer
+        <MepAssistantDrawer limited={!["Admin", "ProjectManager", "CommercialManager"].includes(role)}
           open={assistantOpen}
           onClose={() => setAssistantOpen(false)}
           projectId={selectedProject || undefined}
@@ -631,14 +650,14 @@ function AppShell() {
           onSelectProject={setSelectedProject}
           onOpenAssistant={() => setAssistantOpen(true)}
           renderContent={(tab) => (
-            <ClientPortalContent
+            <ClientPortalContent key={selectedProject + tab} user={user} addToast={addToast}
               tab={tab as 'overview' | 'programme' | 'progress' | 'documents' | 'clarifications' | 'selections'}
               projectId={selectedProject}
             />
           )}
         />
 
-        <MepAssistantDrawer
+        <MepAssistantDrawer limited={!["Admin", "ProjectManager", "CommercialManager"].includes(role)}
           open={assistantOpen}
           onClose={() => setAssistantOpen(false)}
           projectId={selectedProject || undefined}
@@ -669,7 +688,7 @@ function AppShell() {
         </ErrorBoundary>
       </InternalLayout>
 
-      <MepAssistantDrawer
+      <MepAssistantDrawer limited={!["Admin", "ProjectManager", "CommercialManager"].includes(role)}
         open={assistantOpen}
         onClose={() => setAssistantOpen(false)}
         projectId={selectedProject || undefined}
@@ -1094,10 +1113,12 @@ function SitesPage({ navigate }: { navigate: (p: Page, param?: string) => void }
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({ name: '', address: '', city: '', country: '', latitude: '', longitude: '', geofence_radius_m: '100', geofence_warning_radius_m: '150', timezone: 'UTC' });
 
+  const [loadError, setLoadError] = useState(false);
   const load = useCallback(async () => {
+    setLoadError(false);
     setLoading(true);
     try { setSites(await sitesApi.list(selectedProject || undefined)); }
-    catch {} finally { setLoading(false); }
+    catch { setLoadError(true); } finally { setLoading(false); }
   }, [selectedProject]);
 
   useEffect(() => { load(); }, [load]);
@@ -1119,7 +1140,7 @@ function SitesPage({ navigate }: { navigate: (p: Page, param?: string) => void }
         <h1 className="text-2xl font-bold text-gray-900">Sites</h1>
         <button onClick={() => setShowCreate(true)} className={btnPrimary}><Plus size={16} />New Site</button>
       </div>
-      {loading ? <div className="flex justify-center py-20"><Spinner size={32} /></div> : (
+      {loadError ? <div role="alert">Could not load records. <button className={btnSecondary} onClick={load}>Retry</button></div> : loading ? <div className="flex justify-center py-20"><Spinner size={32} /></div> : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {sites.map(s => (
             <Card key={s.id} className="p-5 hover:shadow-md transition-shadow cursor-pointer" onClick={() => navigate('site-control', s.id)}>
@@ -1404,7 +1425,9 @@ function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void
     password: '',
   });
 
+  const [loadError, setLoadError] = useState(false);
   const load = useCallback(async () => {
+    setLoadError(false);
     setLoading(true);
     try {
       const params: Record<string,string> = {};
@@ -1415,7 +1438,7 @@ function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void
       ]);
       setWorkers(wList);
       setSites(Array.isArray(sList) ? sList : []);
-    } catch {} finally { setLoading(false); }
+    } catch { setLoadError(true); } finally { setLoading(false); }
   }, [selectedProject]);
 
   useEffect(() => { load(); }, [load]);
@@ -1454,7 +1477,7 @@ function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
         <input className={cn(inputCls, 'pl-9')} placeholder="Search workers..." value={search} onChange={e => setSearch(e.target.value)} />
       </div>
-      {loading ? <div className="flex justify-center py-20"><Spinner size={32} /></div> : (
+      {loadError ? <div role="alert">Could not load records. <button className={btnSecondary} onClick={load}>Retry</button></div> : loading ? <div className="flex justify-center py-20"><Spinner size={32} /></div> : (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -1675,7 +1698,7 @@ function WorkerProfilePage({ workerId, navigate }: { workerId: string; navigate:
               {(profile.leave_requests as any[]).map((lr: any) => (
                 <div key={lr.id} className="px-5 py-3 flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-gray-900">{lr.leave_type_name}</p>
+                    <p className="text-sm font-medium text-gray-900">{lr.worker_name || lr.worker_id || lr.user_id} - {lr.leave_type_name}</p>
                     <p className="text-xs text-gray-400">{fmtDate(lr.start_date)} – {fmtDate(lr.end_date)} ({lr.days_requested} days)</p>
                   </div>
                   <Badge label={lr.status} />
@@ -1802,15 +1825,45 @@ function WorkerProfilePage({ workerId, navigate }: { workerId: string; navigate:
 function WorkerAssignmentsPage() {
   const { selectedProject } = useProject();
   const { addToast } = useToast();
+  const { user } = useAuth();
+  const [choices, setChoices] = useState<{ workers: any[]; sites: any[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const projectReady = !!selectedProject && selectedProject.toLowerCase() !== 'all';
   const [assignments, setAssignments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({ worker_id: '', project_id: selectedProject, site_id: '', work_package_id: '', role_on_site: '', start_date: '' });
+  const blank = { worker_id: '', site_id: '', role_on_site: '', start_date: '' };
+  const [form, setForm] = useState(blank);
+  async function openAssignment() {
+    if (!projectReady || busy) return;
+    setBusy(true);
+    try {
+      const [workers, sites] = await Promise.all([workersApi.list({ project_id: selectedProject }), sitesApi.list(selectedProject)]);
+      setChoices({ workers: workers.filter((w: any) => w.status === 'Active'), sites: sites.filter((s: any) => s.status === 'Active') });
+      setForm(blank);
+      setShowCreate(true);
+    } catch (err: any) { addToast('error', err.message || 'Unable to load workers and sites'); }
+    finally { setBusy(false); }
+  }
+  async function saveAssignment(e: FormEvent) {
+    e.preventDefault();
+    if (busy || !projectReady) return;
+    setBusy(true);
+    try {
+      await api.post('/api/worker_assignments', { ...form, project_id: selectedProject });
+      setShowCreate(false);
+      addToast('success', 'Worker assigned');
+      await load();
+    } catch (err: any) { addToast('error', err.message || 'Assignment failed'); }
+    finally { setBusy(false); }
+  }
 
+  const [loadError, setLoadError] = useState(false);
   const load = useCallback(async () => {
+    setLoadError(false);
     setLoading(true);
-    try { setAssignments(await api.get<any[]>(`/api/worker_assignments${selectedProject ? `?project_id=${selectedProject}` : ''}`)); }
-    catch {} finally { setLoading(false); }
+    try { setAssignments(await api.get<any[]>(`/api/worker_assignments${projectReady ? `?project_id=${selectedProject}` : ''}`)); }
+    catch { setLoadError(true); } finally { setLoading(false); }
   }, [selectedProject]);
 
   useEffect(() => { load(); }, [load]);
@@ -1819,9 +1872,30 @@ function WorkerAssignmentsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-gray-900">Worker Assignments</h1>
-        <button onClick={() => setShowCreate(true)} className={btnPrimary}><Plus size={16} />New Assignment</button>
+        {['Admin', 'ProjectManager'].includes(user?.role || '') && (projectReady
+          ? <button disabled={busy} onClick={openAssignment} className={btnPrimary}><Plus size={16} />New Assignment</button>
+          : <span className="text-sm">Select a project to assign a worker.</span>)}
+        <Modal open={showCreate} onClose={() => !busy && setShowCreate(false)} title="New assignment">
+          <form onSubmit={saveAssignment}>
+            <FormField label="Worker" required>
+              <select aria-label="Worker" required className={inputCls} value={form.worker_id} onChange={e => setForm({ ...form, worker_id: e.target.value })}>
+                <option value="">{choices?.workers.length ? 'Select worker' : 'No active workers'}</option>
+                {choices?.workers.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+            </FormField>
+            <FormField label="Site" required>
+              <select aria-label="Site" required className={inputCls} value={form.site_id} onChange={e => setForm({ ...form, site_id: e.target.value })}>
+                <option value="">{choices?.sites.length ? 'Select site' : 'No active sites'}</option>
+                {choices?.sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </FormField>
+            <FormField label="Role"><input aria-label="Role" className={inputCls} value={form.role_on_site} onChange={e => setForm({ ...form, role_on_site: e.target.value })} /></FormField>
+            <FormField label="Start date"><input aria-label="Start date" type="date" className={inputCls} value={form.start_date} onChange={e => setForm({ ...form, start_date: e.target.value })} /></FormField>
+            <button type="submit" className={btnPrimary} disabled={busy || !form.worker_id || !form.site_id}>Assign worker</button>
+          </form>
+        </Modal>
       </div>
-      {loading ? <div className="flex justify-center py-20"><Spinner size={32} /></div> : (
+      {loadError ? <div role="alert">Could not load records. <button className={btnSecondary} onClick={load}>Retry</button></div> : loading ? <div className="flex justify-center py-20"><Spinner size={32} /></div> : (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -2214,7 +2288,7 @@ function LeaveCalendarPage() {
               {leaves.map(lr => (
                 <div key={lr.id} className="px-5 py-3 flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-gray-900">{lr.leave_type_name}</p>
+                    <p className="text-sm font-medium text-gray-900">{lr.worker_name || lr.worker_id || lr.user_id} - {lr.leave_type_name}</p>
                     <p className="text-xs text-gray-400">{fmtDate(lr.start_date)} – {fmtDate(lr.end_date)} · {lr.days_requested} day{lr.days_requested !== 1 ? 's' : ''}</p>
                     {lr.reason && <p className="text-xs text-gray-400 italic">{lr.reason}</p>}
                   </div>
@@ -2254,14 +2328,16 @@ function LeaveApprovalsPage() {
   const [rejectId, setRejectId] = useState('');
   const [rejectReason, setRejectReason] = useState('');
 
+  const [loadError, setLoadError] = useState(false);
   const load = useCallback(async () => {
+    setLoadError(false);
     setLoading(true);
     try {
       const params: Record<string,string> = {};
       if (selectedProject) params.project_id = selectedProject;
       const all = await leaveApi.list(params);
       setLeaves(all.filter((l: any) => l.status === 'Pending'));
-    } catch {} finally { setLoading(false); }
+    } catch { setLoadError(true); } finally { setLoading(false); }
   }, [selectedProject]);
 
   useEffect(() => { load(); }, [load]);
@@ -2279,14 +2355,14 @@ function LeaveApprovalsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-gray-900">Leave Approvals</h1>
-      {loading ? <div className="flex justify-center py-10"><Spinner size={28} /></div> : (
+      {loadError ? <div role="alert">Could not load records. <button className={btnSecondary} onClick={load}>Retry</button></div> : loading ? <div className="flex justify-center py-10"><Spinner size={28} /></div> : (
         <Card className="overflow-hidden">
-          {!leaves.length ? <EmptyState icon={UserCheck} title="No pending leave requests" subtitle="All requests have been processed" /> : (
+          {!leaves.length ? <EmptyState icon={UserCheck} title="No pending leave requests"  /> : (
             <div className="divide-y divide-gray-50">
               {leaves.map(lr => (
                 <div key={lr.id} className="px-5 py-4 flex flex-wrap items-center gap-4">
                   <div className="flex-1 min-w-48">
-                    <p className="font-medium text-gray-900 text-sm">{lr.leave_type_name} — {lr.days_requested} days</p>
+                    <p className="font-medium text-gray-900 text-sm">{lr.worker_name || lr.worker_id || lr.user_id} - {lr.leave_type_name} — {lr.days_requested} days</p>
                     <p className="text-xs text-gray-400">{fmtDate(lr.start_date)} – {fmtDate(lr.end_date)}</p>
                     {lr.reason && <p className="text-xs text-gray-500 italic mt-1">"{lr.reason}"</p>}
                   </div>
@@ -2351,13 +2427,15 @@ function AttendanceExceptionsPage() {
   const { selectedProject } = useProject();
   const [exceptions, setExceptions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const load = useCallback(async () => {
+    setLoadError(false);
     setLoading(true);
     try {
       const params: Record<string,string> = { days: '14' };
       if (selectedProject) params.project_id = selectedProject;
       setExceptions(await attendanceApi.exceptions(params));
-    } catch {} finally { setLoading(false); }
+    } catch { setLoadError(true); } finally { setLoading(false); }
   }, [selectedProject]);
   useEffect(() => { load(); }, [load]);
   return (
@@ -2366,9 +2444,9 @@ function AttendanceExceptionsPage() {
         <h1 className="text-2xl font-bold text-gray-900">Attendance Exceptions</h1>
         <button onClick={load} className={btnSecondary}><RefreshCw size={14} /></button>
       </div>
-      {loading ? <div className="flex justify-center py-10"><Spinner size={28} /></div> : (
+      {loadError ? <div role="alert">Could not load records. <button className={btnSecondary} onClick={load}>Retry</button></div> : loading ? <div className="flex justify-center py-10"><Spinner size={28} /></div> : (
         <Card className="overflow-hidden">
-          {!exceptions.length ? <EmptyState icon={CheckCircle} title="No exceptions" subtitle="All attendance records are clean" /> : (
+          {!exceptions.length ? <EmptyState icon={CheckCircle} title="No exceptions"  /> : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 border-b border-gray-100">

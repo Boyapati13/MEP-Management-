@@ -105,14 +105,16 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
   const [isSignModalOpen, setIsSignModalOpen] = useState(false);
   const [signCategory, setSignCategory] = useState<Category | null>(null);
   const [signChoiceId, setSignChoiceId] = useState<string>('');
-  const [signerName, setSignerName] = useState(user?.name || '');
+  const canManage = ['Admin', 'ProjectManager', 'CommercialManager'].includes(user?.role);
+  const canChoose = canManage || user?.role === 'Client';
+  const signerName = user?.name || user?.user_id || '';
   const [approvalNotes, setApprovalNotes] = useState('');
 
   // Form states
   const [categoryForm, setCategoryForm] = useState({
     name: '',
     trade: 'Electrical',
-    allowance_amount: 10000,
+    allowance_amount: 0,
     cutoff_date: '',
     boq_ref: '',
   });
@@ -121,9 +123,9 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
     title: '',
     manufacturer: '',
     model_number: '',
-    unit_price: 100,
+    unit_price: 0,
     quantity: 1,
-    lead_time_weeks: 3,
+    lead_time_weeks: 0,
     is_baseline: false,
     image_url: '',
     description: '',
@@ -167,7 +169,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
       await selectionsApi.createCategory(projectId, categoryForm);
       addToast('success', `Created category: ${categoryForm.name}`);
       setIsCategoryModalOpen(false);
-      setCategoryForm({ name: '', trade: 'Electrical', allowance_amount: 10000, cutoff_date: '', boq_ref: '' });
+      setCategoryForm({ name: '', trade: 'Electrical', allowance_amount: 0, cutoff_date: '', boq_ref: '' });
       await loadData();
     } catch (err: any) {
       addToast('error', err?.message || 'Failed to create category');
@@ -185,9 +187,9 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
         title: '',
         manufacturer: '',
         model_number: '',
-        unit_price: 100,
+        unit_price: 0,
         quantity: 1,
-        lead_time_weeks: 3,
+        lead_time_weeks: 0,
         is_baseline: false,
         image_url: '',
         description: '',
@@ -212,7 +214,6 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
   function openSignModal(category: Category, choiceId: string) {
     setSignCategory(category);
     setSignChoiceId(choiceId);
-    setSignerName(user?.name || 'Client Representative');
     setApprovalNotes('');
     setIsSignModalOpen(true);
   }
@@ -223,7 +224,6 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
     try {
       await selectionsApi.selectChoice(signCategory.id, {
         choice_id: signChoiceId,
-        approved_by: signerName,
         approval_notes: approvalNotes,
         lock_approval: true,
       });
@@ -273,6 +273,9 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
     return true;
   });
 
+  if (!projectId || projectId.toLowerCase() === 'all') return <p className="p-4">Select a project to view selections.</p>;
+  if (error) return <div role="alert">{error} <button className="text-blue-700" onClick={loadData}>Retry</button></div>;
+
   const trades = ['All', 'Electrical', 'Critical Power', 'Lighting', 'HVAC', 'ELV', 'Fire Fighting', 'Plumbing'];
 
   return (
@@ -286,7 +289,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
             </span>
             <div>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Selections &amp; Allowances Manager
+                Selections &amp; Allowances
               </h1>
             </div>
           </div>
@@ -300,12 +303,13 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
           >
             <RefreshCw size={15} />
           </button>
+          {canManage && (
           <button
             onClick={() => setIsCategoryModalOpen(true)}
             className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors"
           >
             <Plus size={15} /> Add Allowance Category
-          </button>
+          </button>)}
         </div>
       </div>
 
@@ -472,12 +476,13 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
           <Sliders size={36} className="mx-auto text-slate-300 dark:text-slate-600 mb-3" />
           <h3 className="text-base font-bold text-slate-800 dark:text-slate-200">No Selections Categories Found</h3>
           <div className="flex items-center justify-center gap-3">
+            {canManage && (
             <button
               onClick={() => setIsCategoryModalOpen(true)}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors"
             >
               Add New Category
-            </button>
+            </button>)}
           </div>
         </div>
       ) : (
@@ -500,6 +505,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
                       {category.trade}
                     </span>
+                    {canManage && (
                     <CrossModuleLinks
                       compact
                       links={[
@@ -507,7 +513,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                         ...(category.task_id ? [{ label: 'Linked Task', route: 'tasks', param: category.task_id, tone: 'blue' as const }] : []),
                         ...(category.change_order_id ? [{ label: 'Variation Claim (VoR)', route: 'change_orders', param: category.change_order_id, tone: 'purple' as const }] : []),
                       ]}
-                    />
+                    />)}
                     <StageRibbon
                       stages={['Draft', 'Pending Client Choice', 'Selected', 'Approved']}
                       currentStage={category.status}
@@ -570,6 +576,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                     </span>
                   </div>
 
+                  {canManage && category.status !== 'Approved' && !category.change_order_id && (
                   <div className="flex items-center gap-1 pl-2">
                     <button
                       onClick={() => {
@@ -588,7 +595,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                     >
                       <Trash2 size={15} />
                     </button>
-                  </div>
+                  </div>)}
                 </div>
               </div>
 
@@ -602,7 +609,8 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                       <strong className="font-bold font-mono">€{category.variance.toLocaleString()}</strong>.
                     </span>
                   </div>
-                  {!category.change_order_id ? (
+                  {canManage && category.status === 'Approved' && (
+                  !category.change_order_id ? (
                     <button
                       onClick={() => handleCreateVariation(category.id)}
                       className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors whitespace-nowrap self-start sm:self-auto flex items-center gap-1"
@@ -614,7 +622,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                       compact
                       links={[{ label: 'View Linked Variation Claim (VoR)', route: 'change_orders', param: category.change_order_id, tone: 'emerald' }]}
                     />
-                  )}
+                  ))}
                 </div>
               )}
 
@@ -677,12 +685,13 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                               <Check size={11} /> Selected
                             </span>
                           ) : (
+                            canChoose && category.status !== 'Approved' && !category.change_order_id && (
                             <button
                               onClick={() => handleSelectChoiceDirect(category.id, choice.id)}
                               className="text-[10px] font-bold text-slate-400 hover:text-blue-600 px-2 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                             >
                               Choose Option
-                            </button>
+                            </button>)
                           )}
                         </div>
 
@@ -750,7 +759,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
 
                           {/* Approval / Selection Button */}
                           <div className="mt-3">
-                            {category.status !== 'Approved' && (
+                            {canChoose && category.status !== 'Approved' && !category.change_order_id && (
                               <button
                                 onClick={() => openSignModal(category, choice.id)}
                                 className={`w-full py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
@@ -798,7 +807,6 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Architectural Office Linear LED Fixtures"
                   value={categoryForm.name}
                   onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 outline-none"
@@ -859,7 +867,6 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. BOQ-2618-3.0"
                     value={categoryForm.boq_ref}
                     onChange={(e) => setCategoryForm({ ...categoryForm, boq_ref: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 outline-none"
@@ -911,7 +918,6 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Zumtobel MIREL Evolution High CRI90"
                   value={choiceForm.title}
                   onChange={(e) => setChoiceForm({ ...choiceForm, title: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 outline-none"
@@ -925,7 +931,6 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Zumtobel / Philips"
                     value={choiceForm.manufacturer}
                     onChange={(e) => setChoiceForm({ ...choiceForm, manufacturer: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 outline-none"
@@ -938,7 +943,6 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. EVO-600-3400-940"
                     value={choiceForm.model_number}
                     onChange={(e) => setChoiceForm({ ...choiceForm, model_number: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 outline-none"
@@ -1006,7 +1010,6 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Lumens: 3800lm | CCT: 4000K | CRI: 92 | DALI"
                   value={choiceForm.technical_specs}
                   onChange={(e) => setChoiceForm({ ...choiceForm, technical_specs: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 outline-none"
@@ -1075,9 +1078,8 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. John Doe, Lead Project Manager"
                   value={signerName}
-                  onChange={(e) => setSignerName(e.target.value)}
+                  readOnly
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 outline-none"
                 />
               </div>
@@ -1088,7 +1090,6 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="e.g. Approved provided sample finish matches architectural mood board."
                   value={approvalNotes}
                   onChange={(e) => setApprovalNotes(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 outline-none"

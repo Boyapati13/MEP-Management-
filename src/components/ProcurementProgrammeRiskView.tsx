@@ -57,6 +57,8 @@ export const ProcurementProgrammeRiskView: React.FC<ProcurementProgrammeRiskView
 
   useRealtimeRefresh(loadData, { modules: ['procurement', 'purchase_orders', 'tasks'], projectId });
 
+  if (!projectId || projectId.toLowerCase() === 'all') return <p className="p-4 text-sm">Select a project to view delivery risks.</p>;
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center p-12 bg-white rounded-2xl border border-gray-100 shadow-sm">

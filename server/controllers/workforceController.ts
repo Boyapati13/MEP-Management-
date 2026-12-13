@@ -1074,7 +1074,7 @@ export function registerWorkforceController(app: Express): void {
     else if (req.user!.role === 'SiteSupervisor') {
       where += ' AND lr.worker_id IN (SELECT id FROM workers WHERE supervisor_id=?)'; params.push(req.user!.user_id);
     }
-    const rows = db.prepare(`SELECT lr.*, lt.name as leave_type_name, lt.code as leave_type_code, lt.is_paid FROM leave_requests lr JOIN leave_types lt ON lt.id=lr.leave_type_id WHERE ${where} ORDER BY lr.created_at DESC`).all(...params);
+    const rows = db.prepare(`SELECT lr.*, (SELECT name FROM workers WHERE id=lr.worker_id) AS worker_name, lt.name as leave_type_name, lt.code as leave_type_code, lt.is_paid FROM leave_requests lr JOIN leave_types lt ON lt.id=lr.leave_type_id WHERE ${where} ORDER BY lr.created_at DESC`).all(...params);
     res.json(rows);
   });
 

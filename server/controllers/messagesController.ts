@@ -2,7 +2,7 @@ import { Express, Request, Response } from "express";
 import crypto from "crypto";
 import { db, rowToDict } from "../db/connection";
 import { authRequired, hasProjectAccess, AuthenticatedUser } from "../middleware/auth";
-import { writeAudit, broadcastRealtimeEvent } from "../services/auditService";
+import { writeAudit } from "../services/auditService";
 
 type Channel = "team" | "subcontractor" | "client";
 const ALL_CHANNELS: Channel[] = ["team", "subcontractor", "client"];
@@ -75,6 +75,14 @@ function loadVisibleMessage(projectId: string, messageId: string, channels: Chan
   if (!row || !channels.includes(row.channel)) return null;
   return row;
 }
+
+// Each reader has their own watermark. A reply makes the thread unread again.
+const threadQuery = `
+  SELECT m.*, CASE WHEN julianday(COALESCE(m.last_reply_at, m.created_at))
+    > COALESCE(julianday(r.read_at), 0) THEN 1 ELSE 0 END AS viewer_unread
+  FROM project_messages m
+  LEFT JOIN project_message_reads r ON r.message_id=m.id AND r.user_id=?
+  WHERE m.project_id=? AND m.parent_id IS NULL`;
 
 export function registerMessagesController(app: Express): void {
   db.exec(`
@@ -151,20 +159,16 @@ export function registerMessagesController(app: Express): void {
       const ctx = resolveContext(req, res);
       if (!ctx) return;
 
-      const total = db.prepare("SELECT count(*) as count FROM project_messages WHERE project_id = ? AND parent_id IS NULL").get(ctx.projectId) as any;
-      const unread = db.prepare("SELECT count(*) as count FROM project_messages WHERE project_id = ? AND parent_id IS NULL AND is_unread = 1").get(ctx.projectId) as any;
-      const clientCount = db.prepare("SELECT count(*) as count FROM project_messages WHERE project_id = ? AND channel = 'client' AND parent_id IS NULL").get(ctx.projectId) as any;
-      const subCount = db.prepare("SELECT count(*) as count FROM project_messages WHERE project_id = ? AND channel = 'subcontractor' AND parent_id IS NULL").get(ctx.projectId) as any;
-      const teamCount = db.prepare("SELECT count(*) as count FROM project_messages WHERE project_id = ? AND channel = 'team' AND parent_id IS NULL").get(ctx.projectId) as any;
-
+      const counts = db.prepare(`
+        SELECT channel, COUNT(*) AS total, SUM(viewer_unread) AS unread
+        FROM (${threadQuery} AND m.channel IN (${placeholders(ctx.channels.length)}))
+        GROUP BY channel
+      `).all(ctx.user.user_id, ctx.projectId, ...ctx.channels) as any[];
+      const byChannel = Object.fromEntries(counts.map(c => [c.channel, { total: c.total, unread: c.unread }]));
       res.json({
-        total: total?.count || 0,
-        unread: unread?.count || 0,
-        byChannel: {
-          client: clientCount?.count || 0,
-          subcontractor: subCount?.count || 0,
-          team: teamCount?.count || 0,
-        }
+        total: counts.reduce((sum, c) => sum + c.total, 0),
+        unread: counts.reduce((sum, c) => sum + c.unread, 0),
+        byChannel,
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message || "Failed to load message statistics" });
@@ -186,12 +190,8 @@ export function registerMessagesController(app: Express): void {
         : ctx.channels;
       if (channels.length === 0) return res.json([]);
 
-      let sql = `
-        SELECT * FROM project_messages
-        WHERE project_id = ? AND parent_id IS NULL
-          AND channel IN (${placeholders(channels.length)})
-      `;
-      const params: any[] = [ctx.projectId, ...channels];
+      let sql = `${threadQuery} AND m.channel IN (${placeholders(channels.length)})`;
+      const params: any[] = [ctx.user.user_id, ctx.projectId, ...channels];
 
       if (linkedType && linkedType !== "all") {
         sql += ` AND linked_item_type = ?`;
@@ -200,14 +200,14 @@ export function registerMessagesController(app: Express): void {
 
       if (search) {
         const q = `%${search.slice(0, 200)}%`;
-        sql += ` AND (subject LIKE ? OR body LIKE ? OR sender_name LIKE ? OR linked_item_label LIKE ?)`;
-        params.push(q, q, q, q);
+        sql += ` AND (subject LIKE ? OR body LIKE ? OR sender_name LIKE ? OR linked_item_label LIKE ? OR EXISTS (SELECT 1 FROM project_messages reply WHERE reply.parent_id=m.id AND reply.project_id=m.project_id AND reply.channel=m.channel AND (reply.body LIKE ? OR reply.sender_name LIKE ?)))`;
+        params.push(q, q, q, q, q, q);
       }
 
       sql += ` ORDER BY is_pinned DESC, COALESCE(last_reply_at, created_at) DESC LIMIT 500`;
 
       const rows = db.prepare(sql).all(...params) as any[];
-      res.json(rows.map(r => rowToDict(r)));
+      res.json(rows.map(({ viewer_unread, ...row }) => ({ ...rowToDict(row), is_unread: viewer_unread })));
     } catch (err: any) {
       res.status(500).json({ error: err.message || "Failed to load project messages" });
     }
@@ -354,18 +354,8 @@ export function registerMessagesController(app: Express): void {
       const msg = messageId ? loadVisibleMessage(ctx.projectId, messageId, ctx.channels) : null;
       if (!msg) return res.status(404).json({ error: "Conversation not found" });
 
-      db.prepare("UPDATE project_messages SET is_unread = 0 WHERE id = ? AND project_id = ?").run(msg.id, ctx.projectId);
       db.prepare("INSERT OR REPLACE INTO project_message_reads (message_id, user_id, read_at) VALUES (?, ?, ?)")
         .run(msg.id, ctx.user.user_id, new Date().toISOString());
-      broadcastRealtimeEvent({
-        type: "mutation",
-        userId: ctx.user.user_id,
-        module: "project_messages",
-        recordId: msg.id,
-        projectId: ctx.projectId,
-        action: "read",
-        timestamp: new Date().toISOString(),
-      });
       res.json({ success: true });
     } catch (err: any) {
       res.status(500).json({ error: err.message || "Failed to update read status" });

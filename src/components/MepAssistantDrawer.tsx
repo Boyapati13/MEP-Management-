@@ -23,6 +23,7 @@ interface Message {
 }
 
 interface Props {
+  limited?: boolean;
   open: boolean;
   onClose: () => void;
   projectId?: string;
@@ -33,6 +34,7 @@ interface Props {
 }
 
 export function MepAssistantDrawer({
+  limited = false,
   open,
   onClose,
   projectId,
@@ -41,7 +43,7 @@ export function MepAssistantDrawer({
   initialPrompt,
   onPromptConsumed,
 }: Props) {
-  const [activeProjectId, setActiveProjectId] = useState<string>(projectId || '');
+  const [activeProjectId, setActiveProjectId] = useState<string>(projectId || 'all');
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -51,69 +53,39 @@ export function MepAssistantDrawer({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Sync activeProjectId when prop changes
-  useEffect(() => {
-    if (projectId) {
-      setActiveProjectId(projectId);
-    } else if (projects.length > 0 && (!activeProjectId || activeProjectId === '')) {
-      const best = projects.find(p => Number(p.budget || 0) > 0 && !p.name.includes('Untitled')) || projects[0];
-      setActiveProjectId(best.id);
-    }
-  }, [projectId, projects]);
+  const generation = useRef(0);
+  useEffect(() => { setActiveProjectId(projectId || 'all'); }, [projectId]);
 
-  // Load project facts whenever active project changes
   useEffect(() => {
-    if (!open) return;
-    async function loadFacts() {
-      if (!activeProjectId) {
-        setProjectFacts(null);
-        return;
-      }
-      setLoadingFacts(true);
-      try {
-        const facts = await copilotApi.getContext(activeProjectId);
-        setProjectFacts(facts);
-      } catch {
-        setProjectFacts(null);
-      } finally {
-        setLoadingFacts(false);
-      }
-    }
-    loadFacts();
-  }, [open, activeProjectId]);
+    generation.current++;
+    setMessages([]);
+    setInput('');
+    setLoading(false);
+    setProjectFacts(null);
+  }, [activeProjectId]);
 
-  // Initial welcome message or greeting on open if thread is empty
   useEffect(() => {
-    if (open && messages.length === 0) {
-      const activeProjName = projects.find(p => p.id === activeProjectId)?.name || projectFacts?.name || "your active project";
-      setMessages([
-        {
-          id: 'welcome',
-          role: 'assistant',
-          text: "Ask about project drawings, specifications, submittals, or the BOQ.",
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          suggestedFollowups: [
-            "What do the drawings and DB schedules (DB1, UP1, 2618-L-LTG-01) specify?",
-            "What is the status of all Material Submittals and approval codes?",
-            "What is the total budget and trade breakdown?",
-            "What documents, drawings, and specifications are indexed?",
-          ]
-        }
-      ]);
+    if (limited || !open || !activeProjectId || activeProjectId === 'all') {
+      setLoadingFacts(false);
+      return;
     }
-  }, [open, activeProjectId, projectFacts]);
+    let cancelled = false;
+    setLoadingFacts(true);
+    copilotApi.getContext(activeProjectId)
+      .then(facts => { if (!cancelled) setProjectFacts(facts); })
+      .catch(() => { if (!cancelled) setProjectFacts(null); })
+      .finally(() => { if (!cancelled) setLoadingFacts(false); });
+    return () => { cancelled = true; };
+  }, [open, activeProjectId, limited]);
 
-  // Handle initialPrompt passed when opening Copilot from Material Submittals or Drawings
   useEffect(() => {
-    if (open && initialPrompt && !loading) {
-      const promptToRun = initialPrompt;
-      if (onPromptConsumed) onPromptConsumed();
-      setTimeout(() => {
-        handleSend(promptToRun);
-      }, 100);
-    }
-  }, [open, initialPrompt]);
-
+    if (!open || !initialPrompt || loading || (projectId && activeProjectId !== projectId)) return;
+    const timer = setTimeout(() => {
+      onPromptConsumed?.();
+      handleSend(initialPrompt);
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [open, initialPrompt, activeProjectId, projectId, loading]);
   // Scroll to bottom on new messages
   useEffect(() => {
     if (open) {
@@ -135,33 +107,13 @@ export function MepAssistantDrawer({
     if (onSelectProject) {
       onSelectProject(newId === 'all' ? '' : newId);
     }
-    const chosen = projects.find(p => p.id === newId);
-    const label = newId === 'all' ? 'All Projects (Portfolio Intelligence)' : (chosen?.name || 'Selected Project');
-    setMessages(prev => [
-      ...prev,
-      {
-        id: `switch-${Date.now()}`,
-        role: 'assistant',
-        text: `Switched project focus to **${label}**. Ready to answer questions on live budgets, work packages, change orders, committed POs, snags, documents, and programme milestones.`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        suggestedFollowups: newId === 'all' ? [
-          "List all projects and budgets in the portfolio",
-          "Which project has the highest budget?",
-          "Show open punch list snags across all projects"
-        ] : [
-          "What is the budget and commercial breakdown?",
-          "List all work packages and assigned subcontractors",
-          "What open punch list snags require attention?",
-          "Show committed purchase orders and vendors"
-        ]
-      }
-    ]);
   }
 
   async function handleSend(textToSend?: string) {
     const q = (textToSend || input).trim();
     if (!q || loading) return;
 
+    const request = ++generation.current;
     const userMsgId = `user-${Date.now()}`;
     const userMsg: Message = {
       id: userMsgId,
@@ -178,7 +130,7 @@ export function MepAssistantDrawer({
     try {
       // Build conversation history for the server
       const historyPayload = newThread
-        .filter(m => m.id !== 'welcome' && !m.id.startsWith('switch-'))
+        .filter(m => !m.id.startsWith('error-')).slice(-20)
         .map(m => ({
           role: m.role,
           content: m.text,
@@ -190,6 +142,7 @@ export function MepAssistantDrawer({
         project_id: activeProjectId || undefined,
       });
 
+      if (request !== generation.current) return;
       const replyText = res?.reply || res?.answer || "No response received from Copilot.";
       const assistantMsg: Message = {
         id: `assistant-${Date.now()}`,
@@ -203,6 +156,7 @@ export function MepAssistantDrawer({
 
       setMessages(prev => [...prev, assistantMsg]);
     } catch (err: any) {
+      if (request !== generation.current) return;
       setMessages(prev => [
         ...prev,
         {
@@ -213,7 +167,7 @@ export function MepAssistantDrawer({
         }
       ]);
     } finally {
-      setLoading(false);
+      if (request === generation.current) setLoading(false);
     }
   }
 
@@ -224,26 +178,18 @@ export function MepAssistantDrawer({
   }
 
   function handleClearChat() {
+    generation.current++;
     setMessages([]);
-    const activeProjName = projects.find(p => p.id === activeProjectId)?.name || projectFacts?.name || "your active project";
-    setMessages([
-      {
-        id: 'welcome-new',
-        role: 'assistant',
-        text: `Conversation cleared. Ready for your questions about **${activeProjName}** drawings, specifications, material submittals, and BOQ!`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        suggestedFollowups: [
-          "What do the drawings and DB schedules (DB1, UP1, 2618-L-LTG-01) specify?",
-          "What is the status of all Material Submittals and approval codes?",
-          "What is the total budget and trade breakdown?",
-        ]
-      }
-    ]);
+    setInput('');
+    setLoading(false);
   }
 
   // Quick prompt chips
-  const QUICK_PROMPTS = [
-    { label: "📐 Drawings & DBs", q: "What do the drawings and DB schedules (2618-S-ELE-01, 2618-L-LTG-01, DB1, UP1) specify for this project?" },
+  const QUICK_PROMPTS = limited ? [
+    { label: 'Documents', q: 'List shared documents' },
+    { label: 'Project dates', q: 'Show project dates' },
+  ] : [
+    { label: "📐 Drawings & DBs", q: "Which drawings and distribution board schedules are available?" },
     { label: "📋 Submittals", q: "Show all Material Submittals, their manufacturers, model numbers, spec sections, and consultant approval codes." },
     { label: "📑 Docs & Specs", q: "What contracts, tender specifications, or drawings have been uploaded and indexed for this project?" },
     { label: "💰 Budget & BOQ", q: "What is the total project budget, contract value, and trade BOQ breakdown?" },
@@ -408,7 +354,7 @@ export function MepAssistantDrawer({
                     onChange={e => handleProjectChange(e.target.value)}
                     className="appearance-none bg-white border border-slate-300 rounded-lg pl-2 pr-6 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500 truncate max-w-[220px]"
                   >
-                    <option value="all">🌐 All Projects (Portfolio Intelligence)</option>
+                    <option value="all">🌐 All projects</option>
                     {projects.map(p => (
                       <option key={p.id} value={p.id}>
                         {p.name}
