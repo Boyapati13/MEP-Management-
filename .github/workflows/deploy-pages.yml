@@ -34,6 +34,8 @@ jobs:
         run: npm run lint
 
       - name: Build static web bundle for GitHub Pages
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://mep-server-production.up.railway.app' }}
         run: |
           npx vite build --base=./
           cp dist/index.html dist/404.html
