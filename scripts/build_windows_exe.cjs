@@ -9,6 +9,7 @@ const { spawnSync } = require('node:child_process');
 const zlib = require('node:zlib');
 
 const rootDir = process.cwd();
+const { version } = require(path.join(rootDir, 'package.json'));
 const distDir = path.join(rootDir, 'dist');
 const outExe = path.join(distDir, 'MEP-FieldHub-Windows.exe');
 
@@ -63,7 +64,7 @@ const payloadMap = {
   ...collectFiles(path.join(rootDir, 'migrations'), 'migrations'),
 };
 const payloadJson = JSON.stringify({
-  version: require(path.join(rootDir, 'package.json')).version || '1.5.0',
+  version,
   buildTime: new Date().toISOString(),
   files: payloadMap,
 });
@@ -84,6 +85,10 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Collections.Generic;
 using System.Windows.Forms;
+
+[assembly: AssemblyVersion("${version}.0")]
+[assembly: AssemblyFileVersion("${version}.0")]
+[assembly: AssemblyInformationalVersion("${version}")]
 
 namespace MepFieldHub
 {

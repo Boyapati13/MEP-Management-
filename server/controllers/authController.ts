@@ -1,9 +1,8 @@
 import { Express, Request, Response } from "express";
 import crypto from "crypto";
-import fs from "fs";
-import path from "path";
 import multer from "multer";
 import { GoogleGenAI } from "@google/genai";
+import { version as appVersion } from "../../package.json";
 import { MEP_REFERENCE_KNOWLEDGE, MEP_DEFECT_PATTERNS, suggestFixFallback } from "../../mep_brain";
 import { db, rowToDict } from "../db/connection";
 import {
@@ -91,11 +90,6 @@ export function registerAuthController(app: Express): void {
   });
 
   // Health & Readiness Observability
-  let appVersion = "1.5.3";
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
-    if (pkg?.version) appVersion = String(pkg.version);
-  } catch {}
   const gitSha = (process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GITHUB_SHA || "live").slice(0, 7);
 
   app.get("/api/health", (_req, res) => {
