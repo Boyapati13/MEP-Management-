@@ -367,7 +367,7 @@ export function InternalLayout({
               (r) => r.domain === domain.id && (!r.allowedRoles || r.allowedRoles.includes(role))
             );
             const primary = new Set(['dashboard','projects','work-packages','boq','procurement','inventory','change_orders','tasks','messages','workforce','workers','updates','progress','documents','rfis','submittals','inspections','punchlist','risks','actions','decisions','admin-profile','users','companies']);
-            const mainRoutes = domainRoutes.filter(r => primary.has(r.id) || r.id === activeRoute);
+            const mainRoutes = domainRoutes.filter(r => r.domain === 'commercial' || primary.has(r.id) || r.id === activeRoute);
             const otherRoutes = domainRoutes.filter(r => !mainRoutes.includes(r));
 
             return (
@@ -724,7 +724,14 @@ export function InternalLayout({
               <span>Connection unavailable — verify that changes have been saved before leaving this page.</span>
             </div>
           )}
-          {children}
+          {activeDomain === 'commercial' ? <div className="commercial-view">
+            <nav aria-label="Commercial" className="flex gap-1 overflow-x-auto pb-2 mb-3">
+              {subRoutes.map(route => <button key={route.id} className="ops-tab whitespace-nowrap"
+                aria-current={route.id===activeRoute ? 'page' : undefined}
+                onClick={()=>onNavigate('commercial',route.id)}>{route.label}</button>)}
+            </nav>
+            {children}
+          </div> : children}
         </main>
       </div>
 

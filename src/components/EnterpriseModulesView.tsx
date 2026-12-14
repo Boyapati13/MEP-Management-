@@ -52,7 +52,7 @@ import {
   Save
 } from 'lucide-react';
 import { api, projectsApi, procurementApi, risksApi } from '../api';
-import { ProcurementProgrammeRiskView } from './ProcurementProgrammeRiskView';
+
 import { ContractorDocUploadModal } from './ContractorDocUploadModal';
 import { exportFormalDocumentPdf } from '../utils/printDocument';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
@@ -119,7 +119,7 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
         />
       );
     case 'procurement':
-      return <ProcurementWorkspace selectedProject={selectedProject} currency={currency} />;
+      return <ProcurementWorkspace key={selectedProject} selectedProject={selectedProject} currency={currency} />;
     case 'inventory':
       return <InventoryWarehouseWorkspace selectedProject={selectedProject} />;
     case 'documents':
@@ -157,7 +157,7 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
     case 'change_orders':
     default:
       return (
-        <WorkflowRegisterWorkspace
+        <WorkflowRegisterWorkspace key={page+selectedProject}
           currency={currency}
           moduleKey={page}
           selectedProject={selectedProject}
@@ -187,7 +187,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
   const [showDocModal, setShowDocModal] = useState(false);
   const [uploadingBoq, setUploadingBoq] = useState(false);
   const [convertingBoq, setConvertingBoq] = useState(false);
-  const [projectTasks, setProjectTasks] = useState<any[]>([]);
+  const [review,setReview] = useState('All lines');
   const [boqUploadMsg, setBoqUploadMsg] = useState<string | null>(null);
   const boqFileInputRef = React.useRef<HTMLInputElement>(null);
   const [form, setForm] = useState({
@@ -273,18 +273,18 @@ const BoqAndJobCostingWorkspace: React.FC<{
     setLoading(true);
     try {
       const q = selectedProject ? `?project_id=${selectedProject}` : '';
-      const [boqRes, coRes, poRes, tasksRes] = await Promise.all([
+      const [boqRes, coRes, poRes] = await Promise.all([
         api.get<any[]>(`/api/boq${q}`),
         api.get<any[]>(`/api/change_orders${q}`),
         api.get<any[]>(`/api/purchase_orders${q}`),
-        api.get<any[]>(`/api/tasks${q}`),
+
       ]);
       if (seq !== costSequence.current) return;
-      if (![boqRes, coRes, poRes, tasksRes].every(Array.isArray)) throw new Error('Invalid cost data');
+      if (![boqRes, coRes, poRes].every(Array.isArray)) throw new Error('Invalid cost data');
       setItems(Array.isArray(boqRes) ? boqRes : []);
       setChangeOrders(Array.isArray(coRes) ? coRes : []);
       setPurchaseOrders(Array.isArray(poRes) ? poRes : []);
-      setProjectTasks(Array.isArray(tasksRes) ? tasksRes : []);
+
     } catch {
       if (seq === costSequence.current) setCostFailure(true);
     } finally {
@@ -473,8 +473,20 @@ const BoqAndJobCostingWorkspace: React.FC<{
     loadData();
   };
 
+  const installed = (i:any) => Number(i.installed_quantity ?? i.completed_qty ?? 0);
+  const tenderQty = (i:any) => Number(i.tender_quantity ?? i.quantity ?? 0);
+  const price = (i:any) => Number(i.tender_rate ?? i.unit_rate ?? 0);
+  const gap = (i:any) => installed(i) - Number(i.certified_quantity ?? 0);
+  const filters: Record<string,(i:any)=>boolean> = {
+    'All lines': () => true,
+    'Uncertified': i => gap(i) > 0,
+    'Over-certified': i => gap(i) < 0,
+    'Over quantity': i => installed(i) > tenderQty(i),
+    'No rate': i => !price(i),
+  };
   const filtered = items.filter(it => {
-    if (disciplineFilter && it.discipline !== disciplineFilter) return false;
+    if (!filters[review](it)) return false;
+    if (disciplineFilter && (it.discipline || 'Unassigned') !== disciplineFilter) return false;
     if (search) {
       const q = search.toLowerCase();
       return (
@@ -504,21 +516,25 @@ const BoqAndJobCostingWorkspace: React.FC<{
   const certified = items.reduce((sum, i) => sum +
     Number(i.certified_quantity ?? 0) * Number(i.tender_rate ?? i.unit_rate ?? 0), 0);
 
+  const money = (value:number) => curr + value.toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const uncertified = items.reduce((sum,i) => sum + Math.max(0,gap(i))*price(i),0);
+  const coverage = revisedBudget > 0 ? Math.max(0,Math.min(100,certified/revisedBudget*100)) : 0;
+  if (!selectedProject || selectedProject === 'ALL') return <p>Choose a project to view costs.</p>;
   if (costFailure) return <div role="alert">Could not load project costs. <button className="underline" onClick={loadData}>Retry</button></div>;
   if (loading && !items.length) return <p role="status">Loading project costs...</p>;
 
   const exportCsv = () => {
-    const headers = ['Item Code', 'Description', 'Discipline', 'Unit', 'Quantity', 'Unit Rate', 'Total Amount', 'Completed Qty'];
+    const headers = ['Item Code','Description','Discipline','Unit','Quantity','Unit Rate','Total Amount','Installed Qty','Certified Qty','Uncertified Value','Currency'];
+    const cell = (value:unknown) => {
+      const raw = String(value ?? '');
+      const safe = typeof value === 'string' && /^\s*[=+@-]/.test(raw) ? "'" + raw : raw;
+      return '"' + safe.replace(/"/g,'""') + '"';
+    };
     const rows = filtered.map(i => [
-      i.item_code || i.item_number || '',
-      `"${String(i.description || '').replace(/"/g, '""')}"`,
-      i.discipline || '',
-      i.unit || '',
-      i.quantity ?? i.tender_quantity ?? 0,
-      i.unit_rate ?? i.tender_rate ?? 0,
-      i.total_amount ?? i.tender_amount ?? 0,
-      i.completed_qty ?? i.installed_quantity ?? 0,
-    ]);
+      i.item_code || i.item_number, i.description, i.discipline, i.unit, tenderQty(i), price(i),
+      i.tender_amount ?? i.total_amount ?? tenderQty(i)*price(i), installed(i), i.certified_quantity ?? 0,
+      (Math.max(0,gap(i))*price(i)).toFixed(2), currency,
+    ].map(cell));
     const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -526,20 +542,14 @@ const BoqAndJobCostingWorkspace: React.FC<{
     a.href = url;
     a.download = `boq-job-costing-${selectedProject || 'all'}.csv`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
-              Commercial &amp; Cost Control
-            </span>
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">BOQ &amp; Costs</h1>
-        </div>
+      <div className="ops-tools">
+        <h1>BOQ &amp; Costs</h1>
         <div className="flex flex-wrap items-center gap-2.5">
           <input
             ref={boqFileInputRef}
@@ -556,7 +566,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
             title="Create tasks for BOQ lines that do not have a linked task"
           >
             <Zap size={15} />
-            {convertingBoq ? 'Converting BOQ to Tasks...' : '⚡ Convert BOQ to Tasks'}
+            {convertingBoq ? 'Converting BOQ to Tasks...' : 'Create tasks'}
           </button>
           <button
             type="button"
@@ -571,14 +581,14 @@ const BoqAndJobCostingWorkspace: React.FC<{
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
           >
             <Upload size={15} />
-            {uploadingBoq ? 'Importing Excel / PDF BOQ...' : 'Import BOQ (Excel / PDF / CSV)'}
+            {uploadingBoq ? 'Importing Excel / PDF BOQ...' : 'Import BOQ'}
           </button>
           <button
             onClick={() => setShowDocModal(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
           >
             <Sparkles size={15} />
-            Extract &amp; Review Contract
+            Review contract
           </button>
           <button
             onClick={exportValuationCertificatePdf}
@@ -620,83 +630,26 @@ const BoqAndJobCostingWorkspace: React.FC<{
         </div>
       )}
 
-      {/* BOQ to Tasks Integration Bar */}
-      <div className="bg-gradient-to-r from-blue-50/90 via-indigo-50/90 to-emerald-50/90 rounded-2xl border border-blue-200/80 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold shadow-sm flex-shrink-0">
-            <Zap size={20} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-900 text-sm">WBS Programme Execution Link</span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                {projectTasks.length} / {items.length} Tasks Linked ({items.length > 0 ? Math.min(100, Math.round((projectTasks.length / items.length) * 100)) : 0}%)
-              </span>
-            </div>
-          </div>
+      <section className="ops-banner">
+        <div className="min-w-0 flex-1">
+          <small>{items.length ? 'Revised BOQ value' : 'Budget with approved changes'}</small>
+          <h2>{money(revisedBudget)}</h2>
+          <div className="ops-track my-2"><i style={{width:coverage+'%'}} /></div>
+          <span>Certified · {money(certified)}</span>
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <button
-            type="button"
-            disabled={convertingBoq}
-            onClick={handleConvertBoqToTasks}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
-          >
-            <Zap size={14} />
-            {convertingBoq ? 'Converting...' : 'Create Missing BOQ Tasks'}
-          </button>
-          <a
-            href="#/tasks"
-            onClick={(e) => {
-              e.preventDefault();
-              window.location.hash = '#/tasks';
-              window.dispatchEvent(new HashChangeEvent('hashchange'));
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 text-xs font-bold border border-slate-300 shadow-sm transition-colors cursor-pointer"
-          >
-            <CalendarCheck size={14} className="text-blue-600" />
-            View Gantt &amp; Tasks →
-          </a>
-        </div>
+        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+          <div><dt>{items.length ? 'Tender value' : 'Budget'}</dt><dd>{money(originalBudget)}</dd></div>
+          <div><dt>Approved changes</dt><dd>{money(approvedVariations)}</dd></div>
+          <div><dt>Installed</dt><dd>{money(actualEarned)}</dd></div>
+          <div><dt>Purchase orders ({purchaseOrders.length})</dt><dd>{orderSummary}</dd></div>
+        </dl>
+      </section>
+      <div className="flex items-center flex-wrap gap-2">
+        {Object.entries(filters).map(([label, matches]) => <button key={label} type="button" className="ops-tab"
+          aria-pressed={review===label} onClick={()=>setReview(label)}>
+          {label} · {items.filter(matches).length}{label==='Uncertified' && ' · '+money(uncertified)}
+        </button>)}
       </div>
-
-      {/* 6-Column Job Costing Summary Ribbon */}
-      {(() => {
-
-        return (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">1. Original Budget</p>
-              <p className="text-lg font-bold font-mono text-slate-900 mt-1">{curr}{originalBudget.toLocaleString()}</p>
-              <p className="text-[11px] text-slate-500 mt-0.5">{items.length} Tender Line Items</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">2. Approved Variations</p>
-              <p className="text-lg font-bold font-mono text-amber-700 mt-1">{curr}{approvedVariations.toLocaleString()}</p>
-              <p className="text-[11px] text-slate-500 mt-0.5">{approvedOrders.length} approved or closed</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">3. Revised Contract Sum</p>
-              <p className="text-lg font-bold font-mono text-slate-900 mt-1">{curr}{revisedBudget.toLocaleString()}</p>
-              <p className="text-[11px] text-slate-500 mt-0.5">Current Ceiling</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">4. Purchase orders</p>
-              <p className="text-lg font-bold font-mono text-blue-700 mt-1">{orderSummary}</p>
-              <p className="text-[11px] text-slate-500 mt-0.5">{purchaseOrders.length} orders</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">5. Installed value</p>
-              <p className="text-lg font-bold font-mono text-emerald-700 mt-1">{curr}{actualEarned.toLocaleString()}</p>
-              <p className="text-[11px] text-slate-500 mt-0.5">Measured Installed Value</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">6. Certified value</p>
-                <p className="text-lg font-bold font-mono mt-1">{curr}{certified.toLocaleString()}</p>
-            </div>
-          </div>
-        );
-      })()}
 
       {/* Filter & Search Bar */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
@@ -706,25 +659,16 @@ const BoqAndJobCostingWorkspace: React.FC<{
             type="text"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search BOQ item code, description, or MEP trade..."
+            placeholder="Search BOQ"
             className="w-full pl-9 pr-4 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
           />
         </div>
-        <div className="flex items-center gap-2">
-          {['', 'HVAC', 'Electrical', 'Plumbing', 'Fire Fighting', 'ELV'].map(d => (
-            <button
-              key={d}
-              onClick={() => setDisciplineFilter(d)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                disciplineFilter === d
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {d || 'All Trades'}
-            </button>
-          ))}
-        </div>
+        <select aria-label="BOQ trade" className="ops-input" value={disciplineFilter} onChange={e=>setDisciplineFilter(e.target.value)}>
+          <option value="">All trades</option>
+          {Array.from(new Set(items.map(i=>String(i.discipline || 'Unassigned')))).sort().map(trade=><option key={trade}>{trade}</option>)}
+        </select>
+        <span className="text-sm">{filtered.length} lines · {money(filtered.reduce((sum,i)=>sum+installed(i)*price(i),0))} installed</span>
+        {(search || disciplineFilter || review!=='All lines') && <button className="ops-tab" onClick={()=>{setSearch(''); setDisciplineFilter(''); setReview('All lines')}}>Clear filters</button>}
       </div>
 
       {/* BOQ Table */}
@@ -734,36 +678,37 @@ const BoqAndJobCostingWorkspace: React.FC<{
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 <th className="py-3.5 px-4">Item Code</th>
-                <th className="py-3.5 px-4">BOQ Material &amp; Technical Specification</th>
+                <th className="py-3.5 px-4">Description</th>
                 <th className="py-3.5 px-4">Discipline</th>
                 <th className="py-3.5 px-4">Unit</th>
                 <th className="py-3.5 px-4 text-right">Tender Qty</th>
                 <th className="py-3.5 px-4 text-right">Unit Rate</th>
                 <th className="py-3.5 px-4 text-right">Tender Amount {currency && ' (' + currency + ')'}</th>
                 <th className="py-3.5 px-4 text-right">Installed Qty</th>
+                <th className="p-3 text-right">Certified qty</th>
                 <th className="py-3.5 px-4 text-right">Earned {currency && ' (' + currency + ')'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">Loading BOQ &amp; Job Costing ledger...</td>
+                  <td colSpan={10} className="py-12 text-center text-slate-400">Loading BOQ &amp; Job Costing ledger...</td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-500">
-                    No BOQ line items found for this filter. Click <strong>Import BOQ (Excel .xlsx / PDF / CSV)</strong> or <strong>Add BOQ Line</strong>.
+                  <td colSpan={10} className="py-12 text-center text-slate-500">
+                    {items.length ? 'No matching lines' : 'No BOQ lines yet'}
                   </td>
                 </tr>
               ) : (
                 filtered.map((item: any) => {
-                  const qty = Number(item.quantity ?? item.tender_quantity ?? 0);
-                  const rate = Number(item.unit_rate ?? item.tender_rate ?? 0);
-                  const total = Number(item.total_amount ?? item.tender_amount ?? qty * rate);
-                  const doneQty = Number(item.completed_qty ?? item.installed_quantity ?? 0);
+                  const qty = tenderQty(item);
+                  const rate = price(item);
+                  const total = Number(item.tender_amount ?? item.total_amount ?? qty * rate);
+                  const doneQty = installed(item);
                   const earned = doneQty * rate;
                   const pct = qty > 0 ? Math.min(100, Math.round((doneQty / qty) * 100)) : 0;
-                  const specText = item.specification || item.spec || `${item.discipline || 'MEP'} — ${item.system || 'Standard Specification'}`;
+                  const specText = item.specification || item.spec;
                   return (
                     <tr key={item.id} onClick={() => openInspector(item)} className="hover:bg-amber-50/60 transition-colors cursor-pointer group">
                       <td className="py-3 px-4 font-mono font-semibold text-slate-900">
@@ -771,9 +716,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
                       </td>
                       <td className="py-3 px-4">
                         <p className="font-bold text-slate-900">{item.description}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5 font-mono">
-                          Spec: {specText}
-                        </p>
+                        {specText && <p className="text-xs text-slate-500">{specText}</p>}
                       </td>
                       <td className="py-3 px-4">
                         <span className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-semibold text-[11px]">
@@ -826,6 +769,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
                           <span className="text-[10px] text-emerald-700 font-bold w-9 text-right">({pct}%)</span>
                         </div>
                       </td>
+                      <td className="p-3 text-right tabular-nums">{Number(item.certified_quantity ?? 0).toLocaleString()}</td>
                       <td className="py-3 px-4 text-right font-mono font-semibold text-emerald-700">{currency} {earned.toLocaleString()}</td>
                     </tr>
                   );
@@ -1129,6 +1073,10 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
   const [boqItems, setBoqItems] = useState<any[]>([]);
   const [showAddPo, setShowAddPo] = useState(false);
   const [showAddMr, setShowAddMr] = useState(false);
+  const [query,setQuery] = useState('');
+  const [orderStatus,setOrderStatus] = useState('');
+  const [state,setState] = useState<'loading'|'ready'|'error'>('loading');
+  const requestId = React.useRef(0);
   const [mrFilter, setMrFilter] = useState<'all' | 'missing' | 'received' | 'ordered'>('all');
   const [receiptTarget, setReceiptTarget] = useState<{ kind: 'mr' | 'po'; item: any } | null>(null);
   const [receiptForm, setReceiptForm] = useState({
@@ -1162,16 +1110,22 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
   });
 
   const loadProcurement = useCallback(async () => {
+    const current = ++requestId.current;
+    try {
     const q = selectedProject ? { project_id: selectedProject } : undefined;
     const qs = selectedProject ? `?project_id=${selectedProject}` : '';
     const [poList, mrList, boqList] = await Promise.all([
-      procurementApi.listOrders(q).catch(() => []),
-      procurementApi.materialRequests(q).catch(() => []),
-      api.get<any[]>(`/api/boq${qs}`).catch(() => []),
+      procurementApi.listOrders(q),
+      procurementApi.materialRequests(q),
+      api.get<any[]>('/api/boq'+qs),
     ]);
+    if (current !== requestId.current) return;
+    if (![poList,mrList,boqList].every(Array.isArray)) throw new Error();
+    setState('ready');
     setOrders(Array.isArray(poList) ? poList : []);
     setRequests(Array.isArray(mrList) ? mrList : []);
     setBoqItems(Array.isArray(boqList) ? boqList : []);
+    } catch { if (current===requestId.current) setState('error'); }
   }, [selectedProject]);
 
   useEffect(() => {
@@ -1289,7 +1243,13 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
   ).length;
   const receivedRequestsCount = requests.filter((r: any) => r.status === 'Received').length;
   const orderedRequestsCount = requests.filter((r: any) => r.status === 'Ordered').length;
+  if (state==='loading') return <p role="status">Loading orders…</p>;
+  if (state==='error') return <p role="alert">Could not load orders. <button className="ops-tab" onClick={loadProcurement}>Retry</button></p>;
+  const matches = (r:any) => [r.po_number,r.title,r.vendor,r.supplier,r.description,r.items_summary,r.material,r.boq_reference,r.trade,r.discipline,r.request_number]
+    .some(field=>String(field || '').toLowerCase().includes(query.trim().toLowerCase()));
+  const visibleOrders = orders.filter(po=>matches(po) && (!orderStatus || po.status===orderStatus));
   const filteredRequests = requests.filter((r: any) => {
+    if (!matches(r)) return false;
     if (mrFilter === 'missing') return Number(r.missing_quantity || 0) > 0 || r.status === 'Partial / Missing' || r.status === 'Missing / Discrepancy';
     if (mrFilter === 'received') return r.status === 'Received';
     if (mrFilter === 'ordered') return r.status === 'Ordered';
@@ -1298,16 +1258,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
-            Supply Chain &amp; Lead-Time Control
-          </span>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">Procurement &amp; Material Requisitions</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            BOQ Material Requests with Technical Specifications, Purchase Orders, and schedule lead-time risk tracking.
-          </p>
-        </div>
+      <div className="ops-tools"><h1>Material Orders</h1>
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => setShowAddMr(true)}
@@ -1324,8 +1275,14 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
         </div>
       </div>
 
-      {/* Programme Impact Analysis Component */}
-      <ProcurementProgrammeRiskView projectId={selectedProject} />
+      <div className="flex flex-wrap gap-2">
+        <input type="search" aria-label="Search orders and requests" className="ops-input flex-1" placeholder="Order, supplier or material" value={query} onChange={e=>setQuery(e.target.value)}/>
+        <select className="ops-input" aria-label="Purchase order status" value={orderStatus} onChange={e=>setOrderStatus(e.target.value)}>
+          <option value="">All order statuses</option>
+          {Array.from(new Set(orders.map(o=>String(o.status||'')).filter(Boolean))).sort().map(s=><option key={s}>{s}</option>)}
+        </select>
+        <button className="ops-tab" onClick={()=>{setQuery('');setOrderStatus('');setMrFilter('all')}}>Reset</button>
+      </div>
 
       {receiptNotice && (
         <div
@@ -1383,7 +1340,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
             <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-              <Layers size={16} className="text-blue-600" /> BOQ Material Requests &amp; Site Receipts ({filteredRequests.length})
+              <Layers size={16}/> Requests ({filteredRequests.length})
             </h3>
             <button
               type="button"
@@ -1423,7 +1380,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
           <div className="divide-y divide-slate-100 max-h-[480px] overflow-y-auto">
             {filteredRequests.length === 0 ? (
               <p className="p-6 text-xs text-slate-500 text-center">
-                No Material Requisitions matching this filter. Import a BOQ or click <strong>Request Material from BOQ</strong>.
+                No matching requests
               </p>
             ) : (
               filteredRequests.map((mr: any) => {
@@ -1519,15 +1476,15 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
             <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-              <Truck size={16} className="text-amber-600" /> Purchase Orders ({orders.length})
+              <Truck size={16}/> Purchase orders ({visibleOrders.length})
             </h3>
           </div>
           <div className="divide-y divide-slate-100 max-h-[480px] overflow-y-auto">
-            {orders.length === 0 ? (
-              <p className="p-6 text-xs text-slate-500 text-center">No Purchase Orders recorded for this project.</p>
+            {visibleOrders.length === 0 ? (
+              <p className="p-6 text-sm text-center">No matching orders</p>
             ) : (
-              orders.map((po: any) => (
-                <div key={po.id} className="p-4 flex items-center justify-between gap-3 text-xs hover:bg-slate-50">
+              visibleOrders.map((po:any) => (
+                <div key={po.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs hover:bg-slate-50">
                   <div>
                     <p className="font-bold text-slate-900">{po.po_number || po.title || po.id.slice(0, 8)} — {po.vendor || po.supplier}</p>
                     <p className="text-slate-500 mt-0.5">{po.description || po.items_summary || 'MEP Equipment Supply'}</p>
@@ -1980,17 +1937,8 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ se
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200">
-            Site Stores &amp; Warehouse Control
-          </span>
-          <h2 className="text-xl font-bold text-slate-900 mt-1">Site Inventory &amp; Stock Movements</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Auto-stocked from Site Material Receipts (GRN), Material Issue Notes (MIN) to crews, returns, and low-stock alerts
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <div className="ops-tools"><h1>Inventory</h1>
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() =>
@@ -4743,7 +4691,7 @@ const MODULE_META: Record<string, { title: string; subtitle: string; badge: stri
     primaryField: 'title',
   },
   change_orders: {
-    title: 'Variations & Change Orders',
+    title: 'Variations & Claims',
     subtitle: 'Commercial variation evaluation, cost impact assessment, and client sign-off workflow.',
     badge: 'Commercial Governance',
     primaryField: 'title',
@@ -4802,6 +4750,7 @@ const WorkflowRegisterWorkspace: React.FC<{
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [variationStatus,setVariationStatus] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [answerModalRec, setAnswerModalRec] = useState<any | null>(null);
@@ -4904,6 +4853,7 @@ const WorkflowRegisterWorkspace: React.FC<{
   };
 
   const filtered = records.filter(r => {
+    if (moduleKey==='change_orders' && variationStatus && r.status!==variationStatus) return false;
     if (!search) return true;
     const q = search.toLowerCase();
     return JSON.stringify(r).toLowerCase().includes(q);
@@ -4974,6 +4924,15 @@ const WorkflowRegisterWorkspace: React.FC<{
         </div>
       )}
 
+      {moduleKey==='change_orders' && <div className="flex flex-wrap gap-2">
+        {['',...Array.from(new Set(records.map(r=>String(r.status || '')).filter(Boolean))).sort()].map(s=>{
+          const subset=records.filter(r=>!s || r.status===s);
+          const impact=subset.reduce((sum,r)=>sum+Number(r.cost_impact ?? r.amount ?? 0),0);
+          return <button key={s} className="ops-tab" aria-pressed={variationStatus===s} onClick={()=>setVariationStatus(s)}>
+            {s || 'All changes'} · {subset.length} {s && ' · '+currency+' '+impact.toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})}
+          </button>;
+        })}
+      </div>}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex items-center justify-between gap-3">
         <div className="relative flex-1">
           <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />

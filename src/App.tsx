@@ -27,6 +27,8 @@ import {
   STATUS_COLORS, PRIORITY_COLORS, GEOFENCE_COLORS, INSTRUCTION_TYPES
 } from './types';
 import { WorkerMobileShell } from './components/WorkerMobileShell';
+import { ProjectBrief } from './components/ProjectBrief';
+import './operations.css';
 import { ProjectControlTower } from './components/ProjectControlTower';
 import { ProjectMasterOverview } from './components/ProjectMasterOverview';
 import { TaskDetailModal } from './components/TaskDetailModal';
@@ -2620,7 +2622,7 @@ function PayrollPeriodsPage({ navigate }: { navigate: (p: Page, param?: string) 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">Payroll Periods</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Payroll &amp; Timesheets</h1>
         <button onClick={() => setShowCreate(true)} className={btnPrimary}><Plus size={16} />New Period</button>
       </div>
       {loading ? <div className="flex justify-center py-10"><Spinner size={28} /></div> : (
@@ -2850,7 +2852,12 @@ function ProjectDashboardPage({ navigate }: { navigate: (page: Page, param?: str
   const avgProgress = portfolio.length > 0
     ? Math.round(portfolio.reduce((acc, p) => acc + (Number(p.calculated_progress ?? p.progress) || 0), 0) / portfolio.length)
     : 0;
-  const totalBudget = portfolio.reduce((acc, p) => acc + (Number(p.budget ?? p.contract_value) || 0), 0);
+  const focusProject = portfolio.find(p => p.id === selectedProject) ?? projects.find(p => p.id === selectedProject);
+  const budgets = new Map<string, number>();
+  for (const project of portfolio) {
+    const code = project.currency || '';
+    if (project.budget != null) budgets.set(code, (budgets.get(code) || 0) + Number(project.budget));
+  }
 
   const handleCreateProject = async (e: FormEvent) => {
     e.preventDefault();
@@ -2881,7 +2888,7 @@ function ProjectDashboardPage({ navigate }: { navigate: (page: Page, param?: str
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Projects overview</h1>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Project overview</h1>
         {['Admin', 'ProjectManager'].includes(user?.role) && (
           <button type="button" onClick={() => setShowNewProjectModal(true)} className={btnPrimary}>
             <Plus size={14} /> New project
@@ -2889,44 +2896,24 @@ function ProjectDashboardPage({ navigate }: { navigate: (page: Page, param?: str
         )}
       </div>
 
-      {/* View Switcher: Control Tower vs Portfolio */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-slate-700 pb-3">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setDashboardView('control_tower')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl flex items-center gap-2 transition-all cursor-pointer ${
-              dashboardView === 'control_tower'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
-            }`}
-          >
-            <Zap size={14} /> Control Tower
-          </button>
-          <button
-            onClick={() => setDashboardView('portfolio')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl flex items-center gap-2 transition-all cursor-pointer ${
-              dashboardView === 'portfolio'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
-            }`}
-          >
-            <Briefcase size={14} /> Portfolio ({portfolio.length})
-          </button>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => navigate('updates')} className={btnSecondary}><TrendingUp size={14} />Site Updates</button>
-        </div>
+      <div className="flex flex-wrap gap-2 items-center border-b border-slate-200 pb-2">
+        {(['control_tower','portfolio'] as const).map(view =>
+          <button key={view} aria-pressed={dashboardView === view} className="ops-tab" onClick={() => setDashboardView(view)}>
+            {view === 'portfolio' ? 'Portfolio (' + portfolio.length + ')' : 'Site overview'}
+          </button>)}
+        <button onClick={() => navigate('updates')} className={cn(btnSecondary,'ml-auto')}>Site updates</button>
       </div>
 
       {dashboardView === 'control_tower' ? (
-        <ProjectControlTower projectId={selectedProject || undefined} navigate={navigate} />
+        <ProjectControlTower key={selectedProject} projectId={selectedProject || undefined} project={focusProject}
+          commercial={['Admin','ProjectManager','CommercialManager'].includes(user?.role)} navigate={navigate} />
       ) : (
         <>
           {/* KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard label="Total Portfolio" value={portfolio.length} icon={Briefcase} color="bg-blue-600" sub={`${activeProjects.length} Active • ${delayedProjects.length} Delayed`} />
-        <StatCard label="Avg Portfolio Progress" value={`${avgProgress}%`} icon={TrendingUp} color="bg-emerald-600" sub="across all active jobs" />
-        <StatCard label="Total Contract Value" value={`${(totalBudget / 1000000).toFixed(2)}M`} icon={DollarSign} color="bg-indigo-600" sub="approved budget" />
+        <StatCard label="Avg Portfolio Progress" value={`${avgProgress}%`} icon={TrendingUp} color="bg-emerald-600" sub="across all projects" />
+          <StatCard label="Project budgets" value={Array.from(budgets, ([c,v]) => c + ' ' + v.toLocaleString()).join(' / ') || '—'} icon={DollarSign} color="bg-indigo-600" />
         <StatCard label="Recent Updates Logged" value={recentUpdates.length} icon={Activity} color="bg-amber-600" sub="site posts & milestones" />
       </div>
 
@@ -2949,8 +2936,8 @@ function ProjectDashboardPage({ navigate }: { navigate: (page: Page, param?: str
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {portfolio.map((p) => {
               const prog = Number(p.calculated_progress ?? p.progress) || 0;
-              const health = p.health || (prog > 70 ? 'GREEN' : prog > 30 ? 'AMBER' : 'BLUE');
-              const healthColor = health === 'GREEN' ? 'bg-emerald-500' : health === 'RED' ? 'bg-red-500' : 'bg-amber-500';
+              const health = p.health || 'Unknown';
+              const healthColor = health === 'GREEN' ? 'bg-emerald-500' : health === 'RED' ? 'bg-red-500' : health === 'AMBER' ? 'bg-amber-500' : 'bg-slate-300';
 
               return (
                 <Card key={p.id} className="p-5 hover:shadow-md transition-shadow cursor-pointer border border-gray-100 flex flex-col justify-between" onClick={() => { setSelectedProject(p.id); navigate('project-detail', p.id); }}>
@@ -3338,8 +3325,8 @@ function ProjectsPage({ navigate }: { navigate: (page: Page, param?: string) => 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filtered.map(p => {
             const prog = Number(p.calculated_progress ?? p.progress) || 0;
-            const health = p.health || (prog > 70 ? 'GREEN' : prog > 30 ? 'AMBER' : 'BLUE');
-            const healthBg = health === 'GREEN' ? 'bg-emerald-500' : health === 'RED' ? 'bg-red-500' : 'bg-amber-500';
+            const health = p.health || 'Unknown';
+            const healthBg = health === 'GREEN' ? 'bg-emerald-500' : health === 'RED' ? 'bg-red-500' : health === 'AMBER' ? 'bg-amber-500' : 'bg-slate-300';
 
             return (
               <Card
@@ -3543,7 +3530,7 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
   const [project, setProject] = useState<any | null>(null);
   const [feed, setFeed] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
-  const [activeTab, setActiveTab] = useState<'master' | 'overview' | 'submittals' | 'documents' | 'feed' | 'tasks' | 'actions' | 'decisions' | 'team'>('master');
+  const [activeTab, setActiveTab] = useState<'master' | 'overview' | 'submittals' | 'documents' | 'feed' | 'tasks' | 'actions' | 'decisions' | 'team'>('overview');
   const [showRiskMatrix, setShowRiskMatrix] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
@@ -3580,7 +3567,7 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
       const [projData, feedData, taskData] = await Promise.all([
         projectsApi.overview(activeProjectId).catch(() => projectsApi.get(activeProjectId)),
         projectsApi.feed(activeProjectId).catch(() => []),
-        tasksApi.list({ project_id: activeProjectId }).catch(() => [])
+        tasksApi.list({ project_id: activeProjectId })
       ]);
       if (current !== detailRequest.current) return;
       setDetailFailed(false);
@@ -3679,8 +3666,7 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
 
   const p = project || {};
   const prog = Number(p.calculated_progress ?? p.progress) || 0;
-  const health = p.health || (prog > 70 ? 'GREEN' : prog > 30 ? 'AMBER' : 'BLUE');
-  const healthBg = health === 'GREEN' ? 'bg-emerald-500' : health === 'RED' ? 'bg-red-500' : 'bg-amber-500';
+
 
   return (
     <div className="space-y-6">
@@ -3777,19 +3763,12 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-2">
               {p.code && <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">{p.code}</span>}
-              <Badge label={p.status || 'Active'} />
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                <span className={cn('w-2 h-2 rounded-full', healthBg)} />
-                Health {health}
-              </span>
+              {p.status && <Badge label={p.status} />}
             </div>
 
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">{p.name || 'MEP Project'}</h1>
-            <p className="text-slate-600 text-sm mt-1">{p.client} · {p.location || 'Location not specified'}</p>
-
-            {p.description && (
-              <p className="text-sm text-slate-500 mt-2 max-w-3xl line-clamp-2">{p.description}</p>
-            )}
+            <p className="text-sm text-slate-500">{[p.client, p.location].filter(Boolean).join(' · ')}</p>
+            {p.description && <details className="mt-2 text-sm"><summary className="cursor-pointer">Description</summary>{p.description}</details>}
           </div>
 
           <div className="lg:w-72 flex-shrink-0">
@@ -3804,7 +3783,7 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
               />
             </div>
             <div className="flex items-center justify-between text-xs text-slate-500 mt-3">
-              <span>Budget <strong className="text-slate-800 font-semibold">{p.budget ? `${Number(p.budget).toLocaleString()}` : '—'}</strong></span>
+              <span>Budget <strong>{p.budget == null ? '—' : [p.currency, Number(p.budget).toLocaleString()].join(' ')}</strong></span>
               <span>Tasks <strong className="text-slate-800 font-semibold">{tasks.length}</strong></span>
             </div>
           </div>
@@ -3814,15 +3793,15 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
       {/* Tabs */}
       <div className="flex gap-1 border-b border-slate-200 overflow-x-auto no-scrollbar">
         {[
-          { id: 'master', label: 'Hierarchy', icon: Layers },
-          { id: 'submittals', label: 'Material Submittals', icon: FileCheck2 },
-          { id: 'documents', label: 'Documents & Drawings', icon: Folder },
           { id: 'overview', label: 'Overview', icon: Briefcase },
+          { id: 'master', label: 'Hierarchy', icon: Layers },
+          { id: 'submittals', label: 'Submittals', icon: FileCheck2 },
+          { id: 'documents', label: 'Documents', icon: Folder },
           { id: 'tasks', label: 'Tasks', count: tasks.length, icon: CheckSquare },
           { id: 'feed', label: 'Live feed', count: feed.length, icon: TrendingUp },
           { id: 'actions', label: 'Actions', icon: AlertCircle },
           { id: 'decisions', label: 'Decisions', icon: Shield },
-          { id: 'team', label: 'Admin & Team Hierarchy', icon: Users },
+          { id: 'team', label: 'Team', icon: Users },
         ].map(tab => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -3860,40 +3839,8 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
 
       {/* Tab: Overview */}
       {activeTab === 'overview' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <StatCard label="Contract Value" value={p.budget ? `${(Number(p.budget) / 1000000).toFixed(2)}M` : '—'} icon={DollarSign} color="bg-blue-600" sub="Approved MEP Budget" />
-            <StatCard label="Open RFIs" value={p.open_rfis ?? 0} icon={BookOpen} color="bg-indigo-600" sub="Technical queries" />
-            <StatCard label="Active Snags / NCRs" value={p.open_snags ?? 0} icon={AlertTriangle} color="bg-amber-600" sub="Quality observations" />
-            <StatCard label="Scheduled Tasks" value={tasks.length} icon={CheckSquare} color="bg-emerald-600" sub={`${tasks.filter(t => t.status === 'Completed').length} completed`} />
-          </div>
-
-          {/* Trade Progress Breakdown */}
-          <Card className="p-6 border border-gray-100">
-            <h3 className="text-base font-bold text-gray-900 mb-4 flex items-center gap-2">
-              <Layers size={18} className="text-blue-600" /> MEP Trade Progress Breakdown
-            </h3>
-            <div className="space-y-4">
-              {[
-                { trade: 'HVAC & Ducting', pct: p.hvac_progress, color: 'bg-cyan-500' },
-                { trade: 'Electrical & Containment', pct: p.electrical_progress, color: 'bg-yellow-500' },
-                { trade: 'Plumbing & Drainage', pct: p.plumbing_progress, color: 'bg-blue-500' },
-                { trade: 'Fire Protection & Sprinklers', pct: p.fire_progress, color: 'bg-red-500' },
-                { trade: 'ELV & Building Automation (BMS)', pct: p.elv_progress, color: 'bg-purple-500' },
-              ].map(t => (
-                <div key={t.trade}>
-                  <div className="flex items-center justify-between text-xs font-semibold mb-1">
-                    <span className="text-gray-700">{t.trade}</span>
-                    <span className="text-gray-900">{t.pct == null ? '—' : t.pct + '%'}</span>
-                  </div>
-                  <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
-                    <div className={cn('h-2 rounded-full transition-all duration-500', t.color)} style={{ width: `${t.pct ?? 0}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Card>
-        </div>
+        <ProjectBrief project={p} tasks={tasks} onTasks={() => setActiveTab('tasks')}
+          onStructure={() => setActiveTab('master')} onCosts={isManager || user?.role === 'CommercialManager' ? () => navigate('boq') : undefined} />
       )}
 
       {/* Tab: Material Submittals */}

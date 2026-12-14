@@ -8,11 +8,13 @@ import {
 import { controlTowerApi, lookaheadApi, blockersApi, tasksApi } from '../api';
 
 interface ProjectControlTowerProps {
+  project?: { name?:string; client?:string; code?:string; progress?:number; calculated_progress?:number };
+  commercial?: boolean;
   projectId?: string;
   navigate: (page: any, param?: string) => void;
 }
 
-export function ProjectControlTower({ projectId, navigate }: ProjectControlTowerProps) {
+export function ProjectControlTower({ projectId, navigate, project, commercial }: ProjectControlTowerProps) {
   const [loading, setLoading] = useState(true);
   const [towerData, setTowerData] = useState<any>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -43,7 +45,10 @@ export function ProjectControlTower({ projectId, navigate }: ProjectControlTower
     setToastMsg({ text, type });
     setTimeout(() => setToastMsg(null), 3500);
   };
-
+  const sequence = React.useRef(0);
+  const [scheduleFilter,setScheduleFilter] = useState('All');
+  const loadData = useCallback(async () => {
+    const current = ++sequence.current;
   const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -54,12 +59,13 @@ export function ProjectControlTower({ projectId, navigate }: ProjectControlTower
     setSelectedTaskForBlocker('');
     try {
       const [tower, lookahead, blockers, tasks] = await Promise.all([
-        controlTowerApi.get(projectId).catch(() => null),
-        lookaheadApi.get(projectId, lookaheadDays).catch(() => null),
-        blockersApi.list(projectId ? { project_id: projectId } : undefined).catch(() => []),
-        tasksApi.list(projectId ? { project_id: projectId } : undefined).catch(() => []),
+        controlTowerApi.get(projectId),
+        lookaheadApi.get(projectId, lookaheadDays),
+        blockersApi.list(projectId ? { project_id: projectId } : undefined),
+        tasksApi.list(projectId ? { project_id: projectId } : undefined),
       ]);
-      if (!tower) setLoadError('Command Center data is unavailable. Retry to load project metrics.');
+      if (current !== sequence.current) return;
+      if (!tower || !lookahead || !Array.isArray(blockers) || !Array.isArray(tasks)) throw new Error('Incomplete project data');
       setTowerData(tower);
       setLookaheadData(lookahead);
       setActiveBlockers(Array.isArray(blockers) ? blockers : []);
@@ -68,9 +74,9 @@ export function ProjectControlTower({ projectId, navigate }: ProjectControlTower
         setSelectedTaskForBlocker(tasks[0].id);
       }
     } catch (err: any) {
-      setLoadError(err.message || 'Failed to load control tower data');
+      if (current === sequence.current) setLoadError(err.message || 'Failed to load control tower data');
     } finally {
-      setLoading(false);
+      if (current === sequence.current) setLoading(false);
     }
   }, [projectId, lookaheadDays]);
 
@@ -145,12 +151,12 @@ export function ProjectControlTower({ projectId, navigate }: ProjectControlTower
     return (
       <div className="flex flex-col items-center justify-center py-20">
         <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs font-medium text-slate-500 mt-3 uppercase tracking-wider">Loading Executive Telemetry...</p>
+          <p role="status">Loading overview…</p>
       </div>
     );
   }
 
-  if (loadError && !towerData) return <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-6 text-rose-900"><p className="font-semibold">Executive Control Tower Unavailable</p><p className="text-sm mt-1">{loadError}</p><button className="mt-3 rounded-md bg-rose-900 px-4 py-2 text-sm text-white" onClick={loadData}>Retry</button></div>;
+  if (loadError && !towerData) return <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-6 text-rose-900"><p className="font-semibold">Overview unavailable</p><p className="text-sm mt-1">{loadError}</p><button className="mt-3 rounded-md bg-rose-900 px-4 py-2 text-sm text-white" onClick={loadData}>Retry</button></div>;
 
   const radar = towerData?.radar || { present_count: 0, expected_count: 0, variance_percent: 0, present_by_trade: {}, expected_by_trade: {}, present_workers: [] };
   const attentionItems = (towerData?.attention_items || []).filter((item: any) => {
@@ -160,7 +166,10 @@ export function ProjectControlTower({ projectId, navigate }: ProjectControlTower
   const lookaheadTasks = lookaheadData?.tasks || [];
   const lookaheadMetrics = lookaheadData?.metrics || { total_lookahead_tasks: 0, blocked_tasks: 0, predecessor_risk_tasks: 0, in_progress_tasks: 0 };
   const activeBlockerCount = activeBlockers.filter(b => b.status === 'Active').length;
-
+  const progress = project?.calculated_progress ?? project?.progress;
+  const visibleTasks = lookaheadTasks.filter((task:any) => scheduleFilter === 'All' ||
+    (scheduleFilter === 'Blocked' ? task.status === 'Blocked' || task.active_blocker_count > 0 : task.predecessor_risk));
+  const jump = (id:string) => document.getElementById(id)?.scrollIntoView({block:'start'});
   return (
     <div className="space-y-4">
       {/* Toast Notification */}
@@ -173,22 +182,26 @@ export function ProjectControlTower({ projectId, navigate }: ProjectControlTower
         </div>
       )}
 
-      {/* Enterprise Executive Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 px-5 py-4 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs">
-        <div>
-          <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-            Control Tower &amp; Lookahead
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Attendance, exceptions, lookahead schedule &amp; site constraints
-          </p>
+      <section className="ops-banner">
+        <div className="flex-1 min-w-0">
+          <small>{[project?.code, project?.client].filter(Boolean).join(' · ')}</small>
+          <h2>{project?.name || (projectId ? 'Selected project' : 'All projects')}</h2>
+          {progress != null && <div className="flex items-center gap-3 mt-3">
+            <div className="ops-track flex-1"><i style={{width:Math.min(100, Math.max(0,Number(progress)))+'%'}} /></div>
+            <b>{Math.round(Number(progress))}%</b>
+          </div>}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap gap-2">
+          {projectId && <button onClick={()=>navigate('project-detail',projectId)}>Open project →</button>}
+          {commercial && projectId && <button onClick={()=>navigate('boq')}>BOQ &amp; Costs</button>}
+        </div>
+      </section>
+      <div className="flex flex-wrap justify-end items-center gap-2">
           <button
             onClick={() => navigate('messages')}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-300 dark:border-slate-700 transition-colors"
           >
-            <MessageSquare size={13} /> Correspondence
+            <MessageSquare size={13} /> Messages
           </button>
           <button
             onClick={() => loadData()}
@@ -200,140 +213,31 @@ export function ProjectControlTower({ projectId, navigate }: ProjectControlTower
             onClick={() => setShowRaiseBlockerModal(true)}
             className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors"
           >
-            <ShieldAlert size={14} /> Log Site Constraint
+            <ShieldAlert size={14} /> Log blocker
           </button>
         </div>
+      <div className="ops-stats">
+        <button onClick={()=>setShowRosterModal(true)}>On site<strong>{radar.present_count} / {radar.expected_count}</strong>Roster →</button>
+        <button onClick={()=>jump('ops-actions')}>Needs attention<strong>{towerData.attention_items?.length || 0}</strong>
+          {towerData.attention_items?.filter((item:any)=>item.severity==='CRITICAL').length || 0} critical</button>
+        <button onClick={()=>jump('ops-plan')}>Next {lookaheadDays} days<strong>{lookaheadMetrics.total_lookahead_tasks}</strong>
+          {lookaheadMetrics.in_progress_tasks} in progress</button>
+        <button onClick={()=>jump('ops-blockers')}>Open blockers<strong className={activeBlockerCount?'text-rose-600':''}>{activeBlockerCount}</strong>
+          {lookaheadMetrics.blocked_tasks} blocked tasks</button>
       </div>
-
-      {/* 6-Column Enterprise KPI Telemetry Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            <span>Site Headcount</span>
-            <HardHat size={14} className="text-emerald-600" />
-          </div>
-          <div className="mt-1.5 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{radar.present_count}</span>
-            <button onClick={() => setShowRosterModal(true)} className="text-[11px] font-semibold text-blue-600 hover:underline">
-              Roster &rarr;
-            </button>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-0.5">Active GPS clock-ins</p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            <span>Planned Allocation</span>
-            <Users size={14} className="text-blue-600" />
-          </div>
-          <div className="mt-1.5 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{radar.expected_count}</span>
-            <span className={`text-[11px] font-semibold tabular-nums ${radar.variance_percent >= 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
-              {radar.variance_percent > 0 ? `+${radar.variance_percent}%` : `${radar.variance_percent}%`}
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-0.5">Scheduled crew today</p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            <span>{lookaheadDays}d Lookahead</span>
-            <Calendar size={14} className="text-indigo-600" />
-          </div>
-          <div className="mt-1.5 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{lookaheadMetrics.total_lookahead_tasks}</span>
-            <span className="text-[11px] font-semibold text-emerald-600 tabular-nums">{lookaheadMetrics.in_progress_tasks || 0} active</span>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-0.5">Scheduled WBS activities</p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            <span>Blocked Tasks</span>
-            <ShieldAlert size={14} className="text-rose-600" />
-          </div>
-          <div className="mt-1.5 flex items-baseline justify-between">
-            <span className={`text-2xl font-bold tabular-nums ${lookaheadMetrics.blocked_tasks > 0 ? 'text-rose-600' : 'text-slate-900 dark:text-white'}`}>
-              {lookaheadMetrics.blocked_tasks}
-            </span>
-            <span className="text-[11px] font-semibold text-slate-500 tabular-nums">{activeBlockerCount} open</span>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-0.5">Work-stoppage constraints</p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            <span>Predecessor Risk</span>
-            <AlertTriangle size={14} className="text-amber-600" />
-          </div>
-          <div className="mt-1.5 flex items-baseline justify-between">
-            <span className={`text-2xl font-bold tabular-nums ${lookaheadMetrics.predecessor_risk_tasks > 0 ? 'text-amber-600' : 'text-slate-900 dark:text-white'}`}>
-              {lookaheadMetrics.predecessor_risk_tasks}
-            </span>
-            <button onClick={() => navigate('tasks')} className="text-[11px] font-semibold text-blue-600 hover:underline">
-              WBS &rarr;
-            </button>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-0.5">Cascading logic warnings</p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            <span>Action Queue</span>
-            <Activity size={14} className="text-blue-600" />
-          </div>
-          <div className="mt-1.5 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{(towerData?.attention_items || []).length}</span>
-            <span className="text-[11px] font-semibold text-rose-600 tabular-nums">
-              {(towerData?.attention_items || []).filter((i: any) => i.severity === 'CRITICAL').length} critical
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-0.5">Pending engineering review</p>
-        </div>
-      </div>
-
-      {/* Trade Headcount Allocation Strip */}
-      <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 flex-wrap">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Trade Allocation (Actual / Planned):</span>
-          {Object.keys(radar.present_by_trade).length === 0 ? (
-            <span className="text-xs text-slate-500">No active trade attendance punches recorded for current shift.</span>
-          ) : (
-            Object.entries(radar.present_by_trade).map(([trade, count]) => {
-              const expected = radar.expected_by_trade[trade] || 0;
-              return (
-                <div
-                  key={trade}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
-                  <span>{trade}</span>
-                  <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">
-                    {count as number}/{expected}
-                  </span>
-                </div>
-              );
-            })
-          )}
-        </div>
-        <button
-          onClick={() => setShowRosterModal(true)}
-          className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
-        >
-          Inspect Shift Roster ({radar.present_count}) <ChevronRight size={13} />
-        </button>
-      </div>
+      {Object.keys(radar.present_by_trade || {}).length > 0 && <div className="flex flex-wrap gap-4 text-xs">
+        {Object.entries(radar.present_by_trade).map(([trade,count]) => <span key={trade}>{trade} <b>{String(count)} / {radar.expected_by_trade?.[trade] || 0}</b></span>)}
+      </div>}
 
       {/* ── SECTION B: EXCEPTION & ACTION REGISTER ── */}
       <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-4 shadow-xs space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider">Engineering Exception &amp; Action Queue</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Prioritized operational constraints, overdue approvals, and site directives requiring disposition</p>
+            <h2 id="ops-actions" className="text-base font-semibold">Needs attention</h2>
           </div>
 
           {/* Filter Pills */}
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-md">
+          <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-md">
             {(['all', 'critical', 'high', 'medium'] as const).map(tab => (
               <button
                 key={tab}
@@ -352,8 +256,7 @@ export function ProjectControlTower({ projectId, navigate }: ProjectControlTower
 
         {attentionItems.length === 0 ? (
           <div className="py-6 text-center">
-            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">No Open Exceptions in Selected Filter</p>
-            <p className="text-xs text-slate-500 mt-0.5">All tracked blockers, site instructions, and approvals are within normal operating thresholds.</p>
+          <p className="text-sm text-slate-500">No matching actions</p>
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -439,8 +342,7 @@ export function ProjectControlTower({ projectId, navigate }: ProjectControlTower
               <Calendar size={18} />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Rolling Lookahead Schedule</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Tasks active within next {lookaheadDays} days with cascading dependency warnings</p>
+            <h2 id="ops-plan" className="text-base font-semibold">Upcoming work</h2>
             </div>
           </div>
 
@@ -463,32 +365,16 @@ export function ProjectControlTower({ projectId, navigate }: ProjectControlTower
           </div>
         </div>
 
-        {/* Lookahead Metrics Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold uppercase">Lookahead Tasks</p>
-            <p className="text-xl font-black text-slate-900 dark:text-slate-100 mt-0.5">{lookaheadMetrics.total_lookahead_tasks}</p>
-          </div>
-          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50">
-            <p className="text-[11px] text-rose-700 dark:text-rose-400 font-semibold uppercase">Blocked</p>
-            <p className="text-xl font-black text-rose-800 dark:text-rose-200 mt-0.5">{lookaheadMetrics.blocked_tasks}</p>
-          </div>
-          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50">
-            <p className="text-[11px] text-amber-700 dark:text-amber-400 font-semibold uppercase">Predecessor Risk</p>
-            <p className="text-xl font-black text-amber-800 dark:text-amber-200 mt-0.5">{lookaheadMetrics.predecessor_risk_tasks}</p>
-          </div>
-          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50">
-            <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold uppercase">In Progress</p>
-            <p className="text-xl font-black text-emerald-800 dark:text-emerald-200 mt-0.5">{lookaheadMetrics.in_progress_tasks}</p>
-          </div>
+        <div className="flex flex-wrap gap-2 mb-3">
+          {['All','Blocked','Dependency risk'].map((label,i) =>
+            <button key={label} className="ops-tab" aria-pressed={scheduleFilter===label} onClick={()=>setScheduleFilter(label)}>
+              {label} · {[lookaheadTasks.length,lookaheadMetrics.blocked_tasks,lookaheadMetrics.predecessor_risk_tasks][i]}
+            </button>)}
+          <button className="ops-tab" onClick={()=>navigate('tasks')}>Tasks →</button>
         </div>
-
-        {/* Lookahead Tasks Table / List */}
-        {lookaheadTasks.length === 0 ? (
-          <p className="text-xs text-slate-400 dark:text-slate-500 py-6 text-center italic">No tasks scheduled in this lookahead window.</p>
-        ) : (
+        {visibleTasks.length === 0 ? <p className="py-4 text-center text-sm text-slate-500">No matching tasks</p> : (
           <div className="space-y-3">
-            {lookaheadTasks.map((task: any) => {
+            {visibleTasks.map((task:any) => {
               const hasPredecessorRisk = task.predecessor_risk;
               const isBlocked = task.status === 'Blocked' || task.active_blocker_count > 0;
 
@@ -579,8 +465,7 @@ export function ProjectControlTower({ projectId, navigate }: ProjectControlTower
               <ShieldAlert size={18} />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">Active Blockers Register</h2>
-              <p className="text-xs text-slate-500">Cross-trade bottlenecks, information stops, and material delays</p>
+              <h2 id="ops-blockers" className="text-base font-semibold">Blockers</h2>
             </div>
           </div>
           <span className="text-xs font-bold text-slate-500">

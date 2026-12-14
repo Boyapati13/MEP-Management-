@@ -111,13 +111,7 @@ export const ProcurementProgrammeRiskView: React.FC<ProcurementProgrammeRiskView
       {/* Header & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <Truck className="text-blue-600" size={24} />
-            Procurement Programme Risk & Critical Lead Times
-          </h2>
-          <p className="text-xs text-gray-500 mt-1">
-            Real-time synchronization between equipment delivery dates and task construction start milestones
-          </p>
+          <h1>Delivery Risks</h1>
         </div>
         <div className="flex items-center gap-2">
           <button
