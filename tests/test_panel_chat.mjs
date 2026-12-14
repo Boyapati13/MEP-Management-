@@ -99,6 +99,56 @@ try {
     assert.ok(activity.some(entry => entry.kind === 'message' && entry.summary.includes('Valve delivery confirmed')));
   }
   console.log('PASS company project access, work package tasks, history and notes');
+  const registerErrors = [];
+  for (const [role, auth] of [['Admin',admin],['ProjectManager',manager]]) {
+    const p = await request('projects', auth, {name:role+' acceptance', client:'Test client', currency:'EUR',status:'Active',start_date:'2026-01-01',end_date:'2026-12-31'});
+    const day = '2026-05-04';
+    const title = role+' test';
+    const trade = 'Electrical';
+    const models = {
+      project_updates:{title,category:'Daily Site Log',content:'Daily review',trade},
+      rfis:{number:'RFI-101',subject:title,question:'Confirm route',trade,priority:'Medium',date_raised:day},
+      submittals:{number:'SUB-101',title,item:'Cable',trade,manufacturer:'Test supplier',revision:'01'},
+      punchlist:{item:title,description:'Mark tray',trade,location:'Level 1',priority:'Medium',date_raised:day},
+      dailylogs:{date:day,log_date:day,trade,notes:title,workers_count:2},
+      documents:{name:title,category:'Drawing',visibility:'Internal',revision:'01',date_added:day},
+      costs:{category:trade,description:title,planned:200,actual:125,date_logged:day},
+      boq_items:{item_number:'E-01',description:title,unit:'m',tender_quantity:20,tender_rate:5,tender_amount:100,discipline:trade},
+      change_orders:{number:'V-101',title,trade,reason:'Revision',cost_impact:75,date_raised:day},
+      purchase_orders:{po_number:'PO-101',vendor:'Test vendor',trade,description:title,amount:75,order_date:day},
+      safety_incidents:{date:day,trade,incident_type:'Observation',severity:'Low',description:title},
+      inspections:{title,date:day,trade,inspection_type:'Visual',inspector:'Test engineer',location:'Level 1'},
+      meeting_minutes:{date:day,meeting_type:'Site review',subject:title,notes:'Fixture'},
+      timesheets:{date:day,worker:'Fixture',trade,task:title,hours:4},
+      equipment:{name:title,type:'Meter',status:'Available'},
+      wbs_items:{code:'E01',name:title,level:1,discipline:trade,active:1},
+      material_requests:{item:title,material:title,quantity:4,unit:'pcs',discipline:trade,required_date:day},
+      risks:{risk_no:'R-101',title,category:'Design',probability:2,impact:3,owner:'Project Manager'},
+      project_actions:{action_no:'A-101',title,priority:'Medium',status:'Open',due_date:day},
+      project_decisions:{decision_no:'D-101',title,decision_taken:'Use approved drawing',decision_date:day},
+      ncrs:{number:'N-101',description:title,location:'Level 1',raised_date:day},
+      commissioning_tests:{system:trade,subsystem:'Lighting',equipment:'Fitting',test_type:'Functional'},
+      handover_items:{system:trade,item_type:'Manual',description:title,required:1},
+      work_packages:{name:title,code:'WP01',discipline:trade,status:'Active'},
+      tasks:{title,trade,status:'Not Started',start:day,end:'2026-05-08'},
+      sites:{name:title,city:'Test city',latitude:35.8,longitude:14.4},
+      workers:{name:title,trade},
+      clarifications:{title,question_text:'Confirm access',type:'Technical'}
+    };
+    let count=0;
+    for(const [moduleName,body] of Object.entries(models)) {
+      try {
+        const createdRow = await request(moduleName,auth,{...body,project_id:p.id});
+        const list = await request(moduleName+'?project_id='+p.id,auth);
+        assert.ok(createdRow.id && Array.isArray(list) && list.some(item=>item.id===createdRow.id),moduleName+' record missing from list');
+        const other = await request(moduleName+'?project_id='+created.id,auth);
+        assert.ok(!other.some(item=>item.id===createdRow.id),moduleName+' record leaked to other project');
+        count++;
+      } catch(err) {console.log('FAIL',role,moduleName,err.message.slice(0,125));registerErrors.push([role,moduleName]);}
+    }
+    console.log('WALK',role,count,'register create/list/switch tests');
+  }
+  assert.deepEqual(registerErrors,[]);
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
