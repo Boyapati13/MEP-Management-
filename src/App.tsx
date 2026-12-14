@@ -2853,7 +2853,7 @@ function ProjectDashboardPage({ navigate }: { navigate: (page: Page, param?: str
     ? Math.round(portfolio.reduce((acc, p) => acc + (Number(p.calculated_progress ?? p.progress) || 0), 0) / portfolio.length)
     : 0;
   const focusProject = portfolio.find(p => p.id === selectedProject) ?? projects.find(p => p.id === selectedProject);
-  const budgets = new Map<string, number>();
+  const budgets = new globalThis.Map<string, number>();
   for (const project of portfolio) {
     const code = project.currency || '';
     if (project.budget != null) budgets.set(code, (budgets.get(code) || 0) + Number(project.budget));
