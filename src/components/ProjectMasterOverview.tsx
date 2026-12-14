@@ -93,14 +93,14 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
               {proj.stage || 'Stage not set'}
             </span>
             <span className="px-2.5 py-0.5 bg-slate-100 text-slate-700 rounded-md text-xs font-medium">
-              {proj.contract_type || 'Standard Contract'}
+              {proj.contract_type || '—'}
             </span>
           </div>
           <button
             onClick={loadData}
             className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 self-start sm:self-auto"
           >
-            <RefreshCw size={12} /> Sync Hierarchy
+            <RefreshCw size={12} /> Refresh
           </button>
         </div>
 
@@ -123,7 +123,7 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
             <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">Schedule Variance</span>
             <div className="flex items-center gap-1.5 mt-0.5">
               {variance === null ? (
-                <span className="text-xs font-semibold text-slate-500">On Baseline</span>
+                <span className="text-xs font-semibold text-slate-500">—</span>
               ) : variance === 0 ? (
                 <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1">
                   <CheckCircle2 size={13} /> On Target (0d)
@@ -150,62 +150,21 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
           <div>
             <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">Project Manager</span>
             <span className="text-xs font-semibold text-slate-800 mt-0.5 block truncate">
-              {proj.project_manager_name || 'Assigned PM'}
+              {proj.project_manager_name || '—'}
             </span>
           </div>
         </div>
       </div>
 
-      {/* 2. STATS ROW */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <div className="flex items-center justify-between text-gray-400 mb-1">
-            <span className="text-xs font-semibold uppercase">Total Scope</span>
-            <Layers size={16} className="text-blue-600" />
-          </div>
-          <span className="text-2xl font-bold text-gray-900">{stats.total_tasks || 0}</span>
-          <span className="text-xs text-gray-500 block mt-0.5">Assigned Tasks</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <div className="flex items-center justify-between text-gray-400 mb-1">
-            <span className="text-xs font-semibold uppercase">Work Packages</span>
-            <Briefcase size={16} className="text-indigo-600" />
-          </div>
-          <span className="text-2xl font-bold text-gray-900">{stats.work_packages_count || 0}</span>
-          <span className="text-xs text-gray-500 block mt-0.5">Active Contracts</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <div className="flex items-center justify-between text-gray-400 mb-1">
-            <span className="text-xs font-semibold uppercase">Sites & Zones</span>
-            <MapPin size={16} className="text-emerald-600" />
-          </div>
-          <span className="text-2xl font-bold text-gray-900">{stats.sites_count || 0}</span>
-          <span className="text-xs text-gray-500 block mt-0.5">Geofenced Sites</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <div className="flex items-center justify-between text-gray-400 mb-1">
-            <span className="text-xs font-semibold uppercase">In Progress</span>
-            <Clock size={16} className="text-blue-500" />
-          </div>
-          <span className="text-2xl font-bold text-blue-600">{stats.in_progress_tasks || 0}</span>
-          <span className="text-xs text-gray-500 block mt-0.5">Execution Active</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-          <div className="flex items-center justify-between text-gray-400 mb-1">
-            <span className="text-xs font-semibold uppercase">Blocked</span>
-            <AlertTriangle size={16} className="text-rose-500" />
-          </div>
-          <span className="text-2xl font-bold text-rose-600">{stats.blocked_tasks || 0}</span>
-          <span className="text-xs text-gray-500 block mt-0.5">Attention Needed</span>
-        </div>
+      <div className="ops-stats">
+        <button onClick={()=>setActiveTab('hierarchy')}>Tasks<strong>{stats.total_tasks || 0}</strong></button>
+        <button onClick={()=>setActiveTab('sites_packages')}>Packages · sites<strong>{stats.work_packages_count || 0} · {stats.sites_count || 0}</strong></button>
+        <div>In progress<strong>{stats.in_progress_tasks || 0}</strong></div>
+        <div>Blocked<strong>{stats.blocked_tasks || 0}</strong></div>
       </div>
 
       {/* 3. TABS HEADER */}
-      <div className="flex items-center gap-2 border-b border-gray-200">
+      <div className="flex items-center gap-2 border-b border-gray-200 overflow-x-auto whitespace-nowrap">
         <button
           onClick={() => setActiveTab('hierarchy')}
           className={`pb-3 px-4 text-sm font-semibold border-b-2 transition-all flex items-center gap-2 ${
@@ -214,7 +173,7 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
               : 'border-transparent text-gray-500 hover:text-gray-900'
           }`}
         >
-          <Layers size={16} /> Delivery Hierarchy (WBS → Package → Site → Task)
+          <Layers size={16} /> Work breakdown
         </button>
         <button
           onClick={() => setActiveTab('trades')}
@@ -234,7 +193,7 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
               : 'border-transparent text-gray-500 hover:text-gray-900'
           }`}
         >
-          <Briefcase size={16} /> Sites & Packages Register
+          <Briefcase size={16} /> Sites & Packages
         </button>
       </div>
 
