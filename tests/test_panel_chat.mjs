@@ -74,6 +74,61 @@ try {
   const answer = await request('copilot/ask', client, { project_id: id, question: 'Show project dates' });
   assert.match(answer.reply, /Panel test/);
   console.log('PASS project assistant');
+  const { chromium } = await import('playwright-core');
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const url = base.slice(0, -4);
+    const guest = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const guestRequests = [];
+    guest.on('request', req => { if (req.url().startsWith(base)) guestRequests.push(req.url()); });
+    await guest.addInitScript(() => {
+      window.fieldHubRendered = [];
+      new MutationObserver(() => {
+        if (document.body) window.fieldHubRendered.push(document.body.innerText);
+      }).observe(document, { subtree: true, childList: true });
+    });
+    await guest.goto(url);
+    await guest.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    assert.equal(guestRequests.length, 0);
+    const earlyFrames = await guest.evaluate(() => window.fieldHubRendered.join(' '));
+    assert.doesNotMatch(earlyFrames, /Loading MEP Platform|Projects Portfolio|Contractor Document/);
+    console.log('PASS mobile guest opens directly at sign-in without workspace requests');
+    await guest.close();
+
+    const expired = await browser.newPage();
+    await expired.addInitScript(() => localStorage.setItem('mep_token', 'expired-test-token'));
+    await expired.route('**/api/me', async route => {
+      await delay(350);
+      await route.fulfill({ status: 401, json: { error: 'Session expired' } }).catch(() => {});
+    });
+    await expired.goto(url);
+    await expired.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    assert.equal(await expired.evaluate(() => localStorage.getItem('mep_token')), null);
+    console.log('PASS expired session returns to sign-in');
+    await expired.close();
+
+    const nextPassword = 'Test!' + crypto.randomUUID();
+    await request('me/password', admin, { current_password: password, new_password: nextPassword }, 'PUT');
+    assert.equal((await request('me', admin)).must_change_password, false);
+    const signedIn = await browser.newPage({ viewport: { width: 1440, height: 950 } });
+    signedIn.setDefaultTimeout(6000);
+    await signedIn.addInitScript(token => localStorage.setItem('mep_token', token), admin);
+    await signedIn.goto(url);
+    await signedIn.locator('[title="Jump to module (Ctrl+K)"]').click().catch(async error => {
+      throw Error(error.message + '\n' + (await signedIn.locator('body').innerText()).slice(0, 400));
+    });
+    await signedIn.locator('[aria-label="Module Command Palette"]').getByText('Projects', { exact: true }).first().click();
+    await signedIn.getByRole('heading', { name: 'Projects', exact: true }).waitFor();
+    const upload = signedIn.getByRole('button', { name: 'Upload Contractor Document', exact: true });
+    assert.equal(await upload.count(), 1);
+    assert.doesNotMatch(await signedIn.locator('body').innerText(), /Smart Contractor Document Ingestion|Auto-Update Portal/);
+    await upload.click();
+    await signedIn.getByRole('heading', { name: 'Import contractor document', exact: true }).waitFor();
+    await signedIn.getByText('PDF, Word, Excel, CSV or TXT', { exact: true }).waitFor();
+    assert.equal(await signedIn.locator('input[type=file]').count(), 1);
+    assert.doesNotMatch(await signedIn.locator('body').innerText(), /Multi-Portal Synchronization|Automatically creates/);
+    console.log('PASS saved session, single project import action and concise upload dialog');
+  } finally { await browser.close(); }
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
