@@ -366,7 +366,7 @@ export function InternalLayout({
             const domainRoutes = ROUTE_ITEMS.filter(
               (r) => r.domain === domain.id && (!r.allowedRoles || r.allowedRoles.includes(role))
             );
-            const primary = new Set(['dashboard','projects','project-detail','boq','procurement','inventory','change_orders','tasks','messages','workforce','workers','updates','progress','documents','rfis','submittals','inspections','punchlist','risks','actions','decisions','admin-profile','users','companies']);
+            const primary = new Set(['dashboard','projects','work-packages','boq','procurement','inventory','change_orders','tasks','messages','workforce','workers','updates','progress','documents','rfis','submittals','inspections','punchlist','risks','actions','decisions','admin-profile','users','companies']);
             const mainRoutes = domainRoutes.filter(r => primary.has(r.id) || r.id === activeRoute);
             const otherRoutes = domainRoutes.filter(r => !mainRoutes.includes(r));
 

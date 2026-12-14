@@ -26,8 +26,11 @@ interface CreateProjectModalProps {
   initialData?: any;
 }
 
-export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
-  open,
+export function CreateProjectModal(props: CreateProjectModalProps) {
+  return props.open ? <ProjectForm {...props} /> : null;
+}
+
+const ProjectForm: React.FC<CreateProjectModalProps> = ({
   onClose,
   onSuccess,
   initialData
@@ -61,7 +64,6 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
     archive_document: true,
   });
 
-  if (!open) return null;
 
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
@@ -250,10 +252,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
               <Building2 size={20} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Create New MEP Project</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Upload your project contract or tender document to auto-fill complete info, or enter manually.
-              </p>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">New project</h2>
             </div>
           </div>
           <button
@@ -277,7 +276,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-wider">
                 <Sparkles size={14} className="text-blue-600" />
-                Project Document Upload &amp; Complete Info Auto-Fill
+                Import document (optional)
               </label>
               <span className="text-[11px] text-blue-600 font-semibold">Supports .pdf, .xlsx, .docx, .csv, .txt</span>
             </div>
@@ -306,16 +305,11 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                   {extracting ? <Loader2 size={24} className="animate-spin" /> : <Upload size={24} />}
                 </div>
                 <p className="text-sm font-bold text-slate-800">
-                  {extracting ? 'Analyzing document & auto-filling fields...' : 'Drag & drop contract, subcontract, or BOQ file here'}
+                  {extracting ? 'Analyzing document & auto-filling fields...' : 'Drop a contract or BOQ here'}
                 </p>
                 <p className="text-xs text-slate-500 mt-1">
-                  or <span className="text-blue-600 font-semibold underline">browse file from your computer</span>
+                  or <span className="text-blue-600 font-semibold underline">choose a file</span>
                 </p>
-                <div className="flex items-center justify-center gap-2 mt-3">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-white border border-stone-200 text-slate-600">Contract / Agreement</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-white border border-stone-200 text-slate-600">BOQ / Tender</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-white border border-stone-200 text-slate-600">Scope of Work</span>
-                </div>
               </div>
             ) : (
               <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-3">
@@ -352,7 +346,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                 {extractSuccess && extractedMeta && (
                   <div className="pt-2 border-t border-blue-200/60 flex flex-wrap items-center gap-2 text-xs">
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                      <CheckCircle2 size={13} /> Complete Info Auto-Filled ({autoFilledFields.size} fields)
+                      <CheckCircle2 size={13} /> {autoFilledFields.size} fields filled
                     </span>
                     {extractedMeta.trades?.map((t: string) => (
                       <span key={t} className="px-2 py-0.5 rounded-md font-semibold text-[10px] bg-indigo-100 text-indigo-800 border border-indigo-200">
@@ -390,7 +384,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                   required
                   value={formData.name}
                   onChange={e => setFormData(d => ({ ...d, name: e.target.value }))}
-                  placeholder="e.g. Burj Crown Commercial Tower MEP Package"
+                  aria-label="Project name"
                   className={inputCls}
                 />
               </div>
@@ -418,7 +412,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                   required
                   value={formData.client}
                   onChange={e => setFormData(d => ({ ...d, client: e.target.value }))}
-                  placeholder="e.g. Emaar Development PJSC"
+                  aria-label="Client name"
                   className={inputCls}
                 />
               </div>
@@ -508,7 +502,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                   type="text"
                   value={formData.main_contractor}
                   onChange={e => setFormData(d => ({ ...d, main_contractor: e.target.value }))}
-                  placeholder="e.g. Arabtec / BK Gulf MEP JV"
+                  aria-label="Main contractor"
                   className={inputCls}
                 />
               </div>
@@ -520,7 +514,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                   type="text"
                   value={formData.consultant}
                   onChange={e => setFormData(d => ({ ...d, consultant: e.target.value }))}
-                  placeholder="e.g. WSP Middle East"
+                  aria-label="Consultant"
                   className={inputCls}
                 />
               </div>
@@ -535,7 +529,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                   type="text"
                   value={formData.location}
                   onChange={e => setFormData(d => ({ ...d, location: e.target.value }))}
-                  placeholder="e.g. Plot 42, Downtown Dubai, UAE"
+                  aria-label="Site address"
                   className={inputCls}
                 />
               </div>
@@ -586,7 +580,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                     onChange={e => setFormData(d => ({ ...d, apply_work_packages: e.target.checked }))}
                     className="w-4 h-4 text-blue-600 rounded border-stone-300 focus:ring-blue-500"
                   />
-                  <span>Decompose Trade Work Packages (HVAC, Electrical, Plumbing, Fire) and Milestones from document</span>
+                  <span>Create work packages and milestones</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-800">
                   <input
@@ -595,7 +589,7 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
                     onChange={e => setFormData(d => ({ ...d, archive_document: e.target.checked }))}
                     className="w-4 h-4 text-blue-600 rounded border-stone-300 focus:ring-blue-500"
                   />
-                  <span>Archive &amp; store uploaded document in project documents repository as Contract / Tender</span>
+                  <span>Save the contract in Documents</span>
                 </label>
               </div>
             )}
@@ -619,12 +613,12 @@ export const CreateProjectModal: React.FC<CreateProjectModalProps> = ({
               {submitting ? (
                 <>
                   <Loader2 size={15} className="animate-spin" />
-                  Creating Project &amp; Initializing Modules...
+                  Creating…
                 </>
               ) : (
                 <>
                   <Check size={15} />
-                  Create Project &amp; Save Complete Info
+                  Create project
                 </>
               )}
             </button>

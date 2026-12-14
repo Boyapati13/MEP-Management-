@@ -148,6 +148,22 @@ export function registerOperationsController(app: Express): void {
     res.json(rows.map(rowToDict));
   });
 
+  app.get("/api/projects/:id/task-supervisors", authRequired, (req, res) => {
+    if (!hasProjectAccess(req.user!, req.params.id) || !canEdit(req.user!, "tasks") ||
+        !["Admin", "ProjectManager", "SiteEngineer", "SiteSupervisor"].includes(req.user!.role)) {
+      res.status(403).json({ error: "No access to task assignments" });
+      return;
+    }
+    const rows = db.prepare(`
+      SELECT u.id, u.name, u.role
+      FROM project_memberships pm JOIN users u ON u.id = pm.user_id
+      WHERE pm.project_id = ? AND pm.active = 1 AND COALESCE(u.status, 'Active') = 'Active'
+        AND u.role IN ('Admin', 'ProjectManager', 'SiteEngineer', 'SiteSupervisor')
+      ORDER BY u.name
+    `).all(req.params.id);
+    res.json(rows.map(rowToDict));
+  });
+
   app.get("/api/projects/:id/members", authRequired, (req, res) => {
     // Admin-only: this returns names/usernames/roles, which is itself
     // sensitive to hand to a Subcontractor or Client. Also scoped to users
@@ -256,11 +272,27 @@ export function registerOperationsController(app: Express): void {
       data.baseline_end_date || data.end_date || null,
       data.forecast_end_date || data.end_date || null
     ];
-    db.prepare(`INSERT INTO projects (${cols.join(",")}) VALUES (${cols.map(() => '?').join(',')})`).run(...values);
-    db.prepare(`
-      INSERT OR IGNORE INTO project_memberships (user_id, project_id, access_role)
-      VALUES (?, ?, 'Project Manager')
-    `).run(req.user!.user_id, id);
+    const companyId = req.user!.role === 'ProjectManager' ? req.user!.company_id : null;
+    if (companyId && !db.prepare("SELECT 1 FROM companies WHERE id=? AND status <> 'Inactive'").get(companyId)) {
+      res.status(403).json({ error: "Active company required to create a project" });
+      return;
+    }
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare(`INSERT INTO projects (${cols.join(",")}) VALUES (${cols.map(() => '?').join(',')})`).run(...values);
+      db.prepare(`
+        INSERT INTO project_memberships (user_id, project_id, access_role)
+        VALUES (?, ?, 'Project Manager')
+      `).run(req.user!.user_id, id);
+      if (companyId) {
+        db.prepare(`INSERT INTO project_companies (id, project_id, company_id, role_in_project, created_at)
+          VALUES (?, ?, ?, 'Main Contractor', ?)`).run(crypto.randomUUID(), id, companyId, new Date().toISOString());
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
     writeAudit(req.user!.user_id, "projects", id, id, "create", null, data);
     const created = db.prepare("SELECT * FROM projects WHERE id=?").get(id);
     res.status(201).json(rowToDict(created));

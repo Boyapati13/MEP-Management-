@@ -13,10 +13,11 @@ interface TaskDetailModalProps {
   onClose: () => void;
   onSaved: () => void;
   task?: any | null;
+  initialPackage?: { id: string; discipline?: string; site_id?: string; company_id?: string };
   projectId: string;
 }
 
-export function TaskDetailModal({ open, onClose, onSaved, task, projectId }: TaskDetailModalProps) {
+export function TaskDetailModal({ open, onClose, onSaved, task, projectId, initialPackage }: TaskDetailModalProps) {
   const [activeTab, setActiveTab] = useState<'scope' | 'hierarchy' | 'schedule' | 'refs' | 'evidence' | 'readiness'>('scope');
   const [readiness, setReadiness] = useState<any>(null);
   const [readinessLoading, setReadinessLoading] = useState(false);
@@ -111,14 +112,14 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId }: Tas
       setFormData({
         title: '',
         description: '',
-        trade: 'HVAC',
+        trade: initialPackage?.discipline || 'HVAC',
         priority: 'Medium',
         status: 'Not Started',
         progress: 0,
-        wbs_code: `MEP.${Math.floor(10 + Math.random() * 90)}`,
-        site_id: '',
-        work_package_id: '',
-        company_id: '',
+        wbs_code: '',
+        site_id: initialPackage?.site_id || '',
+        work_package_id: initialPackage?.id || '',
+        company_id: initialPackage?.company_id || '',
         supervisor_id: '',
         assigned_worker_id: '',
         start: today,
@@ -145,13 +146,13 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId }: Tas
       workPackagesApi.list({ project_id: projectId }).then(r => setPackages(Array.isArray(r) ? r : [])).catch(() => {});
       workersApi.list({ project_id: projectId }).then(r => setWorkers(Array.isArray(r) ? r : [])).catch(() => {});
       api.get<any[]>(`/api/projects/${projectId}/companies`).then(r => setCompanies(Array.isArray(r) ? r : [])).catch(() => {});
-      api.get<any[]>(`/api/users?project_id=${projectId}`).then(r => {
+      api.get<any[]>(`/api/projects/${projectId}/task-supervisors`).then(r => {
         if (Array.isArray(r)) {
           setSupervisors(r.filter(u => ['SiteEngineer', 'SiteSupervisor', 'ProjectManager', 'Admin'].includes(u.role)));
         }
       }).catch(() => {});
     }
-  }, [open, task, projectId]);
+  }, [open, task, projectId, initialPackage]);
 
   // Load readiness data from authoritative backend endpoint
   useEffect(() => {
@@ -243,11 +244,11 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId }: Tas
               <span className="font-mono text-xs font-bold text-blue-400 bg-blue-500/20 px-2 py-0.5 rounded">
                 {formData.wbs_code || 'TASK'}
               </span>
-              <h2 className="text-base font-bold">{task ? 'Edit Enterprise Task' : 'Create Enterprise Task'}</h2>
+              <h2 className="text-base font-bold">{task ? 'Edit task' : 'New task'}</h2>
             </div>
-            <p className="text-xs text-slate-300 mt-0.5">Configure scope, site hierarchy, schedule baselines, and quality gates</p>
+
           </div>
-          <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-white rounded-lg transition-colors">
+          <button aria-label="Close task" onClick={onClose} className="p-1.5 text-slate-400 hover:text-white rounded-lg transition-colors">
             <X size={18} />
           </button>
         </div>
@@ -352,7 +353,7 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId }: Tas
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Chilled Water Supply Pipe Joint Welding Fl 12"
+                  aria-label="Task title"
                   value={formData.title}
                   onChange={e => setFormData(d => ({ ...d, title: e.target.value }))}
                   className={inputCls}
@@ -378,7 +379,10 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId }: Tas
                     onChange={e => setFormData(d => ({ ...d, trade: e.target.value }))}
                     className={inputCls}
                   >
-                    <option value="HVAC">HVAC</option>
+                    {formData.trade && !['HVAC','Electrical','Plumbing','Fire Fighting','ELV'].includes(formData.trade) && (
+                    <option value={formData.trade}>{formData.trade}</option>
+                  )}
+                  <option value="HVAC">HVAC</option>
                     <option value="Electrical">Electrical</option>
                     <option value="Plumbing">Plumbing</option>
                     <option value="Fire Fighting">Fire Fighting</option>
@@ -416,6 +420,7 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId }: Tas
                 <div>
                   <label className={labelCls}>Task Status</label>
                   <select
+                    aria-label="Task status"
                     value={formData.status}
                     onChange={e => setFormData(d => ({ ...d, status: e.target.value }))}
                     className={inputCls}

@@ -203,16 +203,23 @@ export const reportsApi = {
 };
 
 // Projects
+// Bound the wait for project reads, including stalled response bodies.
+function projectRead<T>(path: string, timeoutMs = 15000): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return request<T>('GET', path, undefined, controller.signal).finally(() => clearTimeout(timer));
+}
+
 export const projectsApi = {
-  list: () => api.get<any[]>('/api/projects'),
-  get: (id: string) => api.get<any>(`/api/projects/${id}`),
+  list: () => projectRead<any[]>('/api/projects'),
+  get: (id: string) => projectRead<any>(`/api/projects/${id}`),
   create: (data: any) => api.post<any>('/api/projects', data),
   update: (id: string, data: any) => api.put<any>(`/api/projects/${id}`, data),
   delete: (id: string) => api.delete<any>(`/api/projects/${id}`),
-  overview: (id: string) => api.get<any>(`/api/projects/${id}/overview`),
-  master: (id: string) => api.get<any>(`/api/projects/${id}/master`),
-  wbsTree: (id: string) => api.get<any>(`/api/projects/${id}/wbs-tree`),
-  feed: (id: string) => api.get<any[]>(`/api/projects/${id}/feed`),
+  overview: (id: string) => projectRead<any>(`/api/projects/${id}/overview`),
+  master: (id: string) => projectRead<any>(`/api/projects/${id}/master`),
+  wbsTree: (id: string) => projectRead<any>(`/api/projects/${id}/wbs-tree`),
+  feed: (id: string) => projectRead<any[]>(`/api/projects/${id}/feed`),
   portfolio: () => api.get<any[]>('/api/portfolio'),
   members: (id: string) => api.get<any[]>(`/api/projects/${id}/members`),
   companies: (id: string) => api.get<any[]>(`/api/projects/${id}/companies`),
@@ -246,9 +253,9 @@ export const documentsApi = {
 
 // Work Packages
 export const workPackagesApi = {
-  list: (params?: Record<string, string>) => api.get<any[]>(`/api/work_packages${params ? '?' + new URLSearchParams(params).toString() : ''}`),
-  get: (id: string) => api.get<any>(`/api/work_packages/${id}`),
-  commandCenter: (id: string) => api.get<any>(`/api/work_packages/${id}/command-center`),
+  list: (params?: Record<string, string>) => projectRead<any[]>(`/api/work_packages${params ? '?' + new URLSearchParams(params).toString() : ''}`),
+  get: (id: string) => projectRead<any>(`/api/work_packages/${id}`),
+  commandCenter: (id: string) => projectRead<any>(`/api/work_packages/${id}/command-center`),
   create: (data: any) => api.post<any>('/api/work_packages', data),
   update: (id: string, data: any) => api.put<any>(`/api/work_packages/${id}`, data),
   delete: (id: string) => api.delete<any>(`/api/work_packages/${id}`),
@@ -277,8 +284,8 @@ export const dashboardApi = {
 
 // Tasks & Schedule
 export const tasksApi = {
-  list: (params?: Record<string, string>) => api.get<any[]>(`/api/tasks${params ? '?' + new URLSearchParams(params).toString() : ''}`),
-  get: (id: string) => api.get<any>(`/api/tasks/${id}`),
+  list: (params?: Record<string, string>) => projectRead<any[]>(`/api/tasks${params ? '?' + new URLSearchParams(params).toString() : ''}`),
+  get: (id: string) => projectRead<any>(`/api/tasks/${id}`),
   create: (data: any) => api.post<any>('/api/tasks', data),
   update: (id: string, data: any) => api.put<any>(`/api/tasks/${id}`, data),
   delete: (id: string) => api.delete<any>(`/api/tasks/${id}`),

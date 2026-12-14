@@ -13,11 +13,12 @@ export function registerWorkPackageRoutes(app: any, db: DatabaseSync, authRequir
       }
 
       const wp = db.prepare(`
-        SELECT wp.*,
+        SELECT wp.*, p.currency,
           c.name as company_name, c.trade as company_trade,
           s.name as site_name,
           wbs.name as wbs_name, wbs.code as wbs_code
         FROM work_packages wp
+        JOIN projects p ON p.id = wp.project_id
         LEFT JOIN companies c ON c.id = wp.company_id
         LEFT JOIN sites s ON s.id = wp.site_id
         LEFT JOIN wbs_items wbs ON wbs.id = wp.wbs_item_id

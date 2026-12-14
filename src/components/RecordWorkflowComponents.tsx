@@ -210,46 +210,40 @@ export function RecordChatter({
   const [loading, setLoading] = useState(false);
   const [note, setNote] = useState('');
   const [posting, setPosting] = useState(false);
+  const [postFailed, setPostFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const latestRead = React.useRef(0);
 
   const loadChatter = useCallback(async () => {
     if (!recordId) return;
+    const current = ++latestRead.current;
     setLoading(true);
+    setLoadFailed(false);
     try {
-      const sp = new URLSearchParams();
-      if (projectId && projectId !== 'ALL' && projectId !== 'all') sp.set('project_id', projectId);
-      const qs = sp.toString() ? `?${sp.toString()}` : '';
-      const chatterRes = await api
-        .get<any>(`/api/chatter/${encodeURIComponent(moduleName)}/${encodeURIComponent(recordId)}${qs}`)
-        .catch(() => null);
-      if (Array.isArray(chatterRes?.entries)) {
-        setEntries(chatterRes.entries.slice(0, 25));
-      } else if (Array.isArray(chatterRes)) {
-        setEntries(chatterRes.slice(0, 25));
-      } else {
-        if (moduleName) sp.set('module', moduleName);
-        if (recordId) sp.set('record_id', recordId);
-        const fallbackQs = sp.toString() ? `?${sp.toString()}` : '';
-        const logs = await api.get<any[]>(`/api/audit_logs${fallbackQs}`).catch(() => []);
-        const filtered = (Array.isArray(logs) ? logs : []).filter((l: any) => {
-          const matchRec = String(l.record_id || '') === String(recordId);
-          const matchMod = !moduleName || String(l.module || '').toLowerCase() === moduleName.toLowerCase();
-          return matchRec || (matchMod && String(l.details || '').includes(String(recordId)));
-        });
-        setEntries(filtered.slice(0, 25));
-      }
+      const params = new URLSearchParams();
+      if (projectId && projectId !== 'ALL' && projectId !== 'all') params.set('project_id', projectId);
+      const activity = await api.get<any>(`/api/chatter/${encodeURIComponent(moduleName)}/${encodeURIComponent(recordId)}?${params}`);
+      const rows = Array.isArray(activity) ? activity : activity?.entries;
+      if (!Array.isArray(rows)) throw new Error('Invalid activity');
+      if (current === latestRead.current) setEntries(rows.slice(0, 25));
+    } catch {
+      if (current === latestRead.current) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (current === latestRead.current) setLoading(false);
     }
   }, [projectId, moduleName, recordId]);
 
   useEffect(() => {
+    setEntries([]);
     loadChatter();
+    return () => { latestRead.current++; };
   }, [loadChatter]);
 
   useRealtimeRefresh(loadChatter, { projectId });
 
-  const handlePostNote = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handlePostNote = async () => {
+    if (posting) return;
+    setPostFailed(false);
     if (!note.trim() || !projectId || projectId === 'ALL') return;
     setPosting(true);
     try {
@@ -264,7 +258,7 @@ export function RecordChatter({
       onNotePosted?.();
       loadChatter();
     } catch {
-      // ignore if user lacks channel permission
+      setPostFailed(true);
     } finally {
       setPosting(false);
     }
@@ -276,7 +270,7 @@ export function RecordChatter({
         <div className="flex items-center gap-2">
           <History size={14} className="text-slate-600 dark:text-slate-300" />
           <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-            Chatter &amp; Audit Trail
+            Activity
           </span>
           <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-[10px] font-mono text-slate-600 dark:text-slate-300">
             {entries.length}
@@ -306,27 +300,36 @@ export function RecordChatter({
       </div>
 
       {allowNotePost && projectId && projectId !== 'ALL' && (
-        <form onSubmit={handlePostNote} className="flex items-center gap-2">
+        <div className="flex items-center gap-2">
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Log an internal chatter note to team correspondence..."
+            aria-label="Team note"
+            placeholder="Add a team note"
+            disabled={posting}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                handlePostNote();
+              }
+            }}
             className="flex-1 text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
           />
           <button
-            type="submit"
+            type="button"
+            onClick={handlePostNote}
             disabled={posting || !note.trim()}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40"
           >
             <Send size={11} />
             Post
           </button>
-        </form>
+        </div>
       )}
-
-      {entries.length === 0 ? (
+      {postFailed && <p role="alert">Couldn’t post the note. Try again.</p>}
+      {loadFailed ? <p role="alert">Couldn’t load activity. <button type="button" onClick={loadChatter}>Retry</button></p> : entries.length === 0 ? (
         <p className="text-[11px] text-slate-400 italic py-1">
-          {loading ? 'Loading activity...' : 'No recorded state transitions yet.'}
+          {loading ? 'Loading activity...' : 'No activity yet.'}
         </p>
       ) : (
         <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
@@ -337,14 +340,14 @@ export function RecordChatter({
             >
               <div className="min-w-0">
                 <span className="font-semibold text-slate-800 dark:text-slate-100">
-                  {entry.user_name || entry.user_id || 'System'}
+                  {entry.actor_name || entry.user_name || entry.user_id || 'System'}
                 </span>{' '}
                 <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-mono text-[10px] uppercase">
                   {entry.action}
                 </span>
-                {entry.details && (
+                {(entry.details || entry.summary !== entry.action) && (
                   <p className="text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                    {typeof entry.details === 'string' ? entry.details : JSON.stringify(entry.details)}
+                    {entry.summary || (typeof entry.details === 'string' ? entry.details : JSON.stringify(entry.details))}
                   </p>
                 )}
               </div>

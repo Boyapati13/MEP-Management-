@@ -128,7 +128,7 @@ export const ROUTE_ITEMS: RouteItem[] = [
   // Executive & Portfolio
   { id: 'dashboard', label: 'Home', icon: LayoutDashboard, domain: 'dashboard' },
   { id: 'projects', label: 'Projects', icon: Briefcase, domain: 'dashboard' },
-  { id: 'project-detail', label: 'Work Packages', icon: Layers, domain: 'dashboard' },
+  { id: 'work-packages', label: 'Work Packages', icon: Layers, domain: 'dashboard' },
 
   // Pillar 1: Commercial & Financial Control
   { id: 'boq', label: 'BOQ & Costs', icon: FileSpreadsheet, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager'] },
@@ -137,7 +137,7 @@ export const ROUTE_ITEMS: RouteItem[] = [
   { id: 'inventory', label: 'Inventory', icon: Layers, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
   { id: 'procurement-risk', label: 'Delivery Risks', icon: Truck, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
   { id: 'change_orders', label: 'Variations & Claims', icon: Receipt, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager'] },
-  { id: 'payroll', label: 'Payroll & Timesheets', icon: DollarSign, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager'] },
+  { id: 'payroll', label: 'Payroll & Timesheets', icon: DollarSign, domain: 'commercial', allowedRoles: ['Admin', 'CommercialManager'] },
 
   // Pillar 2: Field & Site Operations
   { id: 'tasks', label: 'Schedule', icon: CalendarCheck, domain: 'delivery' },
@@ -177,6 +177,6 @@ export const ROUTE_ITEMS: RouteItem[] = [
   { id: 'admin-profile', label: 'Profile', icon: UserCog, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
   { id: 'setup-checklist', label: 'Setup', icon: CheckSquare, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
   { id: 'companies', label: 'Companies', icon: Building, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
-  { id: 'users', label: 'Users', icon: UserCog, domain: 'settings', allowedRoles: ['Admin', 'ProjectManager'] },
+  { id: 'users', label: 'Users', icon: UserCog, domain: 'settings', allowedRoles: ['Admin'] },
   { id: 'audit', label: 'Activity History', icon: History, domain: 'settings', allowedRoles: ['Admin'] }
 ];
