@@ -74,6 +74,97 @@ try {
   const answer = await request('copilot/ask', client, { project_id: id, question: 'Show project dates' });
   assert.match(answer.reply, /Panel test/);
   console.log('PASS project assistant');
+  // This suite runs only with disposable fixture accounts in the isolated local server.
+  const { chromium } = await import('playwright-core');
+  const browser = await chromium.launch({channel: 'chrome', headless: true});
+  const failures = [];
+  try {
+    for (const [role, tabs] of Object.entries({
+      Admin: ["Home","Projects","Work Packages","BOQ & Costs","Selections & Allowances","Material Orders","Inventory","Delivery Risks","Variations & Claims","Payroll & Timesheets","Schedule","Messages","Attendance","Employees","Assignments","Site Instructions","Clock In / Out","Attendance Exceptions","Shifts","Leave","Leave Approvals","Daily Logs","Progress","Sites","Equipment","Inbox","Drawings & Documents","Submittals","RFIs","Inspections","Non-Conformances","Field Notes","Snags","Commissioning","Handover","Risks","Actions","Decisions","Profile","Setup","Companies","Users","Activity History"],
+      Client: ['Executive Summary','Selections & Approvals','Master Programme','Site Progress','Published Documents','Client Clarifications'],
+      Subcontractor: ['Work packages','Tasks','Technical queries','Site Progress','Change requests'],
+      Worker: ['Today','Punch Clock','Tasks','Instructions','Leave']
+    })) {
+      const username = 'fixture' + role.toLowerCase();
+      const account = await request('users', admin, { username, name: role + ' Tester', role, password, project_ids: [id] });
+      if (role === 'Worker') {
+        const fixture = await request('workers', admin, {project_id:id, name:'Fixture', user_id:account.id, site_id:site.id});
+        await request('worker_assignments',admin,{project_id:id,worker_id:fixture.id,site_id:site.id});
+      }
+      const page = await browser.newPage({viewport: role === 'Worker' ? {width:390,height:844} : {width:1440,height:950}});
+      page.setDefaultTimeout(3000);
+      let current = role;
+      page.on('pageerror', err => failures.push([current,err.message.slice(0,100)]));
+      page.on('response', r => {
+        if (r.status()>=400 && r.url().startsWith(base)) { failures.push([role,current,r.status(),new URL(r.url()).pathname]); console.log('HTTP',role,current,r.status(),new URL(r.url()).pathname); }
+      });
+      await page.goto(base.slice(0,-4));
+      await page.locator('#mep-login-username').fill(username);
+      await page.locator('#mep-login-password').fill(password);
+      await page.locator('button[type=submit]').click();
+      await page.locator('#mep-login-username').waitFor({state:'hidden',timeout:8000});
+      if (await page.locator('input[autocomplete=new-password]').count()) {
+        await page.locator('input[autocomplete=current-password]').fill(password);
+        await page.locator('input[autocomplete=new-password]').fill('Next!' + crypto.randomUUID());
+        await page.locator('button[type=submit]').click();
+      }
+      await delay(700);
+      console.log('START',role,(await page.locator('body').innerText()).slice(0,95));
+      for (const label of tabs) {
+        current = label;
+        try {
+          if (role === 'Admin') {
+            await page.locator('[title="Jump to module (Ctrl+K)"]').click();
+            const palette = page.locator('[aria-label="Module Command Palette"]');
+            await palette.getByText(label,{exact:true}).first().click();
+            await page.locator('[aria-label=Breadcrumb]').getByText(label,{exact:true}).waitFor();
+          } else if (role==='Worker') {
+            await page.locator('nav').getByRole('button',{name:label,exact:true}).click();
+            if(label==='Punch Clock') await page.getByText('PUNCH IN',{exact:true}).first().waitFor();
+          } else await page.getByRole('button',{name:label,exact:true}).first().click();
+          if(role==='Subcontractor' && ['Technical queries','Change requests'].includes(label)) {
+            await page.getByRole('button',{name:label==='Technical queries'?'New query':'New request',exact:true}).click();
+            await page.getByLabel('Subject').fill('Review '+label);
+            await page.getByLabel('Details').fill('Fixture');
+            await page.getByRole('button',{name:'Submit',exact:true}).click();
+            await page.locator('summary').filter({hasText:'Review '+label}).waitFor();
+            console.log('PASS submit', label);
+          }
+          await delay(350);
+          const body = await page.locator('body').innerText();
+          if (/something went wrong|unexpected application error|application crashed/i.test(body)) throw Error('Crash');
+          console.log('PANEL',role,label,'heading:',(await page.locator('h1,h2').allTextContents()).slice(-2).join(' ').slice(0,100), 'overflow:',await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2));
+          if (role === 'Admin' && label === 'Assignments') {
+            await page.getByText('New Assignment',{exact:true}).click();
+            await page.getByRole('dialog').getByLabel('Worker',{exact:true}).waitFor();
+            await page.keyboard.press('Escape');
+          }
+          if (role === 'Admin' && label === 'Messages') {
+            await page.setViewportSize({width:390,height:844});
+            await page.getByText('Delivery',{exact:true}).first().click();
+            await page.locator('#reply-box').fill('Unsaved draft');
+            await page.getByText('Back to conversations').click();
+            await page.getByText('Team',{exact:true}).last().click();
+            assert.equal(await page.locator('#reply-box').inputValue(), '');
+            await page.getByText('Back to conversations').click();
+            await page.getByText('Delivery',{exact:true}).first().click();
+            assert.equal(await page.locator('#reply-box').inputValue(), 'Unsaved draft');
+            console.log('PASS mobile conversation switch');
+          }
+          if (role==='Client' && label==='Published Documents') await page.getByText('Download',{exact:true}).first().waitFor();
+        } catch (e) {
+          failures.push([role,label,e.message.slice(0,130)]);
+          console.log('FAILED',role,label,e.message.slice(0,650));
+          await page.keyboard.press('Escape');
+          if (failures.length > 6) break;
+        } finally {
+          if (role === 'Admin') await page.setViewportSize({width:1440,height:950});
+        }
+      }
+      await page.close();
+    }
+  } finally { await browser.close(); }
+  assert.deepEqual(failures, []);
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
