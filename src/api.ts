@@ -394,7 +394,7 @@ export const copilotApi = {
 // Selections & Allowances Management API
 export const selectionsApi = {
   getProjectSelections: (projectId: string) =>
-    api.get<{ categories: any[]; metrics: any }>(`/api/projects/${projectId}/selections`),
+    api.get<{ currency?: string; categories: any[]; metrics: any }>(`/api/projects/${projectId}/selections`),
   createCategory: (projectId: string, data: any) =>
     api.post<any>(`/api/projects/${projectId}/selections/categories`, data),
   updateCategory: (categoryId: string, data: any) =>

@@ -575,8 +575,8 @@ function AppShell() {
       case 'actions': return <div className="space-y-6"><ProjectActionsRegister projectId={selectedProject} /></div>;
       case 'decisions': return <div className="space-y-6"><ProjectDecisionsRegister projectId={selectedProject} /></div>;
       case 'octo-inbox': return <OctoInbox projectId={selectedProject} isAdmin={user?.role === 'Admin'} />;
-      case 'updates': return <ProjectUpdatesPage navigate={navigate} />;
-      case 'progress': return <ProjectUpdatesPage navigate={navigate} />;
+      case 'updates': return <ProjectUpdatesPage key={page} navigate={navigate} initialCategory="Daily Site Log" />;
+      case 'progress': return <ProjectUpdatesPage key={page} navigate={navigate} initialCategory="Progress Milestone" />;
       case 'workforce': return <WorkforceDashboardPage />;
       case 'sites': return <SitesPage navigate={navigate} />;
       case 'site-detail': return <SiteDetailPage siteId={pageParam} navigate={navigate} />;
@@ -4137,13 +4137,15 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
 }
 
 // ─── Project Updates Page (Live Feed) ──────────────────────────────────────────
-function ProjectUpdatesPage({ navigate }: { navigate: (page: Page, param?: string) => void }) {
+function ProjectUpdatesPage({ navigate, initialCategory = 'All' }: { navigate: (page: Page, param?: string) => void; initialCategory?: string }) {
   const { projects, selectedProject, setSelectedProject, reload } = useProject();
   const { user } = useAuth();
   const { addToast } = useToast();
   const [updates, setUpdates] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [categoryFilter, setCategoryFilter] = useState(initialCategory);
+  const [failed, setFailed] = useState(false);
+  const requestId = useRef(0);
   const [tradeFilter, setTradeFilter] = useState('All');
   const [showModal, setShowModal] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
@@ -4151,12 +4153,12 @@ function ProjectUpdatesPage({ navigate }: { navigate: (page: Page, param?: strin
   // Form State
   const [projectId, setProjectId] = useState(selectedProject || (projects[0]?.id ?? ''));
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('Progress Milestone');
-  const [trade, setTrade] = useState('HVAC');
+  const [category, setCategory] = useState(initialCategory === 'All' ? 'General' : initialCategory);
+  const [trade, setTrade] = useState('General');
   const [content, setContent] = useState('');
   const [progress, setProgress] = useState('');
   const [location, setLocation] = useState('');
-  const [weather, setWeather] = useState('Sunny');
+  const [weather, setWeather] = useState('');
   const [pinned, setPinned] = useState(false);
   const [attachment, setAttachment] = useState<string | null>(null);
 
@@ -4165,6 +4167,8 @@ function ProjectUpdatesPage({ navigate }: { navigate: (page: Page, param?: strin
   }, [selectedProject]);
 
   const loadUpdates = useCallback(async () => {
+    const request = ++requestId.current;
+    setFailed(false);
     setLoading(true);
     try {
       const params: Record<string, string> = {};
@@ -4172,13 +4176,15 @@ function ProjectUpdatesPage({ navigate }: { navigate: (page: Page, param?: strin
       if (categoryFilter !== 'All') params.category = categoryFilter;
       if (tradeFilter !== 'All') params.trade = tradeFilter;
       const data = await updatesApi.list(params);
-      setUpdates(Array.isArray(data) ? data : []);
+      if (request !== requestId.current) return;
+      if (!Array.isArray(data)) throw new Error('Invalid feed');
+      setUpdates(data);
     } catch (err: any) {
-      addToast('error', 'Failed to load updates');
+      if (request === requestId.current) { setFailed(true); setUpdates([]); }
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
-  }, [selectedProject, categoryFilter, tradeFilter, addToast]);
+  }, [selectedProject, categoryFilter, tradeFilter]);
 
   useEffect(() => {
     loadUpdates();
@@ -4248,13 +4254,13 @@ function ProjectUpdatesPage({ navigate }: { navigate: (page: Page, param?: strin
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Project Updates & Live Site Feed</h1>
-          <p className="text-gray-500 text-sm mt-0.5">Chronological site activity, milestone accomplishments, quality and safety logs</p>
+          <h1 className="text-2xl font-bold text-gray-900">{initialCategory === 'Daily Site Log' ? 'Daily Logs' : 'Site Progress'}</h1>
+
         </div>
         <div className="flex items-center gap-2">
           <button onClick={loadUpdates} className={btnSecondary}><RefreshCw size={14} />Refresh</button>
           {canPost && (
-            <button onClick={() => setShowModal(true)} className={btnPrimary}><Plus size={14} />Post Site Update</button>
+            <button onClick={() => { setCategory(categoryFilter === 'All' ? 'General' : categoryFilter); setShowModal(true); }} className={btnPrimary}><Plus size={14} />Post Site Update</button>
           )}
         </div>
       </div>
@@ -4294,8 +4300,10 @@ function ProjectUpdatesPage({ navigate }: { navigate: (page: Page, param?: strin
       {/* Updates Stream */}
       {loading ? (
         <div className="flex justify-center py-20"><Spinner size={32} /></div>
+      ) : failed ? (
+        <div role="alert">Could not load site updates. <button className={btnSecondary} onClick={loadUpdates}>Retry</button></div>
       ) : updates.length === 0 ? (
-        <EmptyState icon={TrendingUp} title="No updates found" subtitle="Publish a site update to notify project managers and stakeholders" />
+        <EmptyState icon={TrendingUp} title="No updates found" />
       ) : (
         <div className="space-y-4">
           {updates.map(u => (
@@ -4399,6 +4407,7 @@ function ProjectUpdatesPage({ navigate }: { navigate: (page: Page, param?: strin
             </FormField>
             <FormField label="Weather Condition">
               <select value={weather} onChange={e => setWeather(e.target.value)} className={selectCls}>
+                <option value="">Not recorded</option>
                 <option value="Sunny">Sunny (Normal)</option>
                 <option value="Cloudy">Cloudy</option>
                 <option value="Rainy">Rain / Wet</option>
@@ -4496,6 +4505,8 @@ export default function App() {
 
   const logout = useCallback(() => {
     clearToken();
+    setSelectedProject('');
+    setProjects([]);
     setUser(null);
   }, []);
 
@@ -4507,12 +4518,20 @@ export default function App() {
     }
   }, []);
 
+  const projectOwner = useRef<string | null>(null);
+  const projectsRequest = useRef(0);
   const loadProjects = useCallback(async () => {
-    if (!user || user.must_change_password) return;
+    const sequence = ++projectsRequest.current;
+    if (!user || user.must_change_password) { projectOwner.current = null; return; }
     try {
       const p = await projectsApi.list();
+      if (sequence !== projectsRequest.current) return;
       setProjects(p);
-      if (p.length > 0 && !selectedProject) {
+      const owner = user.user_id || user.id || user.username;
+      const firstLoad = projectOwner.current !== owner;
+      projectOwner.current = owner;
+      if (!p.length) setSelectedProject('');
+      else if (firstLoad || (selectedProject && !p.some((item: any) => item.id === selectedProject))) {
         const best = p.find((x: any) => Number(x.budget || 0) > 0 && !x.name.includes('Untitled')) || p[0];
         setSelectedProject(best.id);
       }

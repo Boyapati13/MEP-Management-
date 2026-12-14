@@ -95,6 +95,7 @@ export function registerSelectionsController(app: Express): void {
       const netVariance = totalSelected - totalAllowance;
 
       res.json({
+        currency: (db.prepare("SELECT currency FROM projects WHERE id=?").get(projectId) as any)?.currency || '',
         categories,
         metrics: {
           total_allowance: totalAllowance,
@@ -148,7 +149,7 @@ export function registerSelectionsController(app: Express): void {
       );
 
       writeAudit(req.user!.user_id, "selections", id, projectId, "CREATE_SELECTION_CATEGORY", null, {
-        details: `Created selection allowance category: ${name} (€${allowance_amount})`,
+        details: `Created selection allowance category: ${name} (${allowance_amount})`,
       });
 
       const created = rowToDict(db.prepare("SELECT * FROM selection_categories WHERE id = ?").get(id));
@@ -498,7 +499,7 @@ export function registerSelectionsController(app: Express): void {
       const coId = "co_sel_" + crypto.randomUUID().slice(0, 8);
       const coNumber = `VoR-SEL-${(category.boq_ref || category.name.slice(0, 4)).replace(/[^a-zA-Z0-9]/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
       const title = `Selection Upgrade: ${choice.title} over Allowance (${category.name})`;
-      const reason = `Client selected upgrade option '${choice.title}' (${choice.manufacturer || "Custom"}) exceeding original allowance of €${allowance.toLocaleString()} by €${variance.toLocaleString()}.`;
+      const reason = `Client selected upgrade option '${choice.title}' (${choice.manufacturer || "Custom"}) exceeding original allowance of ${allowance.toLocaleString()} by ${variance.toLocaleString()}.`;
       const today = new Date().toISOString().split("T")[0];
 
       db.prepare(`
@@ -512,7 +513,7 @@ export function registerSelectionsController(app: Express): void {
       db.prepare("UPDATE selection_categories SET change_order_id = ? WHERE id = ?").run(coId, categoryId);
 
       writeAudit(req.user!.user_id, "change_orders", coId, category.project_id, "CREATE_CHANGE_ORDER_FROM_SELECTION", null, {
-        details: `Generated change order ${coNumber} for €${variance} from selection overage`,
+        details: `Generated change order ${coNumber} for ${variance} from selection overage`,
       });
 
       const changeOrder = rowToDict(db.prepare("SELECT * FROM change_orders WHERE id = ?").get(coId));

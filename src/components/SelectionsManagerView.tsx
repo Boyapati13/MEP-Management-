@@ -105,6 +105,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
   const [isSignModalOpen, setIsSignModalOpen] = useState(false);
   const [signCategory, setSignCategory] = useState<Category | null>(null);
   const [signChoiceId, setSignChoiceId] = useState<string>('');
+  const [currency, setCurrency] = useState('');
   const canManage = ['Admin', 'ProjectManager', 'CommercialManager'].includes(user?.role);
   const canChoose = canManage || user?.role === 'Client';
   const signerName = user?.name || user?.user_id || '';
@@ -145,6 +146,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
     setMetrics(null);
     try {
       const data = await selectionsApi.getProjectSelections(projectId);
+      setCurrency(data.currency || '');
       setCategories(data.categories || []);
       setMetrics(data.metrics || null);
     } catch (err: any) {
@@ -238,7 +240,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
   async function handleCreateVariation(categoryId: string) {
     try {
       const res = await selectionsApi.createVariation(categoryId);
-      addToast('success', `Generated Change Order ${res.change_order?.number} for €${res.variance.toLocaleString()}`);
+      addToast('success', `Generated Change Order ${res.change_order?.number} for ${currency} ${res.variance.toLocaleString()}`);
       await loadData();
     } catch (err: any) {
       addToast('error', err?.message || 'Failed to generate variation');
@@ -322,7 +324,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
               Total Allowances Budget
             </span>
             <div className="text-xl sm:text-2xl font-bold font-mono text-slate-900 dark:text-slate-100">
-              €{metrics.total_allowance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {currency} {metrics.total_allowance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
             <span className="text-[10px] text-slate-500 mt-1 block">Contract baseline limit</span>
           </div>
@@ -333,7 +335,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
               Total Selected Cost
             </span>
             <div className="text-xl sm:text-2xl font-bold font-mono text-blue-600 dark:text-blue-400">
-              €{metrics.total_selected.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {currency} {metrics.total_selected.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
             <span className="text-[10px] text-slate-500 mt-1 block">Active selections total</span>
           </div>
@@ -352,7 +354,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                   : 'text-slate-600 dark:text-slate-300'
               }`}
             >
-              {metrics.net_variance > 0 ? '+' : ''}€
+              {metrics.net_variance > 0 ? '+' : ''}{currency} 
               {metrics.net_variance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
             <span className="text-[10px] font-semibold mt-1 block">
@@ -549,14 +551,14 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                   <div className="text-right">
                     <span className="text-[10px] font-bold uppercase text-slate-400 block">Baseline Allowance</span>
                     <span className="text-sm font-bold font-mono text-slate-700 dark:text-slate-300">
-                      €{category.allowance_amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      {currency} {category.allowance_amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                     </span>
                   </div>
 
                   <div className="text-right">
                     <span className="text-[10px] font-bold uppercase text-slate-400 block">Selected Option</span>
                     <span className="text-sm font-bold font-mono text-blue-600 dark:text-blue-400">
-                      €{category.selected_amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      {currency} {category.selected_amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                     </span>
                   </div>
 
@@ -571,7 +573,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                           : 'text-slate-500'
                       }`}
                     >
-                      {category.variance > 0 ? '+' : ''}€
+                      {category.variance > 0 ? '+' : ''}{currency} 
                       {category.variance.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                     </span>
                   </div>
@@ -606,7 +608,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                     <AlertTriangle size={15} className="text-amber-500 flex-shrink-0" />
                     <span>
                       Selected specification exceeds allowance by{' '}
-                      <strong className="font-bold font-mono">€{category.variance.toLocaleString()}</strong>.
+                      <strong className="font-bold font-mono">{currency} {category.variance.toLocaleString()}</strong>.
                     </span>
                   </div>
                   {canManage && category.status === 'Approved' && (
@@ -734,10 +736,10 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                         <div className="pt-3 border-t border-slate-100 dark:border-slate-700/60 mt-2">
                           <div className="flex items-center justify-between mb-1">
                             <span className="text-[10px] text-slate-400 font-medium">
-                              {choice.quantity} {choice.quantity > 1 ? `x €${choice.unit_price}` : ''} Total Price:
+                              {choice.quantity} {choice.quantity > 1 ? `x ${currency} ${choice.unit_price}` : ''} Total Price:
                             </span>
                             <span className="text-sm font-bold font-mono text-slate-900 dark:text-slate-100">
-                              €{choice.total_price.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                              {currency} {choice.total_price.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                             </span>
                           </div>
 
@@ -752,7 +754,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
                                   : 'text-slate-500'
                               }`}
                             >
-                              {choiceVariance > 0 ? '+' : ''}€
+                              {choiceVariance > 0 ? '+' : ''}{currency} 
                               {choiceVariance.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                             </span>
                           </div>
@@ -835,7 +837,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
 
                 <div>
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1 block">
-                    Allowance Budget (€) *
+                    Allowance Budget {currency && ' (' + currency + ')'} *
                   </label>
                   <input
                     type="number"
@@ -953,7 +955,7 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1 block">
-                    Unit Price (€)
+                    Unit Price {currency && ' (' + currency + ')'}
                   </label>
                   <input
                     type="number"
