@@ -39,12 +39,13 @@ export function clearToken() {
   localStorage.removeItem('mep_token');
 }
 
-async function request<T>(method: string, path: string, body?: any): Promise<T> {
+async function request<T>(method: string, path: string, body?: any, signal?: AbortSignal): Promise<T> {
   const token = getToken();
   const baseUrl = getApiBaseUrl();
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const res = await fetch(baseUrl + path, {
     method,
+    signal,
     headers: {
       ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -97,7 +98,7 @@ export const api = {
 export const authApi = {
   login: (username: string, password: string) =>
     api.post<{ token: string; user: any }>('/api/auth/login', { username, password }),
-  me: () => api.get<any>('/api/me'),
+  me: (signal?: AbortSignal) => request<any>('GET', '/api/me', undefined, signal),
   changePassword: (current: string, next: string) =>
     api.put<{ ok: boolean }>('/api/me/password', { current_password: current, new_password: next }),
 };

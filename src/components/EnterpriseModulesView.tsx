@@ -4580,7 +4580,6 @@ const RisksAndMatrixWorkspace: React.FC<{ selectedProject: string }> = ({ select
             5x5 Risk Governance
           </span>
           <h1 className="text-2xl font-bold text-slate-900 mt-1">Project Risk Register &amp; Heat Matrix</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Proactive identification and mitigation of technical, commercial, and programme risks.</p>
         </div>
         <button
           onClick={() => setShowAdd(true)}
@@ -4914,11 +4913,7 @@ const WorkflowRegisterWorkspace: React.FC<{
     <div className="space-y-6">
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
-            {meta.badge}
-          </span>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">{meta.title}</h1>
-          <p className="text-sm text-slate-500 mt-0.5">{meta.subtitle}</p>
+          <h1 className="text-2xl font-bold text-slate-900">{meta.title}</h1>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -6153,13 +6148,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
     <div className="space-y-4">
       <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200">
-            Identity &amp; 2-Tier Tenant Access Control
-          </span>
-          <h1 className="text-lg font-bold text-slate-900 mt-1">Users, Authorized Main Admins &amp; 8-Role RBAC Matrix</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Step 1: Our Company grants Main Admin permission by Email ID → Step 2: Main Admin creates accounts for Employees, Clients/Employers &amp; Subcontractors.
-          </p>
+          <h1 className="text-lg font-bold text-slate-900">Users</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
@@ -6482,11 +6471,7 @@ const AuditTrailWorkspace: React.FC<{ selectedProject: string }> = ({ selectedPr
     <div className="space-y-4">
       <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300">
-            Compliance &amp; Forensics
-          </span>
-          <h1 className="text-lg font-bold text-slate-900 mt-1">Immutable Enterprise Audit Trail</h1>
-          <p className="text-xs text-slate-500 mt-0.5">Chronological ledger of all project mutations, status transitions, and security events ({filtered.length} entries).</p>
+          <h1 className="text-lg font-bold text-slate-900">Activity history</h1>
         </div>
         <div className="flex items-center gap-2">
           <div className="relative">

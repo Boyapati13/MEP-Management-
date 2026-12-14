@@ -14,7 +14,7 @@ import {
   UserCheck, TrendingUp, Layers, Home, Zap, Shield, Activity,
   BookOpen, Briefcase, MoreVertical, Check, RotateCcw, Send,
   ThumbsUp, ThumbsDown, Coffee, Plane, Stethoscope, Star,
-  ChevronLeft, Upload, Map, Cpu, Package, HardHat, Grid,
+  ChevronLeft, Upload, Map, Cpu, Package, Grid,
   PieChart, Sun, Moon, ChevronUp, Pin, Image as ImageIcon, CheckSquare, Folder, Trash2,
   Smartphone, Sparkles, FileCheck2
 } from 'lucide-react';
@@ -1470,7 +1470,7 @@ function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Employee Registration &amp; Workforce</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Register site employees, assign geofenced work sites, and issue mobile attendance logins.</p>
+
         </div>
         <button onClick={() => setShowCreate(true)} className={btnPrimary}><Plus size={16} />Register Employee</button>
       </div>
@@ -1792,7 +1792,7 @@ function WorkerProfilePage({ workerId, navigate }: { workerId: string; navigate:
         <Card className="overflow-hidden">
           <div className="px-5 py-4 border-b border-gray-100">
             <h3 className="font-semibold text-gray-800">Task &amp; BOQ Cost-Code Man-Hour Allocations</h3>
-            <p className="text-xs text-gray-500">Tracks productive labor hours charged against Work Packages, Tasks, and BOQ items</p>
+
           </div>
           {(!profile.time_allocations?.length) ? (
             <EmptyState icon={Clock} title="No cost-code allocations" subtitle="Allocated man-hours appear here once logged against tasks or BOQ items" />
@@ -3248,8 +3248,8 @@ function ProjectsPage({ navigate }: { navigate: (page: Page, param?: string) => 
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Projects Portfolio</h1>
-          <p className="text-gray-500 text-sm mt-0.5">Manage all active MEP jobs, contracts, schedules, and site operations</p>
+          <h1 className="text-2xl font-bold text-gray-900">Projects</h1>
+
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button onClick={loadProjects} className={btnSecondary}><RefreshCw size={14} />Refresh</button>
@@ -3257,40 +3257,15 @@ function ProjectsPage({ navigate }: { navigate: (page: Page, param?: string) => 
             <>
               <button
                 onClick={() => setShowContractorDocModal(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-sm font-semibold rounded-xl hover:from-blue-700 hover:to-indigo-700 transition-all shadow-md shadow-blue-200"
+                className={btnSecondary}
               >
-                <Sparkles size={14} />
+                <Upload size={14} />
                 Upload Contractor Document
               </button>
               <button onClick={handleOpenCreate} className={btnPrimary}><Plus size={14} />New Project</button>
             </>
           )}
         </div>
-      </div>
-
-      {/* Contractor Document Ingestion Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 rounded-3xl p-5 text-white shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-blue-800/40">
-        <div className="flex items-start gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center flex-shrink-0">
-            <Sparkles className="text-blue-300" size={22} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-bold text-base text-white">Smart Contractor Document Ingestion</h3>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/30 text-blue-200 border border-blue-400/30">Auto-Update Portal</span>
-            </div>
-            <p className="text-xs text-blue-200 mt-1 max-w-2xl">
-              Upload a contractor contract, subcontract agreement, or scope specification. The system automatically parses all project metadata, decomposes trade work packages, schedules execution milestones, links the contractor, and verifies every update automatically.
-            </p>
-          </div>
-        </div>
-        <button
-          onClick={() => setShowContractorDocModal(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-500 hover:bg-blue-400 text-white font-bold rounded-xl transition-all shadow-md shadow-blue-500/20 text-xs whitespace-nowrap"
-        >
-          <Upload size={14} />
-          Upload Contractor Document
-        </button>
       </div>
 
       {/* Filters and View Toggles */}
@@ -3727,7 +3702,7 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
                 >
                   {[
                     { label: 'Refresh project data', icon: RefreshCw, onClick: loadProjectDetails },
-                    { label: 'Auto-update from contractor doc', icon: Sparkles, onClick: () => setShowContractorDocModal(true) },
+                    { label: 'Import contractor document', icon: Sparkles, onClick: () => setShowContractorDocModal(true) },
                     { label: '5×5 Risk heat map', icon: AlertTriangle, onClick: () => setShowRiskMatrix(true) },
                     { label: 'Documents & contract', icon: Folder, onClick: () => setActiveTab('documents') },
                   ].map(item => {
@@ -4461,8 +4436,8 @@ function GenericPage({ page }: { page: string }) {
     <div className="flex flex-col items-center justify-center py-24 text-gray-300">
       <Layers size={64} className="mb-4 opacity-30" />
       <h2 className="text-xl font-semibold text-gray-500 capitalize">{page.replace(/-/g, ' ')}</h2>
-      <p className="text-sm text-gray-400 mt-2">This module is fully implemented in the server API.</p>
-      <p className="text-xs text-gray-300 mt-1">UI screens for legacy modules are accessible via the existing API endpoints.</p>
+
+
     </div>
   );
 }
@@ -4500,7 +4475,7 @@ function ToastProvider({ children }: { children: ReactNode }) {
 // ─── Root App ─────────────────────────────────────────────────────────────────
 export default function App() {
   const [user, setUser] = useState<any | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [checkingSession, setCheckingSession] = useState(() => Boolean(getToken()));
   const [projects, setProjects] = useState<any[]>([]);
   const [selectedProject, setSelectedProject] = useState('');
 
@@ -4512,11 +4487,26 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (getToken()) {
-      authApi.me().then(u => { setUser(u); }).catch(() => clearToken()).finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
+    const token = getToken();
+    if (!token) return;
+
+    const controller = new AbortController();
+    let active = true;
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    authApi.me(controller.signal).then(profile => {
+      if (active && getToken() === token) setUser(profile);
+    }).catch(() => {
+      if (active && getToken() === token) clearToken();
+    }).finally(() => {
+      window.clearTimeout(timeout);
+      if (active) setCheckingSession(false);
+    });
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
 
   const projectOwner = useRef<string | null>(null);
@@ -4542,17 +4532,11 @@ export default function App() {
   useEffect(() => { loadProjects(); }, [loadProjects]);
   useRealtimeRefresh(loadProjects, { modules: ['projects'], enabled: Boolean(user && !user.must_change_password) });
 
-  if (loading) {
+  if (checkingSession) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="w-16 h-16 bg-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-            <HardHat size={28} className="text-white" />
-          </div>
-          <Spinner size={28} />
-          <p className="text-gray-400 text-sm mt-3">Loading MEP Platform...</p>
-        </div>
-      </div>
+      <main className="min-h-screen flex items-center justify-center bg-slate-950 text-white">
+        <div role="status" aria-label="Checking session"><Spinner size={24} /></div>
+      </main>
     );
   }
 
