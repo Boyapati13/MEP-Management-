@@ -4717,8 +4717,7 @@ const InspectionsAndNcrsWorkspace: React.FC<{ selectedProject: string }> = ({ se
           Non-Conformance Reports (NCRs)
         </button>
       </div>
-      <WorkflowRegisterWorkspace moduleKey={tab} selectedProject={selectedProject} />
-          currency={currency}
+      <WorkflowRegisterWorkspace moduleKey={tab} selectedProject={selectedProject} currency="" />
     </div>
   );
 };
