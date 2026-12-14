@@ -74,6 +74,66 @@ try {
   const answer = await request('copilot/ask', client, { project_id: id, question: 'Show project dates' });
   assert.match(answer.reply, /Panel test/);
   console.log('PASS project assistant');
+  const { chromium } = await import('playwright-core');
+  const browser = await chromium.launch({ channel: 'chrome' });
+  const errors = [];
+  const labels = ["Home","Projects","Work Packages","BOQ & Costs","Selections & Allowances","Material Orders","Inventory","Delivery Risks","Variations & Claims","Payroll & Timesheets","Schedule","Messages","Attendance","Employees","Assignments","Site Instructions","Clock In / Out","Attendance Exceptions","Shifts","Leave","Leave Approvals","Daily Logs","Progress","Sites","Equipment","Inbox","Drawings & Documents","Submittals","RFIs","Inspections","Non-Conformances","Field Notes","Snags","Commissioning","Handover","Risks","Actions","Decisions","Profile","Setup","Companies","Users","Activity History"];
+  const second = await request('projects',admin,{name:'Second site',status:'Active',start_date:'2026-01-01',end_date:'2026-12-31'});
+  async function walk(role) {
+    const username = 'fixture' + role.toLowerCase();
+    await request('users',admin,{username, name:role+' Tester', role, password, project_ids:[id,second.id]});
+    const token = await login(username);
+    await request('me/password',token,{current_password:password,new_password:'Next!'+crypto.randomUUID()},'PUT');
+    const page = await browser.newPage({viewport:{width:1440,height:950}});
+    page.setDefaultTimeout(4500);
+    let current = 'Home';
+    page.on('pageerror', err => {console.log('ERROR',role,current,err.message.slice(0,120));errors.push([role,current,'crash']);});
+    page.on('response', r => {if (r.status()>=400 && r.url().startsWith(base)) {
+      console.log('HTTP',role,current,r.status(),new URL(r.url()).pathname);
+      errors.push([role,current,r.status()]);
+    }});
+    await page.addInitScript(tok=>localStorage.setItem('mep_token',tok),token);
+    const open = async label=>{
+      current = label;
+      await page.locator('[title="Jump to module (Ctrl+K)"]').click();
+      await page.locator('[aria-label="Module Command Palette"]').getByText(label,{exact:true}).first().click();
+      await page.locator('[aria-label=Breadcrumb]').getByText(label,{exact:true}).waitFor();
+    };
+    const selector = page.locator('#sidebar-project-select');
+    const url = base.slice(0,-4);
+    await page.route('**/api/projects',route=>route.fulfill({json:[]}));
+    await page.goto(url);
+    await open('Work Packages');
+    await delay(800);
+    console.log('CHECK',role,'empty projects', (await page.locator('body').innerText()).slice(-155).replaceAll('\n',' '));
+    await page.unroute('**/api/projects');
+    await page.reload();
+    await selector.selectOption(id);
+    let count = 0;
+    for(const label of labels){
+      if(role==='ProjectManager' && label==='Activity History')continue;
+      try{
+        await open(label);
+        await delay(330);
+        let body = await page.locator('body').innerText();
+        if (/Loading[. …]|animate-spin/i.test(body) || await page.locator('main .animate-spin').count()) {
+          await delay(1200);
+          body = await page.locator('body').innerText();
+        }
+        if (/Workspace View Interrupted|something went wrong|unexpected application error|application crashed|Loading[. …]/i.test(body) || await page.locator('main .animate-spin').count()) throw Error('Contents stalled: '+body.slice(-140).replaceAll('\n',' '));
+        if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2)) throw Error('overflow');
+        console.log('VIEW',role,label,(await page.locator('h1,h2').allTextContents()).join(' ').slice(0,74));
+        count++;
+      }catch(e){console.log('FAIL',role,label,e.message.slice(0,180));errors.push([role,label]);await page.keyboard.press('Escape');}
+    }
+    console.log('WALK',role,count);
+    // PACKAGE_SCENARIOS
+    await page.close();
+  }
+  try {
+    await Promise.all(['Admin','ProjectManager'].map(walk));
+    assert.deepEqual(errors,[]);
+  } finally { await browser.close(); }
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
