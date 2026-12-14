@@ -725,7 +725,7 @@ export function InternalLayout({
             </div>
           )}
           {activeDomain === 'commercial' ? <div className="commercial-view">
-            <nav aria-label="Commercial" className="flex gap-1 overflow-x-auto pb-2 mb-3">
+            <nav aria-label="Commercial" className="flex lg:hidden gap-1 overflow-x-auto pb-2 mb-3">
               {subRoutes.map(route => <button key={route.id} className="ops-tab whitespace-nowrap"
                 aria-current={route.id===activeRoute ? 'page' : undefined}
                 onClick={()=>onNavigate('commercial',route.id)}>{route.label}</button>)}

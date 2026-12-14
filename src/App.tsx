@@ -625,7 +625,7 @@ function AppShell() {
       case 'leave-balances': return <LeaveBalancesPage />;
       case 'attendance-exceptions': return <AttendanceExceptionsPage key={selectedProject} />;
       case 'shift-templates': return <ShiftTemplatesPage />;
-      case 'payroll': return <PayrollPeriodsPage navigate={navigate} />;
+      case 'payroll': return <PayrollPeriodsPage key={selectedProject} navigate={navigate} />;
       case 'payroll-detail': return <PayrollPeriodDetailPage periodId={pageParam} navigate={navigate} />;
       case 'punch-clock': return <PunchClockPage />;
       case 'setup-checklist': return <div className="space-y-6"><AdminSetupChecklist projectId={selectedProject} onNavigate={(r) => navigate(r as Page)} /></div>;
@@ -2588,14 +2588,21 @@ function PayrollPeriodsPage({ navigate }: { navigate: (p: Page, param?: string) 
   const { selectedProject } = useProject();
   const { addToast } = useToast();
   const [periods, setPeriods] = useState<any[]>([]);
+  const [periodFilter,setPeriodFilter] = useState('');
+  const [periodError,setPeriodError] = useState(false);
+  const visiblePeriods = periods.filter(p => !periodFilter || p.status === periodFilter);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({ period_name: '', period_start: '', period_end: '' });
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { setPeriods(await payrollApi.periods(selectedProject || undefined)); }
-    catch {} finally { setLoading(false); }
+    try {
+      const result = await payrollApi.periods(selectedProject || undefined);
+      if (!Array.isArray(result)) throw new Error();
+      setPeriods(result);
+      setPeriodError(false);
+    } catch { setPeriodError(true); } finally { setLoading(false); }
   }, [selectedProject]);
 
   useEffect(() => { load(); }, [load]);
@@ -2621,13 +2628,17 @@ function PayrollPeriodsPage({ navigate }: { navigate: (p: Page, param?: string) 
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">Payroll &amp; Timesheets</h1>
+      <div className="ops-tools">
+        <h1>Payroll &amp; Timesheets</h1>
+          <select className="ops-input" aria-label="Payroll status" value={periodFilter} onChange={event=>setPeriodFilter(event.target.value)}>
+            <option value="">All statuses</option>
+            {Array.from(new Set(periods.map(p=>String(p.status || '')).filter(Boolean))).sort().map(status=><option key={status}>{status}</option>)}
+          </select>
         <button onClick={() => setShowCreate(true)} className={btnPrimary}><Plus size={16} />New Period</button>
       </div>
       {loading ? <div className="flex justify-center py-10"><Spinner size={28} /></div> : (
         <Card className="overflow-hidden">
-          {!periods.length ? <EmptyState icon={DollarSign} title="No payroll periods" subtitle="Create your first payroll period" /> : (
+          {periodError ? <p role="alert">Could not load payroll. <button className="ops-tab" onClick={load}>Retry</button></p> : !periods.length ? <p className="p-6">No payroll periods</p> : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 border-b border-gray-100">
@@ -2636,7 +2647,7 @@ function PayrollPeriodsPage({ navigate }: { navigate: (p: Page, param?: string) 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {periods.map(p => (
+                  {visiblePeriods.map(p => (
                     <tr key={p.id} className="hover:bg-gray-50 cursor-pointer" onClick={() => navigate('payroll-detail', p.id)}>
                       <td className="px-5 py-3 font-medium text-gray-900">{p.period_name}</td>
                       <td className="px-5 py-3 text-gray-500 text-xs">{fmtDate(p.period_start)} – {fmtDate(p.period_end)}</td>

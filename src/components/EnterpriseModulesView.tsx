@@ -121,7 +121,7 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
     case 'procurement':
       return <ProcurementWorkspace key={selectedProject} selectedProject={selectedProject} currency={currency} />;
     case 'inventory':
-      return <InventoryWarehouseWorkspace selectedProject={selectedProject} />;
+      return <InventoryWarehouseWorkspace key={selectedProject} selectedProject={selectedProject} />;
     case 'documents':
     case 'drawings':
       return (
@@ -595,7 +595,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition-colors cursor-pointer"
             title="Generate formal A4 Draft BOQ valuation (PDF)"
           >
-            <Printer size={14} /> Draft BOQ valuation
+            <Printer size={14} /> Valuation PDF
           </button>
           <button
             onClick={exportCsv}
@@ -1264,13 +1264,13 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
             onClick={() => setShowAddMr(true)}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition-colors"
           >
-            <Plus size={15} /> Request Material from BOQ
+            <Plus size={15} /> Request material
           </button>
           <button
             onClick={() => setShowAddPo(true)}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-colors"
           >
-            <Plus size={15} /> Issue Purchase Order
+            <Plus size={15} /> New order
           </button>
         </div>
       </div>
@@ -1864,18 +1864,28 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ se
     unit_cost: 0,
   });
 
+  const [stockQuery,setStockQuery] = useState('');
+  const [stockFilter,setStockFilter] = useState('All');
+  const [stockError,setStockError] = useState(false);
+  const stockRequest = React.useRef(0);
   const load = useCallback(async () => {
+    const current = ++stockRequest.current;
     setLoading(true);
     try {
-      const qs = selectedProject && selectedProject !== 'ALL' ? `?project_id=${selectedProject}` : '';
-      const [invRes, mvRes] = await Promise.all([
-        api.get<any[]>(`/api/inventory${qs}`).catch(() => []),
-        api.get<any[]>(`/api/inventory/movements${qs}`).catch(() => []),
+      const qs = selectedProject && selectedProject !== 'ALL' ? '?project_id='+selectedProject : '';
+      const [invRes,mvRes] = await Promise.all([
+        api.get<any[]>('/api/inventory'+qs),
+        api.get<any[]>('/api/inventory/movements'+qs),
       ]);
-      setItems(Array.isArray(invRes) ? invRes : []);
-      setMovements(Array.isArray(mvRes) ? mvRes : []);
+      if (current !== stockRequest.current) return;
+      if (!Array.isArray(invRes) || !Array.isArray(mvRes)) throw new Error();
+      setItems(invRes);
+      setMovements(mvRes);
+      setStockError(false);
+    } catch {
+      if (current === stockRequest.current) setStockError(true);
     } finally {
-      setLoading(false);
+      if (current === stockRequest.current) setLoading(false);
     }
   }, [selectedProject]);
 
@@ -1932,8 +1942,12 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ se
     }
   };
 
-  const totalUnits = items.reduce((s, r) => s + Number(r.current_stock || 0), 0);
-  const lowStockCount = items.filter(r => r.low_stock || Number(r.current_stock || 0) <= Number(r.min_stock_level || 0)).length;
+  if (stockError) return <p role="alert">Could not load inventory. <button className="ops-tab" onClick={load}>Retry</button></p>;
+  const empty = (item:any) => Number(item.current_stock || 0) <= 0;
+  const low = (item:any) => item.low_stock || Number(item.current_stock || 0) <= Number(item.min_stock_level || 0);
+  const lowStockCount = items.filter(low).length;
+  const stockRows = items.filter(item => (stockFilter==='All' || (stockFilter==='Low stock' ? low(item) : empty(item))) &&
+    [item.sku,item.material,item.category,item.storage_location].some(x=>String(x || '').toLowerCase().includes(stockQuery.trim().toLowerCase())));
 
   return (
     <div className="space-y-6">
@@ -1998,8 +2012,8 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ se
           <div className="text-2xl font-bold text-slate-900 tabular-nums mt-1">{items.length}</div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-[11px] font-bold text-slate-500 uppercase">Total Units On Hand</div>
-          <div className="text-2xl font-bold text-blue-600 tabular-nums mt-1">{totalUnits.toLocaleString()}</div>
+          <div className="text-[11px] font-bold text-slate-500 uppercase">Out of stock</div>
+          <div className="text-2xl font-bold text-blue-600 tabular-nums mt-1">{items.filter(empty).length}</div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
           <div className="text-[11px] font-bold text-slate-500 uppercase">Low-Stock Alerts</div>
@@ -2013,8 +2027,9 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ se
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
-          <div className="px-5 py-4 border-b border-slate-200 font-bold text-slate-900 text-sm">
-            Site Store Stock Register
+          <div className="flex flex-wrap gap-2 p-3 items-center">
+            <input type="search" className="ops-input flex-1" value={stockQuery} aria-label="Search inventory" placeholder="Material, SKU or location" onChange={e=>setStockQuery(e.target.value)}/>
+            {['All','Low stock','Out of stock'].map(label=><button key={label} className="ops-tab" aria-pressed={stockFilter===label} onClick={()=>setStockFilter(label)}>{label}</button>)}
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
@@ -2029,11 +2044,11 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ se
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading && items.length === 0 ? (
                 <tr><td colSpan={5} className="py-10 text-center text-slate-400">Loading site inventory...</td></tr>
-              ) : items.length === 0 ? (
-                <tr><td colSpan={5} className="py-10 text-center text-slate-400">No inventory items yet. Receive materials on site or click Add Store Item.</td></tr>
-              ) : (
-                items.map(item => {
-                  const isLow = Number(item.current_stock || 0) <= Number(item.min_stock_level || 0);
+                ) : stockRows.length===0 ? (
+                  <tr><td colSpan={5} className="py-8 text-center">No matching items</td></tr>
+                ) : (
+                  stockRows.map(item => {
+                    const isLow = low(item);
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/70">
                       <td className="py-3.5 px-4">

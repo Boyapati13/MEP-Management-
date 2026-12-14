@@ -476,14 +476,14 @@ export function SelectionsManagerView({ projectId, addToast, user }: Props) {
       ) : filtered.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-12 text-center">
           <Sliders size={36} className="mx-auto text-slate-300 dark:text-slate-600 mb-3" />
-          <h3 className="text-base font-bold text-slate-800 dark:text-slate-200">No Selections Categories Found</h3>
+          <h3 className="text-base font-bold text-slate-800 dark:text-slate-200">No matching categories</h3>
           <div className="flex items-center justify-center gap-3">
             {canManage && (
             <button
               onClick={() => setIsCategoryModalOpen(true)}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors"
             >
-              Add New Category
+              Add category
             </button>)}
           </div>
         </div>
