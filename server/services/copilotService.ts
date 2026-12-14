@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { db } from "../db/connection";
-import { AuthenticatedUser } from "../middleware/auth";
+import { AuthenticatedUser, canAccessProject, canAccessRecord, canView } from "../middleware/auth";
 import { MEP_REFERENCE_KNOWLEDGE } from "../../mep_brain";
 import { extractDocumentText } from "./documentParserService";
 
@@ -73,24 +73,8 @@ const safeGet = (sql: string, ...params: any[]): any => {
  * Retrieve all projects accessible to the authenticated user, prioritized by data completeness.
  */
 export function getAccessibleProjects(user?: AuthenticatedUser): any[] {
-  let projects: any[] = [];
-  const role = (user?.role || "").toLowerCase();
-  const userId = user?.user_id || (user as any)?.id;
-
-  if (!user || role === "admin" || role === "superadmin" || role === "projectmanager" || role === "commercialmanager" || role === "consultant" || role === "client") {
-    projects = safeAll("SELECT * FROM projects");
-  } else if (userId) {
-    projects = safeAll(`
-      SELECT p.* FROM projects p
-      JOIN project_memberships pm ON p.id = pm.project_id
-      WHERE pm.user_id = ? AND pm.active = 1
-    `, userId);
-    if (projects.length === 0) {
-      projects = safeAll("SELECT * FROM projects");
-    }
-  } else {
-    projects = safeAll("SELECT * FROM projects");
-  }
+  if (!user) return [];
+  const projects = safeAll("SELECT * FROM projects").filter(p => canAccessProject(user, p.id));
 
   // Score projects by completeness (packages + tasks + documents + non-untitled)
   return projects.sort((a, b) => {
@@ -157,10 +141,11 @@ export function matchProjectFromQuery(query: string, projects: any[]): any | nul
  */
 export function getProjectCopilotContext(projectId?: string, user?: AuthenticatedUser, query?: string): CopilotProjectContext | null {
   const accessibleProjects = getAccessibleProjects(user);
-  if (accessibleProjects.length === 0) return null;
+  if (!user || !["Admin", "ProjectManager", "CommercialManager"].includes(user.role) || !accessibleProjects.length) return null;
+  if (projectId && projectId.toLowerCase() !== "all" && !accessibleProjects.some(p => p.id === projectId)) return null;
 
   // Check if query explicitly mentions a project
-  if (query) {
+  if (query && (!projectId || projectId.toLowerCase() === "all")) {
     const matched = matchProjectFromQuery(query, accessibleProjects);
     if (matched) {
       projectId = matched.id;
@@ -590,8 +575,7 @@ export function searchDocumentsAndDrawings(
       String(doc.category || "").toLowerCase().includes("drawing") ||
       String(doc.category || "").toLowerCase().includes("plan") ||
       String(doc.category || "").toLowerCase().includes("schematic") ||
-      String(doc.category || "").toLowerCase().includes("schedule") ||
-      String(doc.document_number || "").startsWith("2618-");
+      String(doc.category || "").toLowerCase().includes("schedule");
 
     const docCode = doc.document_number || doc.category || "DOC";
     const docTitle = doc.name || doc.attachment_name || "Project Document";
@@ -1128,7 +1112,6 @@ export function generateDeterministicCopilotAnswer(question: string, ctx: Copilo
     q.includes("trunking") ||
     q.includes("vrf") ||
     q.includes("cassette") ||
-    q.includes("2618-") ||
     q.includes("m-hvac") ||
     q.includes("boardroom") ||
     q.includes("server room");
@@ -1150,8 +1133,7 @@ export function generateDeterministicCopilotAnswer(question: string, ctx: Copilo
           String(d.category || "").toLowerCase().includes("drawing") ||
           String(d.category || "").toLowerCase().includes("plan") ||
           String(d.category || "").toLowerCase().includes("schematic") ||
-          String(d.category || "").toLowerCase().includes("schedule") ||
-          String(d.document_number || "").startsWith("2618-")
+          String(d.category || "").toLowerCase().includes("schedule")
       );
       const contractDocs = ctx.documents.filter(d => !drawingsList.includes(d));
 
@@ -1309,22 +1291,29 @@ export async function answerCopilotQuestion(
   const userQuery = body.question || body.message || (Array.isArray(body.messages) && body.messages.length > 0 ? (body.messages[body.messages.length - 1].content || body.messages[body.messages.length - 1].text) : "") || "Provide a summary of this project";
   const requestedProjectId = body.project_id || body.context?.project_id;
 
-  // Ensure any PDFs, drawings, or documents without extracted_text are indexed first
-  await ensureProjectDocumentsExtracted(requestedProjectId && requestedProjectId !== "all" && requestedProjectId !== "ALL" ? requestedProjectId : undefined);
+  // Portal and field roles receive only records they can view, without internal financial context.
+  if (!["Admin", "ProjectManager", "CommercialManager"].includes(user.role)) {
+    const projects = getAccessibleProjects(user).filter(p => !requestedProjectId ||
+      String(requestedProjectId).toLowerCase() === "all" || p.id === requestedProjectId);
+    let reply = "Select an accessible project.";
+    if (projects.length && /drawings?|documents?|specifications?/i.test(userQuery)) {
+      const docs = canView(user, "documents") ? projects.flatMap(p =>
+        safeAll("SELECT id, project_id, name, revision, visibility, uploaded_by, subcontractor_id FROM documents WHERE project_id=?", p.id)
+          .filter(doc => canAccessRecord(user, doc, "view", "documents") &&
+            (user.role !== "Client" || ["Client", "All"].includes(doc.visibility)))
+          .map(doc => [p.name, doc.name, doc.revision].filter(Boolean).join(" - "))) : [];
+      reply = docs.slice(0, 30).join("\n") || "No shared documents found.";
+    } else if (projects.length) {
+      reply = projects.map(p => [p.name, p.status, p.end_date].filter(Boolean).join(" - ")).join("\n");
+    }
+    return { reply, answer: reply, suggested_followups: ["List shared documents", "Show project dates"] };
+  }
 
   const projectContext = getProjectCopilotContext(requestedProjectId, user, userQuery);
 
   if (!projectContext) {
-    const genericAnswer = `### MEP Copilot Intelligence\n\nNo active project was found in the database. Please select a project from the top navigation bar or project portfolio.\n\nGeneral MEP guidance:\n- Verify drawing transmittals and specifications prior to installation.\n- Ensure all pressurized lines (chilled water, domestic water, fire fighting) undergo hydrostatic witness testing at 1.5x working pressure.`;
-    return {
-      reply: genericAnswer,
-      answer: genericAnswer,
-      suggested_followups: [
-        "How do I create a new project?",
-        "What are the standard MEP clearance rules?",
-        "Show me all active projects in the portfolio",
-      ]
-    };
+    const reply = "Select an accessible project.";
+    return { reply, answer: reply };
   }
 
   const p = projectContext.project;
@@ -1368,7 +1357,7 @@ You are embedded directly inside the active project: "${p.name}" (Code: ${p.code
 
 YOUR MISSION:
 Answer EVERY question about this project with exact, authoritative, and factually grounded details using the live database ground truth, uploaded engineering drawings, specifications, DB schedules, and material submittals below.
-Always cite exact Drawing Numbers (e.g. 2618-S-ELE-01, 2618-L-LTG-01, 2618-DB-DB1), Specification Sections, BOQ Item Numbers, and Material Submittal Numbers (e.g. MAT-2618-001) when answering technical or project questions.
+Always cite exact Drawing Numbers, Specification Sections, BOQ Item Numbers, and Material Submittal Numbers when answering technical or project questions.
 
 TOP MATCHED EXCERPTS FROM UPLOADED DOCUMENTS, DRAWINGS & MATERIAL SUBMITTALS FOR THIS QUERY:
 ${JSON.stringify(searchResults.excerpts, null, 2)}
@@ -1456,11 +1445,11 @@ ${MEP_REFERENCE_KNOWLEDGE}`;
   // Follow-up suggestions
   const suggestedFollowups: string[] = [];
   const qLower = userQuery.toLowerCase();
-  if (qLower.includes("drawing") || qLower.includes("document") || qLower.includes("spec") || qLower.includes("2618")) {
+  if (qLower.includes("drawing") || qLower.includes("document") || qLower.includes("spec")) {
     suggestedFollowups.push(
-      "What circuits and RCBOs are on Schedule 2618-DB-DB1?",
+      "Which distribution board schedules are available?",
       "What material submittals are approved for these drawings?",
-      "What luminaires and cables are specified on 2618-L-LTG-01?"
+      "Which drawings have been revised recently?"
     );
   } else if (qLower.includes("submittal") || qLower.includes("submitted") || qLower.includes("material")) {
     suggestedFollowups.push(

@@ -1263,32 +1263,6 @@ export function registerCommercialController(app: Express): void {
   });
 
   // --- DOCUMENT REVISION CONTROL & TRANSMITTALS ---
-  app.get("/api/documents/:id/revisions", authRequired, (req, res) => {
-    try {
-      const doc = db.prepare("SELECT * FROM documents WHERE id=?").get(req.params.id) as any;
-      if (!doc || !hasProjectAccess(req.user!, doc.project_id)) {
-        res.status(403).json({ error: "Access denied" });
-        return;
-      }
-      if (req.user!.role === "Client" && !["Client", "All"].includes(doc.visibility || "Internal")) {
-        res.status(403).json({ error: "Access denied" });
-        return;
-      }
-      if (req.user!.role === "Subcontractor") {
-        const isOwner = db.prepare("SELECT 1 FROM record_owners WHERE module='documents' AND record_id=? AND user_id=?").get(doc.id, req.user!.user_id);
-        const isAssigned = doc.subcontractor_id === req.user!.user_id;
-        if (!isOwner && !isAssigned) {
-          res.status(403).json({ error: "Access denied" });
-          return;
-        }
-      }
-      const rows = db.prepare("SELECT * FROM document_revisions WHERE document_id=? ORDER BY created_at DESC").all(req.params.id);
-      res.json(rows.map(rowToDict));
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
   app.post("/api/documents/:id/new-revision", authRequired, (req, res) => {
     try {
       const doc = db.prepare("SELECT * FROM documents WHERE id=?").get(req.params.id) as any;
@@ -1299,6 +1273,9 @@ export function registerCommercialController(app: Express): void {
       if (!hasProjectAccess(req.user!, doc.project_id) || !canEdit(req.user!, "documents")) {
         res.status(403).json({ error: "Permission denied" });
         return;
+      }
+      if (!canAccessRecord(req.user!, doc, "edit", "documents") || ["Client", "Worker", "Subcontractor"].includes(req.user!.role)) {
+        return res.status(403).json({ error: "Permission denied" });
       }
       const newRevisionCode = req.body?.new_revision_code || req.body?.revision;
       const changeSummary = req.body?.change_summary || req.body?.notes;
@@ -1730,6 +1707,17 @@ export function registerCommercialController(app: Express): void {
     }
   });
 
+  app.get("/api/projects/:id/client-documents/:documentId", authRequired, (req, res) => {
+    const { id, documentId } = req.params;
+    if (req.user!.role !== "Client" || !hasProjectAccess(req.user!, id)) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+    const file = db.prepare(`SELECT attachment_name, attachment_data FROM documents
+      WHERE id=? AND project_id=? AND visibility IN ('Client','All')`).get(documentId, id) as any;
+    if (!file?.attachment_data) return res.status(404).json({ error: "File unavailable" });
+    res.set("Cache-Control", "private, no-store").json(file);
+  });
+
   app.get("/api/projects/:id/client-summary", authRequired, (req: Request, res: Response) => {
     try {
       const projectId = req.params.id;
@@ -1768,7 +1756,7 @@ export function registerCommercialController(app: Express): void {
         : null;
 
       const publishedDocuments = db.prepare(
-        "SELECT id, name, category, revision, date_added, published_at FROM documents WHERE project_id=? AND visibility IN ('Client','All') ORDER BY published_at DESC"
+        "SELECT id, name, category, revision, date_added, published_at, CASE WHEN length(attachment_data)>0 THEN 1 ELSE 0 END AS has_file FROM documents WHERE project_id=? AND visibility IN ('Client','All') ORDER BY published_at DESC"
       ).all(projectId);
       const publishedChangeOrders = db.prepare(
         "SELECT id, number, title, cost_impact, schedule_impact_days, status, published_at FROM change_orders WHERE project_id=? AND visibility IN ('Client','All') ORDER BY published_at DESC"

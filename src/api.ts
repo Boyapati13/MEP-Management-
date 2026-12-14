@@ -407,12 +407,10 @@ export const selectionsApi = {
     api.put<any>(`/api/selections/choices/${choiceId}`, data),
   deleteChoice: (choiceId: string) =>
     api.delete<any>(`/api/selections/choices/${choiceId}`),
-  selectChoice: (categoryId: string, data: { choice_id: string; approved_by?: string; approval_notes?: string; signature_token?: string; lock_approval?: boolean }) =>
+  selectChoice: (categoryId: string, data: { choice_id: string; approval_notes?: string; lock_approval?: boolean }) =>
     api.post<any>(`/api/selections/categories/${categoryId}/select`, data),
   createVariation: (categoryId: string) =>
     api.post<any>(`/api/selections/categories/${categoryId}/create-variation`, {}),
-  seedDefaults: (projectId: string, force?: boolean) =>
-    api.post<any>(`/api/projects/${projectId}/selections/seed-defaults${force ? '?force=true' : ''}`, {}),
 };
 
 // Project Messages API (role-scoped channels, per-user read receipts)
@@ -440,7 +438,7 @@ export const messagesApi = {
   togglePin: (projectId: string, messageId: string) =>
     api.patch<any>(`/api/projects/${projectId}/messages/${messageId}/pin`, {}),
   getStats: (projectId: string) =>
-    api.get<{ total: number; unread: number; byChannel: { client: number; subcontractor: number; team: number } }>(`/api/projects/${projectId}/messages/stats`),
+    api.get<{ total: number; unread: number; byChannel: Record<string, { total: number; unread: number }> }>(`/api/projects/${projectId}/messages/stats`),
   delete: (projectId: string, messageId: string) =>
     api.delete<any>(`/api/projects/${projectId}/messages/${messageId}`),
 };

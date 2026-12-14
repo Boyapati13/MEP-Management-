@@ -1614,6 +1614,22 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
   // DRAWING REVISION CONTROL (NEW VERSION UPLOAD) & SITE MARKINGS ON DRAWINGS
   // =========================================================================
 
+  // Revisions and site notes contain internal details beyond the published file.
+  function drawingAllowed(req: Request, doc: any, action: "view" | "edit" | "delete") {
+    const user = req.user!;
+    return Boolean(doc?.project_id && !["Client", "Subcontractor", "Worker"].includes(user.role)
+      && hasProjectAccess(user, doc.project_id)
+      && canView(user, "documents") && (action === "view" || canEdit(user, "documents"))
+      && canAccessRecord(user, doc, action, "documents"));
+  }
+
+  function markingAllowed(req: Request, marking: any, action: "view" | "edit" | "delete") {
+    if (!marking) return false;
+    const doc = db.prepare("SELECT id, project_id, visibility, uploaded_by FROM documents WHERE id=? AND project_id=?")
+      .get(marking.document_id, marking.project_id);
+    return drawingAllowed(req, doc, action);
+  }
+
   // Get revision history + site markings for a specific drawing/document
   app.get("/api/documents/:id/revisions", authRequired, (req: Request, res: Response) => {
     try {
@@ -1623,6 +1639,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         res.status(404).json({ error: "Document or drawing not found" });
         return;
       }
+      if (!drawingAllowed(req, doc, "view")) return res.status(403).json({ error: "Drawing access denied" });
       let parsedMarkup: any = {};
       try {
         parsedMarkup = doc.markup_data ? (typeof doc.markup_data === "string" ? JSON.parse(doc.markup_data) : doc.markup_data) : {};
@@ -1663,6 +1680,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         res.status(404).json({ error: "Drawing not found" });
         return;
       }
+      if (!drawingAllowed(req, existing, "edit")) return res.status(403).json({ error: "Drawing access denied" });
       let parsedMarkup: any = {};
       try {
         parsedMarkup = existing.markup_data
@@ -1703,6 +1721,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         res.status(404).json({ error: "Drawing or document not found" });
         return;
       }
+      if (!drawingAllowed(req, existing, "edit")) return res.status(403).json({ error: "Drawing access denied" });
 
       const newRevision = String(req.body?.new_revision || req.body?.revision || req.body?.revision_code || "Rev B").trim();
       const changeSummary = String(req.body?.change_summary || req.body?.notes || `Updated to ${newRevision}`).trim();
@@ -1824,6 +1843,8 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
   app.get("/api/documents/:id/markings", authRequired, (req: Request, res: Response) => {
     try {
       const docId = String(req.params.id);
+      const doc = db.prepare("SELECT * FROM documents WHERE id=?").get(docId);
+      if (!drawingAllowed(req, doc, "view")) return res.status(403).json({ error: "Drawing access denied" });
       const rows = db
         .prepare("SELECT * FROM drawing_markings WHERE document_id = ? ORDER BY created_at ASC")
         .all(docId)
@@ -1846,7 +1867,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
       } else {
         rows = db.prepare("SELECT * FROM drawing_markings ORDER BY created_at DESC LIMIT 200").all().map(rowToDict);
       }
-      res.json(rows);
+      res.json(rows.filter(row => markingAllowed(req, row, "view")));
     } catch (err: any) {
       res.status(500).json({ error: err?.message || "Failed to fetch drawing markings" });
     }
@@ -1861,6 +1882,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         res.status(404).json({ error: "Drawing not found" });
         return;
       }
+      if (!drawingAllowed(req, doc, "edit")) return res.status(403).json({ error: "Drawing access denied" });
 
       const existingCount = (db.prepare("SELECT COUNT(*) as c FROM drawing_markings WHERE document_id = ?").get(docId) as any)?.c || 0;
       const pinNumber = req.body?.pin_number || `MK-${String(existingCount + 1).padStart(2, "0")}`;
@@ -1873,6 +1895,12 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
       const status = String(req.body?.status || "Installed / Verified");
       const progressPercent = Number(req.body?.progress_percent ?? (status === "Installed / Verified" ? 100 : 50));
       const linkedTaskId = req.body?.linked_task_id || null;
+      if (linkedTaskId) {
+        const task = db.prepare("SELECT * FROM tasks WHERE id=? AND project_id=?").get(linkedTaskId, doc.project_id);
+        if (!task || !canEdit(req.user!, "tasks") || !canAccessRecord(req.user!, task, "edit", "tasks")) {
+          return res.status(403).json({ error: "Cannot update this task" });
+        }
+      }
       const nowIso = new Date().toISOString();
       const actorName = req.user?.name || req.user?.user_id || "Site Supervisor";
       const markingId = `mk-${crypto.randomUUID().slice(0, 8)}`;
@@ -1977,6 +2005,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         res.status(404).json({ error: "Site marking not found" });
         return;
       }
+      if (!markingAllowed(req, existing, "edit")) return res.status(403).json({ error: "Drawing access denied" });
       const title = req.body?.title ?? existing.title;
       const description = req.body?.description ?? existing.description;
       const markingType = req.body?.marking_type ?? existing.marking_type;
@@ -2002,6 +2031,8 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
     try {
       const markingId = String(req.params.markingId);
       const existing = rowToDict(db.prepare("SELECT * FROM drawing_markings WHERE id = ?").get(markingId));
+      if (!existing) return res.status(404).json({ error: "Site marking not found" });
+      if (!markingAllowed(req, existing, "delete")) return res.status(403).json({ error: "Drawing access denied" });
       db.prepare("DELETE FROM drawing_markings WHERE id = ?").run(markingId);
       writeAudit(req.user!.user_id, "drawing_markings", markingId, existing?.project_id || "SYSTEM", "delete", existing || null, null);
       res.json({ deleted: true });

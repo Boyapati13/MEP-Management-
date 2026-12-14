@@ -92,7 +92,7 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
   const validProject = Boolean(projectId);
 
   const [me, setMe] = useState<{ id: string; name: string; role: string } | null>(null);
-  const [channels, setChannels] = useState<Channel[]>(['team', 'subcontractor', 'client']);
+  const [channels, setChannels] = useState<Channel[]>([]);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [threads, setThreads] = useState<Message[]>([]);
   const [stats, setStats] = useState<{ total: number; unread: number; byChannel: Record<string, any> }>({ total: 0, unread: 0, byChannel: {} });
@@ -104,7 +104,12 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
   const [loading, setLoading] = useState(false);
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [replyText, setReplyText] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const replyText = selectedId ? drafts[selectedId] || '' : '';
+  const [refresh, setRefresh] = useState(0);
+  const [memberError, setMemberError] = useState('');
+  const [replyError, setReplyError] = useState('');
+  const listRequest = useRef(0);
   const [sending, setSending] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
@@ -119,19 +124,23 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
 
   // Reset when project changes
   useEffect(() => {
-    setThreads([]); setReplies([]); setSelectedId(null); setActiveChannel('all'); setLoadError('');
+    let cancelled = false;
     if (!validProject) return;
     messagesApi.participants(projectId)
       .then(res => {
+        if (cancelled) return;
+        setMemberError('');
         setMe(res.me);
         setChannels(res.channels as Channel[]);
         setParticipants(res.participants);
       })
-      .catch((err: any) => setLoadError(err.message || 'Unable to load project messaging'));
-  }, [projectId, validProject]);
+      .catch((err: any) => { if (!cancelled) setMemberError(err.message || 'Unable to load project messaging'); });
+    return () => { cancelled = true; };
+  }, [projectId, validProject, refresh]);
 
   const loadThreads = useCallback(async () => {
     if (!validProject) return;
+    const request = ++listRequest.current;
     setLoading(true);
     try {
       const [list, s] = await Promise.all([
@@ -141,19 +150,22 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
         }),
         messagesApi.getStats(projectId),
       ]);
-      const rows = Array.isArray(list) ? list : [];
+      if (request !== listRequest.current) return;
+      if (!Array.isArray(list)) throw new Error('Unable to load messages');
+      const rows = list;
       setThreads(rows);
       setStats(s as any);
-      setSelectedId(prev => (prev && rows.some(r => r.id === prev) ? prev : rows[0]?.id ?? null));
+      setSelectedId(prev => (prev && rows.some(r => r.id === prev) ? prev : null));
       setLoadError('');
     } catch (err: any) {
+      if (request !== listRequest.current) return;
       setLoadError(err.message || 'Unable to load messages');
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   }, [projectId, validProject, activeChannel, debouncedSearch]);
 
-  useEffect(() => { loadThreads(); }, [loadThreads]);
+  useEffect(() => { loadThreads(); return () => { listRequest.current++; }; }, [loadThreads, refresh]);
 
   // Real-Time SSE synchronization for instant message & reply updates
   useEffect(() => {
@@ -161,12 +173,7 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
       const detail = e?.detail;
       if (!detail || !validProject) return;
       if (detail.module === 'project_messages' && (!detail.projectId || detail.projectId === projectId)) {
-        loadThreads();
-        if (selectedId) {
-          messagesApi.getReplies(projectId, selectedId)
-            .then(res => setReplies(res.replies || []))
-            .catch(() => {});
-        }
+        setRefresh(n => n + 1);
       }
     };
     window.addEventListener('mep-realtime-event', onRealtime as EventListener);
@@ -176,8 +183,9 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
   const active = useMemo(() => threads.find(t => t.id === selectedId) || null, [threads, selectedId]);
 
   useEffect(() => {
-    if (!validProject || !selectedId) { setReplies([]); return; }
+    if (!validProject || !selectedId || showMembers) { setReplies([]); return; }
     let cancelled = false;
+    setReplyError('');
     setLoadingReplies(true);
     messagesApi.getReplies(projectId, selectedId)
       .then(res => {
@@ -186,6 +194,7 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
         const wasUnread = threads.find(t => t.id === selectedId)?.is_unread;
         if (wasUnread) {
           messagesApi.markRead(projectId, selectedId).then(() => {
+            if (cancelled) return;
             setThreads(prev => prev.map(t => (t.id === selectedId ? { ...t, is_unread: 0 } : t)));
             setStats(prev => {
               const ch = threads.find(t => t.id === selectedId)?.channel;
@@ -195,14 +204,14 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
               }
               return { ...prev, unread: Math.max(0, prev.unread - 1), byChannel };
             });
-          }).catch(() => {});
+          }).catch(() => { if (!cancelled) setReplyError('Could not mark as read.'); });
         }
       })
-      .catch((err: any) => { if (!cancelled) addToast?.('error', err.message || 'Unable to load conversation'); })
+      .catch((err: any) => { if (!cancelled) setReplyError(err.message || 'Unable to load conversation'); })
       .finally(() => { if (!cancelled) setLoadingReplies(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, validProject, selectedId]);
+  }, [projectId, validProject, selectedId, showMembers, refresh, active?.is_unread, active?.last_reply_at]);
 
   useEffect(() => { streamEnd.current?.scrollIntoView({ block: 'end' }); }, [replies.length, selectedId]);
 
@@ -216,10 +225,9 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
     if (!active || !replyText.trim() || sending) return;
     setSending(true);
     try {
-      const rep = await messagesApi.reply(projectId, active.id, { body: replyText.trim() });
-      setReplies(prev => [...prev, rep]);
-      setReplyText('');
-      setThreads(prev => prev.map(t => (t.id === active.id ? { ...t, reply_count: t.reply_count + 1, last_reply_at: rep.created_at } : t)));
+      await messagesApi.reply(projectId, active.id, { body: replyText.trim() });
+      setDrafts(prev => ({ ...prev, [active.id]: '' }));
+      setRefresh(n => n + 1);
     } catch (err: any) {
       addToast?.('error', err.message || 'Reply could not be sent');
     } finally {
@@ -274,9 +282,7 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>
           <h1 className="text-xl font-semibold text-slate-900 dark:text-white">Messages</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Project correspondence by audience. {stats.unread > 0 ? `${stats.unread} unread.` : 'No unread conversations.'}
-          </p>
+          {!loadError && stats.unread > 0 && <p className="text-sm text-slate-500">{stats.unread} unread</p>}
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -288,7 +294,7 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
           </button>
           <button
             type="button"
-            onClick={loadThreads}
+            onClick={() => setRefresh(n => n + 1)}
             aria-label="Refresh"
             className="inline-flex items-center justify-center h-9 w-9 text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700"
           >
@@ -305,15 +311,15 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
         </div>
       </div>
 
-      {loadError && (
+      {(loadError || memberError) && (
         <div role="alert" className="flex items-start gap-2 p-3 text-sm rounded-md border border-red-200 bg-red-50 text-red-800 dark:bg-red-950/40 dark:border-red-900 dark:text-red-300">
-          <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" /> {loadError}
+          <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" /> {loadError || memberError}
         </div>
       )}
 
-      <div className="flex flex-col lg:flex-row border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 overflow-hidden min-h-[640px] lg:h-[calc(100vh-230px)]">
+      <div className="flex flex-col lg:flex-row border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 overflow-hidden min-h-[480px] lg:h-[calc(100vh-230px)]">
         {/* Channels */}
-        <nav aria-label="Channels" className="w-full lg:w-48 xl:w-56 lg:flex-shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 p-2.5 bg-slate-50/60 dark:bg-slate-950/40 overflow-y-auto">
+        <nav aria-label="Channels" className={`${active || showMembers ? "hidden lg:block" : ""} w-full lg:w-48 xl:w-56 lg:flex-shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 p-2.5 bg-slate-50/60 dark:bg-slate-950/40 overflow-y-auto`}>
           <p className="px-2 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Channels</p>
           {[{ id: 'all' as const, label: 'All messages', icon: Inbox, total: stats.total, unread: stats.unread },
             ...channels.map(c => {
@@ -329,7 +335,7 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveChannel(item.id)}
+                onClick={() => { setActiveChannel(item.id); setSelectedId(null); setShowMembers(false); }}
                 aria-current={selected ? 'true' : undefined}
                 className={`w-full flex items-center gap-2 px-2 py-2 rounded-md text-sm text-left ${
                   selected ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium shadow-sm border border-slate-200 dark:border-slate-700'
@@ -344,13 +350,11 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
               </button>
             );
           })}
-          {activeChannel !== 'all' && (
-            <p className="px-2 pt-3 text-xs text-slate-500 leading-relaxed">{CHANNEL_META[activeChannel].description}.</p>
-          )}
+
         </nav>
 
         {/* Thread list */}
-        <section aria-label="Conversations" className="w-full lg:w-64 xl:w-72 lg:flex-shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 min-h-0">
+        <section aria-label="Conversations" className={`${active || showMembers ? "hidden lg:flex" : "flex"} w-full lg:w-64 xl:w-72 lg:flex-shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 min-h-0`}>
           <div className="p-2 border-b border-slate-200 dark:border-slate-800">
             <label className="relative block">
               <span className="sr-only">Search messages</span>
@@ -372,7 +376,7 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
                   <div className="h-3 w-full bg-slate-100 dark:bg-slate-800/60 rounded" />
                 </li>
               ))
-            ) : threads.length === 0 ? (
+            ) : loadError ? <li className="p-3"><button onClick={() => setRefresh(n => n + 1)}>Retry</button></li> : threads.length === 0 ? (
               <li className="p-8 text-center text-sm text-slate-500">
                 {debouncedSearch ? 'No conversations match your search.' : 'No conversations yet.'}
               </li>
@@ -382,7 +386,7 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
                 <li key={t.id}>
                   <button
                     type="button"
-                    onClick={() => setSelectedId(t.id)}
+                    onClick={() => { setSelectedId(t.id); setShowMembers(false); }}
                     aria-current={selected ? 'true' : undefined}
                     className={`w-full text-left px-3 py-3 border-l-2 ${selected ? 'bg-blue-50 dark:bg-slate-800 border-l-blue-700' : 'border-l-transparent hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}
                   >
@@ -414,7 +418,8 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
         </section>
 
         {/* Conversation */}
-        <section aria-label="Conversation" className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
+        <section aria-label="Conversation" className={`${active || showMembers ? "flex h-[70dvh] lg:h-auto" : "hidden lg:flex"} lg:flex-1 min-w-0 flex-col min-h-0 overflow-hidden`}>
+          {active && !showMembers && <button className="lg:hidden p-3 text-left text-blue-700" onClick={() => setSelectedId(null)}>Back to conversations</button>}
           {showMembers ? (
             <div className="flex-1 overflow-y-auto">
               <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200 dark:border-slate-800">
@@ -444,11 +449,7 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
           ) : !active ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
               <MessageSquare size={28} className="text-slate-300 dark:text-slate-600" />
-              <p className="mt-3 text-sm font-medium text-slate-700 dark:text-slate-300">No conversation selected</p>
-              <p className="mt-1 text-sm text-slate-500">Choose a conversation from the list, or start a new one.</p>
-              <button type="button" onClick={() => setComposeOpen(true)} className="mt-4 inline-flex items-center gap-1.5 h-9 px-3.5 text-sm font-medium text-white bg-blue-700 rounded-md hover:bg-blue-800">
-                <Plus size={15} /> New message
-              </button>
+              <p className="mt-3 text-sm text-slate-500">Select a conversation</p>
             </div>
           ) : (
             <>
@@ -490,7 +491,7 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
               </header>
 
               <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5 min-h-0">
-                {[active, ...replies].map((m, idx) => (
+                {[active, ...replies.filter(reply => reply.parent_id === active.id)].map((m, idx) => (
                   <article key={m.id} className="flex gap-3 group">
                     <Avatar name={m.sender_name} />
                     <div className="min-w-0 flex-1">
@@ -513,6 +514,7 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
                     </div>
                   </article>
                 ))}
+                {replyError && <button type="button" className="text-sm text-red-600" onClick={() => setRefresh(n => n + 1)}>{replyError} Retry</button>}
                 {loadingReplies && <p className="text-xs text-slate-500">Loading replies…</p>}
                 <div ref={streamEnd} />
               </div>
@@ -524,8 +526,12 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
                   rows={3}
                   maxLength={10000}
                   value={replyText}
-                  onChange={e => setReplyText(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) sendReply(); }}
+                  disabled={sending}
+                  onChange={e => {
+                    const value = e.target.value;
+                    setDrafts(prev => ({ ...prev, [active.id]: value }));
+                  }}
+                  onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendReply(); } }}
                   placeholder={`Reply to ${CHANNEL_META[active.channel]?.label.toLowerCase()} conversation`}
                   className="w-full text-sm p-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-white placeholder:text-slate-400 resize-y focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
@@ -559,7 +565,8 @@ export function ProjectMessagesPage({ projectId: rawProjectId, navigate, addToas
             setThreads(prev => [m, ...prev.filter(t => t.id !== m.id)]);
             setSelectedId(m.id);
             addToast?.('success', 'Message sent');
-            loadThreads();
+            setSearch(''); setDebouncedSearch('');
+            setRefresh(n => n + 1);
           }}
           addToast={addToast}
         />

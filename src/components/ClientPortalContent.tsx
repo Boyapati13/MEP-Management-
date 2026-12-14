@@ -7,15 +7,28 @@ import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 type ClientTab = 'overview' | 'programme' | 'progress' | 'documents' | 'clarifications' | 'selections';
 
 interface Props {
+  user: any;
+  addToast: (type: 'success' | 'info' | 'error', message: string) => void;
   tab: ClientTab;
   projectId: string;
 }
 
-export function ClientPortalContent({ tab, projectId }: Props) {
+export function ClientPortalContent({ tab, projectId, user, addToast }: Props) {
   const [summary, setSummary] = useState<any>(null);
   const [clarifications, setClarifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  async function download(doc: any) {
+    try {
+      const file = await api.get<any>(`/api/projects/${encodeURIComponent(projectId)}/client-documents/${encodeURIComponent(doc.id)}`);
+      if (!/^data:[^,]*;base64,/i.test(file.attachment_data)) throw new Error('File unavailable');
+      const link = document.createElement('a');
+      link.href = file.attachment_data;
+      link.download = file.attachment_name || doc.name || 'Document';
+      link.click();
+    } catch (err: any) { addToast('error', err.message || 'Download failed'); }
+  }
 
   async function load() {
     if (!projectId) return;
@@ -25,7 +38,7 @@ export function ClientPortalContent({ tab, projectId }: Props) {
       const s = await api.get(`/api/projects/${projectId}/client-summary`);
       setSummary(s);
       if (tab === 'clarifications') {
-        const c = await api.get(`/api/clarifications?project_id=${projectId}`).catch(() => []);
+        const c = await api.get(`/api/clarifications?project_id=${projectId}`);
         setClarifications(Array.isArray(c) ? c : []);
       }
     } catch (err: any) {
@@ -76,7 +89,6 @@ export function ClientPortalContent({ tab, projectId }: Props) {
       <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">{project.name || 'Project Overview'}</h1>
-          <p className="text-sm text-slate-500 mt-1">Published project information for client review</p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <Metric label="Published Progress" value={progress == null ? 'Not published' : `${progress}%`} icon={TrendingUp} />
@@ -152,7 +164,7 @@ export function ClientPortalContent({ tab, projectId }: Props) {
   }
 
   if (tab === 'selections') {
-    return <SelectionsManagerView projectId={projectId} addToast={(type, msg) => alert(msg)} />;
+    return <SelectionsManagerView projectId={projectId} user={user} addToast={addToast} />;
   }
 
   if (tab === 'documents') {
@@ -166,7 +178,7 @@ export function ClientPortalContent({ tab, projectId }: Props) {
                   <p className="text-sm font-semibold text-slate-900">{doc.name}</p>
                   <p className="text-xs text-slate-500 mt-1">{doc.category || 'Document'}{doc.revision ? ` · Rev ${doc.revision}` : ''}</p>
                 </div>
-                <FileText size={18} className="text-slate-400" />
+                {doc.has_file ? <button className="text-sm font-semibold text-blue-700" onClick={() => download(doc)}>Download</button> : <span className="text-xs text-slate-500">No file</span>}
               </div>
             ))}
           </div>
@@ -182,6 +194,8 @@ export function ClientPortalContent({ tab, projectId }: Props) {
           {clarifications.map((item: any) => (
             <div key={item.id} className="py-3">
               <p className="text-sm font-semibold text-slate-900">{item.title || item.subject || item.reference || 'Clarification'}</p>
+              {(item.question_text || item.question || item.description) && <p className="mt-1 whitespace-pre-wrap text-sm">{item.question_text || item.question || item.description}</p>}
+              {(item.official_response || item.answer || item.response) && <p className="mt-2 whitespace-pre-wrap text-sm">{item.official_response || item.answer || item.response}</p>}
               <p className="text-xs text-slate-500 mt-1">{item.status || 'Open'}</p>
             </div>
           ))}
