@@ -49,7 +49,6 @@ export function ProjectControlTower({ projectId, navigate, project, commercial }
   const [scheduleFilter,setScheduleFilter] = useState('All');
   const loadData = useCallback(async () => {
     const current = ++sequence.current;
-  const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     setTowerData(null);
