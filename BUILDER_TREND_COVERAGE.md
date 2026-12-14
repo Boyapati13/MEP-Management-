@@ -10,7 +10,7 @@ The supplied *Buildertrend Complete Support & Feature Guide* is the source for t
 |---|---:|---|
 | Project Management | 21 | Tasks, dependencies, programme, daily logs, RFIs, selections, documents and snags |
 | Financial Management | 26 | BOQ, job costing, variations, material requests and purchase orders |
-| Takeoff | 31 | Drawing viewer and markup, plus BOQ import. No dedicated takeoff module located |
+| Takeoff | 31 | Drawing takeoff measures calibrated lengths and areas, counts points and exports quantities to the BOQ. Six article rows have partial coverage. |
 | Setup & Customization | 12 | Admin setup, role permissions, project membership and appearance |
 | Mobile | 15 | Worker mobile shell and Capacitor projects for Android and iOS |
 | Client Help Center | 6 | Client portal and explicit publishing of selected project records |
@@ -34,7 +34,7 @@ Retain MEP regression coverage for BOQ-based scheduling, Excel import, inventory
 | Area | Workflows to reconcile with FieldHub | First findings |
 |---|---|---|
 | Administration | MFA enrollment and policy, branding, global and project permissions, cost-code import and catalog pricing, OCR expense inbox | Compare existing profile and role controls. Determine how cost codes should link to BOQ and procurement before adding imports. |
-| Takeoff and sales | Transfer estimate and contact context, measure scaled drawings, map parts to cost codes, sync revisions, import from Excel, delete drawings independently, convert estimates to proposals and collect signatures | Drawing markup and BOQ import are the existing entry points. Dedicated measurement, sales pipeline and proposal acceptance require separate implementation. |
+| Takeoff and sales | Transfer estimate and contact context, measure scaled drawings, map parts to cost codes, sync revisions, import from Excel, delete drawings independently, convert estimates to proposals and collect signatures | Open takeoff from the drawing register to calibrate a page, save or edit measurements, export CSV or add a measured quantity to the BOQ. Estimate and proposal integration, assemblies and proposal acceptance remain open. |
 | Schedule and field work | Copy recurring schedule items, filter other calendar items, record workday exceptions, change the default workweek, save daily-log photos, retain original and flattened markup versions | The Programme Calendar supports copying a task once or on a daily, weekly, or monthly cadence. The [Project Management FAQs](https://buildertrend.com/help-article/project-management-faqs/) remains partially covered. Existing calendar overlays cover POs, inspections, selection deadlines, RFIs and daily logs. The other item types and workday rules remain open. |
 | Selections and mobile | Individual and shared allowances, copy selections between projects, split unapproved shifts by cost code, mobile activity feed, quick add and search | Compare Selections Manager and workforce allocation with the guide's approval and costing steps. |
 | Client and subcontractor portals | Publish schedules and logs, approve selections and changes, file RFIs, manage insurance certificates, switch builders, track payments | Verify each action by role, project and organization. The portals provide existing entry points. |

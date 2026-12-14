@@ -99,6 +99,9 @@ jobs:
       - name: Run BOQ import and task generation checks
         run: npx --no-install tsx tests/test_boq_task_generation.ts
 
+      - name: Run drawing takeoff checks
+        run: npx --no-install tsx tests/test_drawing_takeoff.ts
+
       - name: Run contractor document import and addendum checks
         run: npm run test:doc-extraction
 
