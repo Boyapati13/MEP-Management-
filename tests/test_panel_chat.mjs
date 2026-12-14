@@ -99,6 +99,40 @@ try {
     assert.ok(activity.some(entry => entry.kind === 'message' && entry.summary.includes('Valve delivery confirmed')));
   }
   console.log('PASS company project access, work package tasks, history and notes');
+
+await request('purchase_orders',admin,{project_id:id,po_number:'PO-101',vendor:'Test vendor',trade:'HVAC',description:'Fixture',amount:75,order_date:'2026-05-04'});
+await request('boq_items',admin,{project_id:id,item_number:'E-01',description:'Cable',unit:'m',tender_quantity:20,tender_rate:5,tender_amount:100,installed_quantity:7,certified_quantity:3,discipline:'Electrical'});
+const {chromium}=await import('./qa/node_modules/playwright-core/index.mjs');const browser=await chromium.launch({channel:'chrome'});const errors=[];
+async function walk(role){const username='fixture'+role.toLowerCase();await request('users',admin,{username,name:role+' Tester',role,password,project_ids:[id,created.id]});const token=await login(username);await request('me/password',token,{current_password:password,new_password:'Next!'+crypto.randomUUID()},'PUT');
+const page=await browser.newPage({viewport:{width:1440,height:950}});page.setDefaultTimeout(5800);let current='Home';
+page.on('pageerror',err=>{errors.push([role,current,err.message.slice(0,100)]);console.log('ERROR',role,current,err.message.slice(0,100))});page.on('response',r=>{if(r.status()>=400&&r.url().startsWith(base)){console.log('HTTP',role,current,r.status(),new URL(r.url()).pathname);errors.push([role,current,r.status()])}});
+await page.addInitScript(tok=>localStorage.setItem('mep_token',tok),token);await page.goto(base.slice(0,-4));const selector=page.locator('#sidebar-project-select'); await selector.selectOption(id);
+const main=page.locator('main').last();
+const check=async label=>{await delay(400);console.log('CHECK',role,label,(await main.innerText()).replaceAll('\n',' ').slice(0,250));await page.setViewportSize({width:390,height:844});await delay(120);const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);if(overflow>2) errors.push([role,label,overflow]);await page.setViewportSize({width:1440,height:950});};
+await check('Home');await main.getByText('Open project',{exact:false}).first().click();await check('Overview');await main.getByText('Completed by trade',{exact:false}).first().waitFor();
+await main.getByRole('button',{name:'Hierarchy',exact:true}).first().click();await check('Hierarchy');
+const open=async label=>{current=label;await page.locator('[title="Jump to module (Ctrl+K)"]').click();await page.locator('[aria-label="Module Command Palette"]').getByText(label,{exact:true}).first().click();await page.locator('[aria-label=Breadcrumb]').getByText(label,{exact:true}).waitFor();await check(label)};
+for(const label of ['BOQ & Costs','Material Orders','Inventory','Delivery Risks','Variations & Claims','Selections & Allowances',...(role==='Admin'?['Payroll & Timesheets']:[])]){
+await open(label);
+if(label==='BOQ & Costs'){
+await main.getByText('Cable',{exact:true}).first().waitFor();
+await main.getByRole('button',{name:/Uncertified/}).click();
+console.log('CHECK',role,'Uncertified', (await main.innerText()).slice(0,600).replaceAll('\n',' '));
+assert.match(await main.innerText(),/Uncertified · 1 · USD 20.00/);assert.match(await main.innerText(),/Certified · USD 15.00/);await main.getByText('Clear filters').click();await main.getByLabel('BOQ trade').selectOption({label:'Electrical'});
+await main.getByRole('button',{name:/No rate/}).click();await main.getByText('No matching lines').waitFor();
+await main.getByText('Clear filters').click();await main.getByText('Cable',{exact:true}).first().waitFor();
+}
+if(label==='Inventory'){
+await main.getByLabel('Search inventory').fill('wire');await main.getByRole('button',{name:'Low stock',exact:true}).click();
+await main.getByText('No matching items').waitFor();
+}
+if(label==='Material Orders'){
+const query=main.getByLabel('Search orders and requests');await query.fill('zzzz');await main.getByText('No matching orders').waitFor();await query.fill('Test vendor');await main.getByText(/PO-101/).first().waitFor();
+}}
+if(role==='ProjectManager')assert.equal(await main.getByText('Payroll & Timesheets').count(),0);
+console.log('CHECK',role,'complete');
+}
+try{const results=await Promise.allSettled(['Admin','ProjectManager'].map(walk));for(const result of results)if(result.status==='rejected'){console.log('ERROR',result.reason);errors.push('failure')}assert.deepEqual(errors,[])}finally{await browser.close();}
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
