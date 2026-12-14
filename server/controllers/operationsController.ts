@@ -272,11 +272,27 @@ export function registerOperationsController(app: Express): void {
       data.baseline_end_date || data.end_date || null,
       data.forecast_end_date || data.end_date || null
     ];
-    db.prepare(`INSERT INTO projects (${cols.join(",")}) VALUES (${cols.map(() => '?').join(',')})`).run(...values);
-    db.prepare(`
-      INSERT OR IGNORE INTO project_memberships (user_id, project_id, access_role)
-      VALUES (?, ?, 'Project Manager')
-    `).run(req.user!.user_id, id);
+    const companyId = req.user!.role === 'ProjectManager' ? req.user!.company_id : null;
+    if (companyId && !db.prepare("SELECT 1 FROM companies WHERE id=? AND status <> 'Inactive'").get(companyId)) {
+      res.status(403).json({ error: "Active company required to create a project" });
+      return;
+    }
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare(`INSERT INTO projects (${cols.join(",")}) VALUES (${cols.map(() => '?').join(',')})`).run(...values);
+      db.prepare(`
+        INSERT INTO project_memberships (user_id, project_id, access_role)
+        VALUES (?, ?, 'Project Manager')
+      `).run(req.user!.user_id, id);
+      if (companyId) {
+        db.prepare(`INSERT INTO project_companies (id, project_id, company_id, role_in_project, created_at)
+          VALUES (?, ?, ?, 'Main Contractor', ?)`).run(crypto.randomUUID(), id, companyId, new Date().toISOString());
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
     writeAudit(req.user!.user_id, "projects", id, id, "create", null, data);
     const created = db.prepare("SELECT * FROM projects WHERE id=?").get(id);
     res.status(201).json(rowToDict(created));

@@ -72,8 +72,10 @@ export function AssignedWorkPackages({ projectId, canManage, onOpenProject }: Pa
     setLoading(true);
     setError(false);
     workPackagesApi.list({ project_id: projectId })
-      .then(result => { if (!Array.isArray(result)) throw new Error('Invalid work packages');
-        if (current) setPackages(result); })
+      .then(result => {
+        if (!Array.isArray(result)) throw new Error('Invalid work packages');
+        if (current) setPackages(result);
+      })
       .catch(() => { if (current) setError(true); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
@@ -137,7 +139,7 @@ export function AssignedWorkPackages({ projectId, canManage, onOpenProject }: Pa
                 </span>
                 <span className="flex flex-wrap gap-3 text-sm text-slate-600">
                   {workPackage.status && <span>{workPackage.status}</span>}
-                  <span>{workPackage.task_count ?? 0} tasks</span>
+                  <span>{workPackage.task_count ?? 0} {workPackage.task_count === 1 ? 'task' : 'tasks'}</span>
                   <span>{Math.round(workPackage.task_avg_progress ?? 0)}%</span>
                 </span>
               </button>

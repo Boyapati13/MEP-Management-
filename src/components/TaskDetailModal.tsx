@@ -379,7 +379,10 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId, initi
                     onChange={e => setFormData(d => ({ ...d, trade: e.target.value }))}
                     className={inputCls}
                   >
-                    <option value="HVAC">HVAC</option>
+                    {formData.trade && !['HVAC','Electrical','Plumbing','Fire Fighting','ELV'].includes(formData.trade) && (
+                    <option value={formData.trade}>{formData.trade}</option>
+                  )}
+                  <option value="HVAC">HVAC</option>
                     <option value="Electrical">Electrical</option>
                     <option value="Plumbing">Plumbing</option>
                     <option value="Fire Fighting">Fire Fighting</option>
@@ -417,6 +420,7 @@ export function TaskDetailModal({ open, onClose, onSaved, task, projectId, initi
                 <div>
                   <label className={labelCls}>Task Status</label>
                   <select
+                    aria-label="Task status"
                     value={formData.status}
                     onChange={e => setFormData(d => ({ ...d, status: e.target.value }))}
                     className={inputCls}

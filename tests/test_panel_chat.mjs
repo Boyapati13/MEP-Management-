@@ -74,6 +74,31 @@ try {
   const answer = await request('copilot/ask', client, { project_id: id, question: 'Show project dates' });
   assert.match(answer.reply, /Panel test/);
   console.log('PASS project assistant');
+
+  const company = await request('companies', admin, { name: 'Test contractor', type: 'Main Contractor', status: 'Active' });
+  await request('users', admin, { username: 'package_manager', name: 'Package Manager', role: 'ProjectManager',
+    company_id: company.id, password });
+  const manager = await login('package_manager');
+  const created = await request('projects', manager, { name: 'Package site', client: 'Test client', currency: 'EUR' });
+  assert.ok((await request('projects', manager)).some(row => row.id === created.id));
+  const supervisors = await request('projects/' + created.id + '/task-supervisors', manager);
+  assert.ok(supervisors.some(user => user.name === 'Package Manager'));
+  assert.ok(supervisors.every(user => !('email' in user) && !('username' in user)));
+  const workPackage = await request('work_packages', manager, { project_id: created.id, name: 'Pipework', code: 'P1', discipline: 'Plumbing' });
+  const task = await request('tasks', manager, { project_id: created.id, work_package_id: workPackage.id,
+    title: 'Install valves', trade: 'Plumbing', status: 'Not Started', progress: 0 });
+  await request('tasks/' + task.id, manager, { status: 'In Progress', progress: 10 }, 'PUT');
+  await request('projects/' + created.id + '/messages', manager, { channel: 'team', subject: 'Progress',
+    body: 'Valve delivery confirmed', linked_item_type: 'tasks', linked_item_id: task.id });
+  for (const token of [admin, manager]) {
+    const details = await request('work_packages/' + workPackage.id + '/command-center', token);
+    assert.equal(details.work_package.currency, 'EUR');
+    assert.equal(details.tasks[0].id, task.id);
+    const activity = await request('chatter/tasks/' + task.id + '?project_id=' + created.id, token);
+    assert.ok(activity.some(entry => entry.kind === 'status_change' && entry.summary.includes('In Progress')));
+    assert.ok(activity.some(entry => entry.kind === 'message' && entry.summary.includes('Valve delivery confirmed')));
+  }
+  console.log('PASS company project access, work package tasks, history and notes');
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));

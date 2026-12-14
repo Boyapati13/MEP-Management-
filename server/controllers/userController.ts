@@ -400,6 +400,27 @@ export function registerUserController(app: Express): void {
   app.get("/api/chatter/:module/:recordId", authRequired, (req: Request, res: Response) => {
     try {
       const { module, recordId } = req.params;
+      const user = req.user!;
+      if (['Client', 'Worker', 'Subcontractor'].includes(user.role)) {
+        res.json([]);
+        return;
+      }
+      const requestedProject = req.query.project_id as string | undefined;
+      const scope = projectScopeSql(user, requestedProject, 'a.project_id');
+      if (!scope.where || (module === 'all' ? user.role !== 'Admin' : !canView(user, module))) {
+        res.status(403).json({ error: 'No access to activity' });
+        return;
+      }
+      let projectId = requestedProject;
+      if (module === 'tasks' || module === 'work_packages' || module === 'site_instructions' || module === 'clarifications') {
+        const record = db.prepare(`SELECT * FROM ${module} WHERE id=?`).get(recordId) as any;
+        if (!record || !canAccessRecord(user, record, 'view', module) ||
+            (requestedProject && requestedProject !== record.project_id)) {
+          res.status(404).json({ error: 'Record unavailable' });
+          return;
+        }
+        projectId = record.project_id;
+      }
       const items: any[] = [];
 
       const audits = db.prepare(`
@@ -407,10 +428,10 @@ export function registerUserController(app: Express): void {
                u.role as actor_role, a.action, a.old_value, a.new_value, a.created_at
         FROM audit_logs a
         LEFT JOIN users u ON u.id = a.user_id
-        WHERE a.record_id = ? AND (? = 'all' OR a.module = ?)
+        WHERE a.record_id = ? AND (? = 'all' OR a.module = ?) AND (${scope.where})
         ORDER BY a.created_at DESC
         LIMIT 100
-      `).all(recordId, module, module) as any[];
+      `).all(recordId, module, module, ...scope.params) as any[];
 
       for (const a of audits) {
         items.push({
@@ -428,7 +449,7 @@ export function registerUserController(app: Express): void {
 
       if (module === "tasks") {
         const hist = db.prepare(`
-          SELECT id, changed_by as actor_name, from_status, to_status, notes, changed_at as created_at
+          SELECT id, changed_by as actor_name, old_status as from_status, new_status as to_status, comment as notes, changed_at as created_at
           FROM task_status_history WHERE task_id = ? ORDER BY changed_at DESC LIMIT 50
         `).all(recordId) as any[];
         for (const h of hist) {
@@ -483,8 +504,9 @@ export function registerUserController(app: Express): void {
       try {
         const msgs = db.prepare(`
           SELECT id, sender_name as actor_name, sender_role as actor_role, subject, body, created_at
-          FROM project_messages WHERE linked_item_id = ? ORDER BY created_at DESC LIMIT 50
-        `).all(recordId) as any[];
+          FROM project_messages WHERE linked_item_id = ? AND project_id = ? AND linked_item_type = ?
+          ORDER BY created_at DESC LIMIT 50
+        `).all(recordId, projectId || null, module) as any[];
         for (const m of msgs) {
           items.push({
             id: `msg-${m.id}`,
