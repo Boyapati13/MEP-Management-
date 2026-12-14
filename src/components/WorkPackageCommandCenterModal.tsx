@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   X, Briefcase, CheckCircle2, Clock, AlertTriangle, Users,
   FileText, DollarSign, Layers, ChevronRight, AlertCircle, ShoppingBag, ShieldAlert
@@ -27,16 +27,19 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
   const [activeTab, setActiveTab] = useState<'overview' | 'tasks' | 'claims' | 'blockers' | 'procurement'>('overview');
   const [error, setError] = useState<string | null>(null);
 
+  const requestId = useRef(0);
   const loadData = useCallback(async () => {
+    const current = ++requestId.current;
     try {
       setLoading(true);
       const res = await workPackagesApi.commandCenter(workPackageId);
+      if (current !== requestId.current) return;
       setData(res);
       setError(null);
     } catch (err: any) {
-      setError(err.message || 'Failed to load Work Package Command Center');
+      if (current === requestId.current) setError('Check your connection or project access.');
     } finally {
-      setLoading(false);
+      if (current === requestId.current) setLoading(false);
     }
   }, [workPackageId]);
 
@@ -44,6 +47,7 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
     if (open) {
       loadData();
     }
+    return () => { requestId.current++; };
   }, [workPackageId, open, loadData]);
 
   useRealtimeRefresh(loadData, {
@@ -53,13 +57,13 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
 
   if (!open) return null;
 
-  if (loading) {
+  if (loading && !data) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
         <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl text-center">
           <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <h3 className="text-lg font-bold text-slate-900">Loading Work Package Command Center</h3>
-          <p className="text-sm text-slate-500 mt-1">Aggregating tasks, claims, blockers & procurement...</p>
+          <p role="status">Loading work package…</p>
+          <button onClick={onClose} className="mt-4 font-semibold">Cancel</button>
         </div>
       </div>
     );
@@ -70,8 +74,9 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
         <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl text-center">
           <AlertCircle className="w-12 h-12 text-rose-500 mx-auto mb-3" />
-          <h3 className="text-lg font-bold text-slate-900">Unable to load command center</h3>
+          <h3 className="text-lg font-bold text-slate-900">Couldn’t load work package</h3>
           <p className="text-sm text-slate-600 mt-2 mb-6">{error || 'Unknown error occurred'}</p>
+          <button onClick={loadData} className="mr-3 font-semibold">Retry</button>
           <button onClick={onClose} className="px-5 py-2.5 bg-slate-800 text-white font-medium rounded-xl text-sm">
             Close
           </button>
@@ -84,7 +89,7 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full my-8 flex flex-col max-h-[90vh] overflow-hidden animate-in fade-in zoom-in duration-200">
+      <div role="dialog" aria-modal="true" aria-label={wp.name} className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-5xl w-full my-8 flex flex-col max-h-[90vh] overflow-hidden animate-in fade-in zoom-in duration-200">
         {/* Modal Header */}
         <div className="px-6 py-5 border-b border-slate-200 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between">
           <div className="flex items-center space-x-3">
@@ -120,9 +125,9 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
         </div>
 
         {/* Executive Metrics Bar */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 bg-slate-50 border-b border-slate-200 text-sm">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 max-h-[28vh] overflow-y-auto shrink-0 bg-slate-50 border-b border-slate-200 text-sm">
           <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
-            <span className="text-xs text-slate-500 font-medium">Weighted Progress</span>
+            <span className="text-xs text-slate-500 font-medium">Average progress</span>
             <div className="flex items-baseline space-x-2 mt-1">
               <span className="text-2xl font-bold text-indigo-600">{metrics.avg_progress}%</span>
             </div>
@@ -151,18 +156,18 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
           <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
             <span className="text-xs text-slate-500 font-medium">Allocated Budget</span>
             <div className="text-lg font-bold text-slate-900 mt-1">
-              ${(wp.budget_allocated || 0).toLocaleString()}
+              {wp.currency} {(wp.budget_allocated || 0).toLocaleString()}
             </div>
             <div className="text-xs text-slate-500 truncate">
-              Claimed: ${(metrics.total_claimed_amount || 0).toLocaleString()}
+              Claimed: {wp.currency} {(metrics.total_claimed_amount || 0).toLocaleString()}
             </div>
           </div>
 
           <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
             <span className="text-xs text-slate-500 font-medium">Active Manpower</span>
             <div className="flex items-center space-x-2 mt-1">
-              <span className="text-2xl font-bold text-slate-800">{metrics.manpower_present ?? metrics.manpower_count}</span>
-              <span className="text-xs text-slate-500">present / {metrics.manpower_assigned ?? metrics.manpower_count} assigned</span>
+              <span className="text-2xl font-bold text-slate-800">{metrics.present_today_count ?? 0}</span>
+              <span className="text-xs text-slate-500">present / {metrics.manpower_count} assigned</span>
             </div>
             <div className="text-xs text-indigo-600 font-medium mt-1">
               {metrics.active_blockers_count} active alerts
@@ -171,7 +176,7 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-slate-200 px-6 bg-white space-x-6 text-sm font-medium">
+        <div className="flex shrink-0 overflow-x-auto whitespace-nowrap border-b border-slate-200 px-4 bg-white space-x-5 text-sm font-medium">
           {[
             { key: 'overview', label: 'Overview & Hierarchy', icon: Layers },
             { key: 'tasks', label: `Tasks (${metrics.total_tasks})`, icon: CheckCircle2 },
@@ -262,10 +267,10 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
             <div className="space-y-3">
               {tasks && tasks.length > 0 ? (
                 tasks.map((t: any) => (
-                  <div
+                  <button type="button"
                     key={t.id}
                     onClick={() => (onNavigateToTask || onOpenTask)?.(t.id)}
-                    className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:border-indigo-300 hover:shadow-md transition-all cursor-pointer flex items-center justify-between"
+                    className="w-full text-left bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:border-indigo-300 hover:shadow-md transition-all cursor-pointer flex items-center justify-between"
                   >
                     <div className="space-y-1">
                       <div className="flex items-center space-x-2">
@@ -300,7 +305,7 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
                       </div>
                       <ChevronRight className="w-5 h-5 text-slate-400" />
                     </div>
-                  </div>
+                  </button>
                 ))
               ) : (
                 <div className="text-center py-12 bg-white rounded-xl border border-slate-200">
@@ -331,7 +336,7 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
                     </div>
                     <div className="text-right">
                       <span className="text-xs text-slate-500 block">Claim Amount</span>
-                      <span className="text-base font-bold text-slate-800">${(c.claimed_amount || 0).toLocaleString()}</span>
+                      <span className="text-base font-bold text-slate-800">{wp.currency} {(c.claimed_amount || 0).toLocaleString()}</span>
                     </div>
                   </div>
                 ))
@@ -388,7 +393,7 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
                     </div>
                     <div className="text-right">
                       <span className="text-xs text-slate-500 block">Value</span>
-                      <span className="text-base font-bold text-slate-900">${(po.amount || 0).toLocaleString()}</span>
+                      <span className="text-base font-bold text-slate-900">{po.currency || wp.currency} {(po.amount || 0).toLocaleString()}</span>
                     </div>
                   </div>
                 ))
@@ -413,14 +418,12 @@ export const WorkPackageCommandCenterModal: React.FC<WorkPackageCommandCenterMod
 
         {/* Modal Footer */}
         <div className="px-6 py-4 border-t border-slate-200 bg-white flex items-center justify-between">
-          <span className="text-xs text-slate-500">
-            Work Package ID: <span className="font-mono">{wp.id}</span>
-          </span>
+          <span className="text-xs text-slate-500">{wp.code}</span>
           <button
             onClick={onClose}
             className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-medium text-sm rounded-xl transition-colors shadow-sm"
           >
-            Close Command Center
+            Close
           </button>
         </div>
       </div>

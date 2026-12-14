@@ -18,19 +18,21 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
   const [data, setData] = useState<any | null>(null);
   const [wbsTree, setWbsTree] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [activeTab, setActiveTab] = useState<'hierarchy' | 'trades' | 'sites_packages'>('hierarchy');
   const [expandedWbs, setExpandedWbs] = useState<Record<string, boolean>>({});
   const [expandedPackages, setExpandedPackages] = useState<Record<string, boolean>>({});
   const [selectedWpForCommandCenter, setSelectedWpForCommandCenter] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
-    if (!projectId) return;
+    if (!projectId) { setLoading(false); return; }
     setLoading(true);
     try {
       const [masterRes, treeRes] = await Promise.all([
-        projectsApi.master(projectId).catch(() => null),
-        projectsApi.wbsTree(projectId).catch(() => null),
+        projectsApi.master(projectId),
+        projectsApi.wbsTree(projectId),
       ]);
+      setFailed(false);
       setData(masterRes);
       setWbsTree(treeRes);
       if (treeRes?.tree?.[0]?.id) {
@@ -40,7 +42,7 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
         }
       }
     } catch (err) {
-      console.error('Failed to load project master data:', err);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -52,12 +54,16 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
 
   useRealtimeRefresh(loadData, { projectId });
 
+  if (!projectId) return <p>Choose a project.</p>;
+  if (failed && !loading) return (
+    <div role="alert">Couldn’t load project details. <button className="font-semibold" onClick={loadData}>Retry</button></div>
+  );
   if (loading && !data) {
     return (
       <div className="bg-white rounded-2xl p-8 border border-gray-100 flex items-center justify-center min-h-[300px]">
         <div className="flex items-center gap-3 text-gray-500 font-medium text-sm">
           <RefreshCw size={18} className="animate-spin text-blue-600" />
-          Loading Project Master & Delivery Hierarchy...
+          Loading project details…
         </div>
       </div>
     );
@@ -236,9 +242,7 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
       {activeTab === 'hierarchy' && (
         <div className="space-y-4">
           <div className="p-3 bg-blue-50 border border-blue-200 rounded-2xl text-xs text-blue-800 flex items-center justify-between">
-            <span>
-              <strong>Operational Hierarchy Model:</strong> Project Master → WBS Items → Work Packages → Geofenced Sites → Subcontractors → Supervisors → Assigned Tasks.
-            </span>
+            <span>Work breakdown</span>
             <span className="font-mono text-[11px] font-bold text-blue-700 bg-white px-2 py-0.5 rounded shadow-xs">
               {wbsTree?.tree?.length || 0} WBS Nodes
             </span>
@@ -432,10 +436,10 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
                 <div key={s.id} className="p-3 bg-gray-50 rounded-xl border border-gray-200 flex items-center justify-between text-xs">
                   <div>
                     <span className="font-bold text-gray-900 block">{s.name}</span>
-                    <span className="text-gray-500 text-[11px]">{s.city || 'Dubai'}, {s.country || 'UAE'} • Geofence: {s.geofence_radius_m || 100}m</span>
+                    <span className="text-gray-500 text-[11px]">{[s.city, s.country].filter(Boolean).join(', ')} {s.geofence_radius_m ? ' · ' + s.geofence_radius_m + ' m' : ''}</span>
                   </div>
                   <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-semibold rounded text-[10px]">
-                    Active GPS
+                    {s.status || '—'}
                   </span>
                 </div>
               ))}
@@ -449,7 +453,7 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
             </h3>
             <div className="space-y-3">
               {data?.work_packages?.map((wp: any) => (
-                <div key={wp.id} className="p-3 bg-gray-50 rounded-xl border border-gray-200 flex items-center justify-between text-xs">
+                <button type="button" key={wp.id} onClick={() => setSelectedWpForCommandCenter(wp.id)} className="w-full text-left p-3 bg-gray-50 rounded-xl border border-gray-200 flex items-center justify-between text-xs hover:bg-blue-50">
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded text-[10px]">
@@ -464,7 +468,7 @@ export function ProjectMasterOverview({ projectId, onNavigateToTask, onRefreshPr
                   <span className="px-2 py-0.5 bg-blue-100 text-blue-800 font-semibold rounded text-[10px]">
                     {wp.status || 'Active'}
                   </span>
-                </div>
+                </button>
               ))}
             </div>
           </div>

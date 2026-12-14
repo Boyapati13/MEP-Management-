@@ -148,6 +148,22 @@ export function registerOperationsController(app: Express): void {
     res.json(rows.map(rowToDict));
   });
 
+  app.get("/api/projects/:id/task-supervisors", authRequired, (req, res) => {
+    if (!hasProjectAccess(req.user!, req.params.id) || !canEdit(req.user!, "tasks") ||
+        !["Admin", "ProjectManager", "SiteEngineer", "SiteSupervisor"].includes(req.user!.role)) {
+      res.status(403).json({ error: "No access to task assignments" });
+      return;
+    }
+    const rows = db.prepare(`
+      SELECT u.id, u.name, u.role
+      FROM project_memberships pm JOIN users u ON u.id = pm.user_id
+      WHERE pm.project_id = ? AND pm.active = 1 AND COALESCE(u.status, 'Active') = 'Active'
+        AND u.role IN ('Admin', 'ProjectManager', 'SiteEngineer', 'SiteSupervisor')
+      ORDER BY u.name
+    `).all(req.params.id);
+    res.json(rows.map(rowToDict));
+  });
+
   app.get("/api/projects/:id/members", authRequired, (req, res) => {
     // Admin-only: this returns names/usernames/roles, which is itself
     // sensitive to hand to a Subcontractor or Client. Also scoped to users

@@ -70,12 +70,13 @@ const useAuth = () => useContext(AuthContext);
 
 // ─── Project Context ──────────────────────────────────────────────────────────
 interface ProjCtx {
+  projectState: 'loading' | 'ready' | 'error';
   projects: any[];
   selectedProject: string;
   setSelectedProject: (id: string) => void;
   reload: () => void;
 }
-const ProjectContext = createContext<ProjCtx>({ projects: [], selectedProject: '', setSelectedProject: () => {}, reload: () => {} });
+const ProjectContext = createContext<ProjCtx>({ projectState: 'loading', projects: [], selectedProject: '', setSelectedProject: () => {}, reload: () => {} });
 const useProject = () => useContext(ProjectContext);
 
 // ─── Notification Toast ───────────────────────────────────────────────────────
@@ -493,7 +494,7 @@ type Page =
 
 function AppShell() {
   const { user, logout } = useAuth();
-  const { projects, selectedProject, setSelectedProject, reload } = useProject();
+  const { projects, projectState, selectedProject, setSelectedProject, reload } = useProject();
   const [page, setPage] = useState<Page>('dashboard');
   const [pageParam, setPageParam] = useState<string>('');
   const [activeDomain, setActiveDomain] = useState<NavigationDomain>('dashboard');
@@ -519,10 +520,11 @@ function AppShell() {
 
   const navigate = useCallback((p: Page, param?: string) => {
     setPage(p);
+    if (p === 'project-detail' && param) setSelectedProject(param);
     setPageParam(param || '');
     const nextDomain = ROUTE_ITEMS.find(route => route.id === p)?.domain;
     if (nextDomain) setActiveDomain(nextDomain);
-  }, []);
+  }, [setSelectedProject]);
 
   const handleInternalNavigate = useCallback((domain: NavigationDomain, routeId: string) => {
     setActiveDomain(domain);
@@ -566,9 +568,38 @@ function AppShell() {
   function renderPage() {
     switch (page) {
       case 'dashboard': return <ProjectDashboardPage navigate={navigate} />;
-      case 'projects':
-      case 'work-packages': return <ProjectsPage navigate={navigate} />;
-      case 'project-detail': return <ProjectDetailPage projectId={pageParam} navigate={navigate} />;
+      case 'projects': return <ProjectsPage navigate={navigate} />;
+      case 'work-packages':
+      case 'project-detail': {
+        const canManage = role === 'Admin' || role === 'ProjectManager';
+        if (!selectedProject) {
+          return (
+            <section className="space-y-4">
+              <h1 className="text-xl font-bold">Work Packages</h1>
+              {projectState === 'loading' ? <p role="status">Loading projects…</p> :
+                projectState === 'error' ? (
+                  <div role="alert">Couldn’t load projects. <button className={btnSecondary} onClick={reload}>Retry</button></div>
+                ) : projects.length === 0 ? (
+                  <div className="space-y-3">
+                    <p role="status">No projects available.</p>
+                    {canManage && <button className={btnPrimary} onClick={() => setGlobalCreateProjectOpen(true)}>New Project</button>}
+                    <button className={btnSecondary} onClick={reload}>Refresh</button>
+                  </div>
+                ) : (
+                  <select className={inputCls} aria-label="Choose a project" value="" onChange={event => setSelectedProject(event.target.value)}>
+                    <option value="" disabled>Choose a project</option>
+                    {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+                  </select>
+                )}
+            </section>
+          );
+        }
+        if (page === 'project-detail') {
+          return <ProjectDetailPage key={selectedProject} projectId={selectedProject} navigate={navigate} />;
+        }
+        return <AssignedWorkPackages key={selectedProject} projectId={selectedProject}
+          canManage={canManage} onOpenProject={() => navigate('project-detail', selectedProject)} />;
+      }
       case 'tasks': return <TasksBoardPage navigate={navigate} projects={projects} selectedProject={selectedProject} setSelectedProject={setSelectedProject} addToast={addToast} user={user} />;
       case 'messages': return <ProjectMessagesPage key={selectedProject} projectId={selectedProject} navigate={navigate} addToast={addToast} user={user} />;
       case 'selections': return <SelectionsManagerView key={selectedProject} projectId={selectedProject} addToast={addToast} user={user} />;
@@ -680,7 +711,7 @@ function AppShell() {
         projects={projects}
         onSelectProject={setSelectedProject}
         activeDomain={activeDomain}
-        activeRoute={page}
+        activeRoute={page === 'project-detail' ? 'projects' : page}
         onNavigate={handleInternalNavigate}
         onOpenAssistant={() => setAssistantOpen(true)}
       >
@@ -1569,6 +1600,7 @@ function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void
 
 // ─── Worker Profile Page ──────────────────────────────────────────────────────
 function WorkerProfilePage({ workerId, navigate }: { workerId: string; navigate: (p: Page, param?: string) => void }) {
+  const { user } = useAuth();
   const [profile, setProfile] = useState<any>(null);
   const [activeTab, setActiveTab] = useState('overview');
   const [loading, setLoading] = useState(true);
@@ -1581,7 +1613,8 @@ function WorkerProfilePage({ workerId, navigate }: { workerId: string; navigate:
   if (!profile) return <EmptyState icon={Users} title="Worker not found" />;
 
   const w = profile.worker;
-  const tabs = ['overview', 'tasks', 'instructions', 'attendance', 'leave', 'payroll', 'certifications', 'allocations'];
+  const tabs = ['overview', 'tasks', 'instructions', 'attendance', 'leave', 'payroll', 'certifications', 'allocations']
+    .filter(tab => tab !== 'payroll' || ['Admin', 'CommercialManager'].includes(user?.role));
 
   return (
     <div className="space-y-6">
@@ -3503,7 +3536,7 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
   const { selectedProject, setSelectedProject, projects, reload: reloadProjects } = useProject();
   const { user } = useAuth();
   const { addToast } = useToast();
-  const activeProjectId = projectId || selectedProject || (projects[0]?.id ?? '');
+  const activeProjectId = projectId || selectedProject;
   const isManager = ['Admin', 'ProjectManager'].includes(user?.role);
 
   const [loading, setLoading] = useState(true);
@@ -3537,7 +3570,10 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
   const [taskStart, setTaskStart] = useState('');
   const [taskEnd, setTaskEnd] = useState('');
 
+  const detailRequest = useRef(0);
+  const [detailFailed, setDetailFailed] = useState(false);
   const loadProjectDetails = useCallback(async () => {
+    const current = ++detailRequest.current;
     if (!activeProjectId) return;
     setLoading(true);
     try {
@@ -3546,15 +3582,17 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
         projectsApi.feed(activeProjectId).catch(() => []),
         tasksApi.list({ project_id: activeProjectId }).catch(() => [])
       ]);
+      if (current !== detailRequest.current) return;
+      setDetailFailed(false);
       setProject(projData);
       setFeed(Array.isArray(feedData) ? feedData : []);
       setTasks(Array.isArray(taskData) ? taskData : []);
     } catch (err: any) {
-      addToast('error', 'Failed to load project details');
+      if (current === detailRequest.current) setDetailFailed(true);
     } finally {
-      setLoading(false);
+      if (current === detailRequest.current) setLoading(false);
     }
-  }, [activeProjectId, addToast]);
+  }, [activeProjectId]);
 
   useEffect(() => {
     loadProjectDetails();
@@ -3631,6 +3669,10 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
     }
   };
 
+  if (!activeProjectId) return <p>Choose a project.</p>;
+  if (detailFailed && !loading) return (
+    <div role="alert">Couldn’t load project details. <button className={btnSecondary} onClick={loadProjectDetails}>Retry</button></div>
+  );
   if (loading && !project) {
     return <div className="flex justify-center py-24"><Spinner size={32} /></div>;
   }
@@ -3833,19 +3875,19 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
             </h3>
             <div className="space-y-4">
               {[
-                { trade: 'HVAC & Ducting', pct: p.hvac_progress ?? Math.min(prog + 5, 100), color: 'bg-cyan-500' },
-                { trade: 'Electrical & Containment', pct: p.electrical_progress ?? Math.max(prog - 8, 0), color: 'bg-yellow-500' },
-                { trade: 'Plumbing & Drainage', pct: p.plumbing_progress ?? prog, color: 'bg-blue-500' },
-                { trade: 'Fire Protection & Sprinklers', pct: p.fire_progress ?? Math.max(prog - 12, 0), color: 'bg-red-500' },
-                { trade: 'ELV & Building Automation (BMS)', pct: p.elv_progress ?? Math.max(prog - 15, 0), color: 'bg-purple-500' },
+                { trade: 'HVAC & Ducting', pct: p.hvac_progress, color: 'bg-cyan-500' },
+                { trade: 'Electrical & Containment', pct: p.electrical_progress, color: 'bg-yellow-500' },
+                { trade: 'Plumbing & Drainage', pct: p.plumbing_progress, color: 'bg-blue-500' },
+                { trade: 'Fire Protection & Sprinklers', pct: p.fire_progress, color: 'bg-red-500' },
+                { trade: 'ELV & Building Automation (BMS)', pct: p.elv_progress, color: 'bg-purple-500' },
               ].map(t => (
                 <div key={t.trade}>
                   <div className="flex items-center justify-between text-xs font-semibold mb-1">
                     <span className="text-gray-700">{t.trade}</span>
-                    <span className="text-gray-900">{t.pct}%</span>
+                    <span className="text-gray-900">{t.pct == null ? '—' : t.pct + '%'}</span>
                   </div>
                   <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
-                    <div className={cn('h-2 rounded-full transition-all duration-500', t.color)} style={{ width: `${t.pct}%` }} />
+                    <div className={cn('h-2 rounded-full transition-all duration-500', t.color)} style={{ width: `${t.pct ?? 0}%` }} />
                   </div>
                 </div>
               ))}
@@ -4476,6 +4518,7 @@ function ToastProvider({ children }: { children: ReactNode }) {
 export default function App() {
   const [user, setUser] = useState<any | null>(null);
   const [checkingSession, setCheckingSession] = useState(() => Boolean(getToken()));
+  const [projectState, setProjectState] = useState<ProjCtx['projectState']>('loading');
   const [projects, setProjects] = useState<any[]>([]);
   const [selectedProject, setSelectedProject] = useState('');
 
@@ -4483,6 +4526,7 @@ export default function App() {
     clearToken();
     setSelectedProject('');
     setProjects([]);
+    setProjectState("loading");
     setUser(null);
   }, []);
 
@@ -4515,8 +4559,11 @@ export default function App() {
     const sequence = ++projectsRequest.current;
     if (!user || user.must_change_password) { projectOwner.current = null; return; }
     try {
+      if (!projectOwner.current) setProjectState('loading');
       const p = await projectsApi.list();
+      if (!Array.isArray(p)) throw new Error('Invalid project list');
       if (sequence !== projectsRequest.current) return;
+      setProjectState('ready');
       setProjects(p);
       const owner = user.user_id || user.id || user.username;
       const firstLoad = projectOwner.current !== owner;
@@ -4526,7 +4573,9 @@ export default function App() {
         const best = p.find((x: any) => Number(x.budget || 0) > 0 && !x.name.includes('Untitled')) || p[0];
         setSelectedProject(best.id);
       }
-    } catch {}
+    } catch {
+      if (sequence === projectsRequest.current) setProjectState('error');
+    }
   }, [user, selectedProject]);
 
   useEffect(() => { loadProjects(); }, [loadProjects]);
@@ -4547,7 +4596,7 @@ export default function App() {
   return (
     <ToastProvider>
       <AuthContext.Provider value={{ user, setUser, logout }}>
-        <ProjectContext.Provider value={{ projects, selectedProject, setSelectedProject, reload: loadProjects }}>
+        <ProjectContext.Provider value={{ projects, projectState, selectedProject, setSelectedProject, reload: loadProjects }}>
           <RealtimeProvider enabled={Boolean(user)}>
             {user ? <AppShell /> : <LoginPage />}
           </RealtimeProvider>
