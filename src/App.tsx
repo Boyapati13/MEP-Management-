@@ -4481,14 +4481,14 @@ function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ addToast }}>
       {children}
-      <div className="fixed bottom-6 right-6 z-[100] space-y-3 max-w-sm">
+      <div aria-live="polite" className="pointer-events-none fixed bottom-24 left-4 right-4 z-[100] ml-auto max-w-sm space-y-3 lg:bottom-6 lg:right-6">
         {toasts.map(t => {
           const Icon = icons[t.type];
           return (
             <div key={t.id} className={cn('flex items-start gap-3 p-4 rounded-2xl border shadow-lg transition-all', colors[t.type])}>
               <Icon size={18} className="flex-shrink-0 mt-0.5" />
               <p className="text-sm font-medium flex-1">{t.message}</p>
-              <button onClick={() => setToasts(x => x.filter(y => y.id !== t.id))} className="opacity-50 hover:opacity-100"><X size={16} /></button>
+              <button aria-label="Dismiss notification" onClick={() => setToasts(x => x.filter(y => y.id !== t.id))} className="pointer-events-auto opacity-50 hover:opacity-100"><X size={16} /></button>
             </div>
           );
         })}
