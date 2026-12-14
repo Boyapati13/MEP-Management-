@@ -358,7 +358,7 @@ export const TABLE_CONFIG: Record<string, { cols: string[]; module: string }> = 
     module: "change_orders",
   },
   purchase_orders: {
-    cols: ["id", "project_id", "po_number", "vendor", "trade", "description", "amount", "order_date", "expected_delivery", "expected_delivery_date", "actual_delivery_date", "lead_time_days", "task_id", "status"],
+    cols: ["id", "project_id", "po_number", "vendor", "trade", "description", "amount", "currency", "order_date", "expected_delivery", "expected_delivery_date", "actual_delivery_date", "lead_time_days", "task_id", "status"],
     module: "purchase_orders",
   },
   safety_incidents: {

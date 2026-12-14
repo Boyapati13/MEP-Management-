@@ -17,9 +17,9 @@ interface SubcontractorLayoutProps {
 const TABS: { id: SubcontractorTab; label: string; icon: React.ComponentType<any> }[] = [
   { id: 'home', label: 'Work packages', icon: HardHat },
   { id: 'work', label: 'Tasks', icon: CheckSquare },
-  { id: 'technical', label: 'RFIs', icon: FileText },
+  { id: 'technical', label: 'Technical queries', icon: FileText },
   { id: 'progress', label: 'Site Progress', icon: TrendingUp },
-  { id: 'commercial', label: 'Variations & Claims', icon: DollarSign },
+  { id: 'commercial', label: 'Change requests', icon: DollarSign },
 ];
 
 export function SubcontractorLayout({

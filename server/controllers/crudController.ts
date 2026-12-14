@@ -470,6 +470,7 @@ export function registerCrudController(app: Express): void {
         if (!data.reason && data.description) data.reason = data.description;
         if (!data.date_raised) data.date_raised = new Date().toISOString().slice(0, 10);
       } else if (table === "purchase_orders") {
+        data.currency = (db.prepare("SELECT currency FROM projects WHERE id=?").get(data.project_id) as any)?.currency || "USD";
         if (!data.expected_delivery && (data.delivery_date || data.expected_delivery_date)) {
           data.expected_delivery = data.delivery_date || data.expected_delivery_date;
         }

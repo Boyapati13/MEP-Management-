@@ -556,8 +556,7 @@ export function registerCommercialController(app: Express): void {
           subClauses.push("cl.to_company_id = ?");
           subParams.push(req.user!.company_id);
         }
-        subClauses.push("cl.raised_by = ?");
-        subParams.push(req.user!.name);
+
         subClauses.push("cl.id IN (SELECT record_id FROM record_owners WHERE module='clarifications' AND user_id=?)");
         subParams.push(req.user!.user_id);
         where += ` AND (${subClauses.join(" OR ")})`;
@@ -585,7 +584,14 @@ export function registerCommercialController(app: Express): void {
 
   app.post("/api/clarifications", authRequired, (req, res) => {
     try {
-      const data = req.body || {};
+      const body = req.body || {};
+      const data = req.user!.role === 'Subcontractor' ? {
+        project_id: body.project_id, title: body.title, question_text: body.question_text || body.question,
+        type: body.type, discipline: body.discipline, priority: body.priority,
+        proposed_solution: body.proposed_solution, cost_impact_flag: body.cost_impact_flag,
+        schedule_impact_flag: body.schedule_impact_flag, attachment_name: body.attachment_name,
+        attachment_data: body.attachment_data
+      } : body;
       if (!data.project_id || !hasProjectAccess(req.user!, data.project_id)) {
         res.status(403).json({ error: "No access to project" });
         return;
@@ -662,7 +668,7 @@ export function registerCommercialController(app: Express): void {
     if (user.role === "Subcontractor") {
       if (user.work_package_id && cl.work_package_id === user.work_package_id) return true;
       if (user.company_id && (cl.from_company_id === user.company_id || cl.to_company_id === user.company_id)) return true;
-      if (cl.raised_by === user.name) return true;
+
       const isOwner = db.prepare("SELECT 1 FROM record_owners WHERE module='clarifications' AND record_id=? AND user_id=?").get(cl.id, user.user_id);
       return Boolean(isOwner);
     }
