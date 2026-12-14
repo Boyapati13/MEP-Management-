@@ -13,7 +13,7 @@ import {
   Building2,
   Layers,
   CalendarCheck,
-  ShieldCheck,
+
   FolderArchive,
   X,
   RefreshCw,
@@ -38,7 +38,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
   const [file, setFile] = useState<File | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [step, setStep] = useState<number>(0);
+
   const [previewData, setPreviewData] = useState<any | null>(null);
   const [approvedFields, setApprovedFields] = useState<{
     name: string;
@@ -111,14 +111,14 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
     if (!file) return;
     setLoading(true);
     setError(null);
-    setStep(1);
-    const t1 = setTimeout(() => setStep(2), 400);
-    const t2 = setTimeout(() => setStep(3), 900);
+
+
+
 
     try {
       const parsed = await projectsApi.parseDocument(file);
-      clearTimeout(t1);
-      clearTimeout(t2);
+
+
       const ext = parsed?.extracted || {};
       const hasParsedBoqOrMilestones =
         (Array.isArray(parsed?.boq_items) && parsed.boq_items.length > 0) ||
@@ -136,12 +136,12 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
         location: ext.location || '',
         apply_work_packages: hasParsedBoqOrMilestones,
       });
-      setStep(0);
+
     } catch (err: any) {
-      clearTimeout(t1);
-      clearTimeout(t2);
+
+
       setError(err.message || 'Failed to extract document preview');
-      setStep(0);
+
     } finally {
       setLoading(false);
     }
@@ -152,7 +152,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
     if (!file || !projectId) return;
     setLoading(true);
     setError(null);
-    setStep(3);
+
 
     try {
       let data: any;
@@ -181,12 +181,12 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
       if (updatedProject) {
         finalResult.project = { ...(finalResult.project || {}), ...updatedProject };
       }
-      setStep(5);
+
       setResult(finalResult);
       onSuccess(finalResult);
     } catch (err: any) {
       setError(err.message || 'Failed to apply approved updates to project');
-      setStep(0);
+
     } finally {
       setLoading(false);
     }
@@ -197,26 +197,25 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
     if (!file) return;
     setLoading(true);
     setError(null);
-    setStep(1);
 
-    const t1 = setTimeout(() => setStep(2), 500);
-    const t2 = setTimeout(() => setStep(3), 1200);
-    const t3 = setTimeout(() => setStep(4), 1800);
+
+
+
 
     try {
       const data = await projectsApi.uploadContractorDoc(file, undefined);
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-      setStep(5);
+
+
+
+
       setResult(data);
       onSuccess(data);
     } catch (err: any) {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
+
+
+
       setError(err.message || 'Failed to process contractor document');
-      setStep(0);
+
     } finally {
       setLoading(false);
     }
@@ -227,7 +226,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
     setPreviewData(null);
     setResult(null);
     setError(null);
-    setStep(0);
+
   };
 
   return (
@@ -245,23 +244,9 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-bold text-lg text-white">
-                  {isExistingProject
-                    ? 'Extract & Review Project Updates'
-                    : 'Auto-Create Project from Contract / BOQ'}
+                  {isExistingProject ? 'Review document changes' : 'Import contractor document'}
                 </h3>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                  isExistingProject
-                    ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
-                    : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
-                }`}>
-                  {isExistingProject ? 'Approval Required' : 'Auto-Create'}
-                </span>
               </div>
-              <p className="text-xs text-slate-300 mt-0.5">
-                {isExistingProject
-                  ? 'Review extracted contract & BOQ fields before applying updates to this project'
-                  : 'Automatically creates a new project, decomposes MEP trades, and schedules tasks'}
-              </p>
             </div>
           </div>
           <button
@@ -317,7 +302,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
                     </div>
                     <p className="font-bold text-slate-900 text-base">{file.name}</p>
                     <p className="text-xs text-slate-500 mt-1">
-                      {(file.size / (1024 * 1024)).toFixed(2)} MB • Ready for intelligent extraction
+                      {(file.size / (1024 * 1024)).toFixed(2)} MB
                     </p>
                     <button
                       type="button"
@@ -336,10 +321,10 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
                       <Upload size={28} />
                     </div>
                     <p className="font-bold text-slate-800 text-base">
-                      Drop your contractor agreement, tender spec, or BOQ here
+                      Drop a contract, specification or BOQ here
                     </p>
                     <p className="text-xs text-slate-500 mt-1 max-w-md">
-                      Supports Excel (.xlsx, .xls), PDF (.pdf), DOCX, CSV, or TXT. Extracts project metadata, client, contractor, budget, MEP trade packages, and BOQ schedule items with technical specifications.
+                      PDF, Word, Excel, CSV or TXT
                     </p>
                     <span className="mt-4 px-4 py-2 bg-amber-600 text-white rounded-xl text-xs font-semibold hover:bg-amber-700 transition-colors shadow-sm">
                       Browse Files
@@ -348,51 +333,11 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
                 )}
               </div>
 
-              {/* Mode Explanation Banner */}
-              <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200">
-                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <ShieldCheck size={14} className="text-amber-600" />
-                  {isExistingProject
-                    ? 'Safe Existing-Project Review Mode (No Silent Overwrites)'
-                    : 'Automated New-Project Multi-Portal Synchronization'}
-                </h4>
-                <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 size={14} className="text-emerald-600" />
-                    <span>Project Master & Commercial Budget</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 size={14} className="text-emerald-600" />
-                    <span>Contractor Directory Profile Link</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 size={14} className="text-emerald-600" />
-                    <span>Trade Work Packages (HVAC, Elec, etc.)</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 size={14} className="text-emerald-600" />
-                    <span>BOQ Lines & Schedule Milestones</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Processing Steps Indicator */}
               {loading && (
-                <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-bold text-amber-950 mb-2">
-                    <span className="flex items-center gap-1.5">
-                      <Loader2 size={14} className="animate-spin text-amber-600" />
-                      {isExistingProject ? 'Extracting Document for Review...' : 'Parsing and Auto-Creating Project...'}
-                    </span>
-                    <span>{Math.min(step * 25, 95)}%</span>
-                  </div>
-                  <div className="w-full bg-amber-200/60 rounded-full h-1.5 overflow-hidden">
-                    <div
-                      className="bg-amber-600 h-1.5 rounded-full transition-all duration-300"
-                      style={{ width: `${Math.min(step * 25, 95)}%` }}
-                    />
-                  </div>
-                </div>
+                <p role="status" className="flex items-center gap-2 text-sm text-slate-700">
+                  <Loader2 size={16} className="animate-spin" />
+                  {isExistingProject ? 'Extracting document…' : 'Importing document…'}
+                </p>
               )}
             </>
           ) : !result && previewData ? (
@@ -610,9 +555,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
                       </p>
                     </div>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center gap-1">
-                    <CheckCircle2 size={12} /> VERIFIED
-                  </span>
+
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-white border border-stone-200 shadow-sm flex items-center justify-between">
@@ -629,9 +572,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
                       </p>
                     </div>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center gap-1">
-                    <CheckCircle2 size={12} /> VERIFIED
-                  </span>
+
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-white border border-stone-200 shadow-sm flex items-center justify-between">
@@ -648,9 +589,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
                       </p>
                     </div>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center gap-1">
-                    <CheckCircle2 size={12} /> VERIFIED
-                  </span>
+
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-white border border-stone-200 shadow-sm flex items-center justify-between">
@@ -667,9 +606,7 @@ export const ContractorDocUploadModal: React.FC<ContractorDocUploadModalProps> =
                       </p>
                     </div>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center gap-1">
-                    <CheckCircle2 size={12} /> VERIFIED
-                  </span>
+
                 </div>
               </div>
             </div>
