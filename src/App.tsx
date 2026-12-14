@@ -1,3 +1,4 @@
+import { SubcontractorRequests } from './components/SubcontractorRequests';
 import { RequiredPasswordChange } from './components/RequiredPasswordChange';
 /**
  * MEP Management Platform — Complete SaaS Frontend
@@ -620,9 +621,9 @@ function AppShell() {
           renderContent={(tab) => {
             if (tab === 'home') return <AssignedWorkPackages key={selectedProject} projectId={selectedProject} />;
             if (tab === 'work') return <TasksBoardPage navigate={navigate} projects={projects} selectedProject={selectedProject} setSelectedProject={setSelectedProject} addToast={addToast} user={user} />;
-            if (tab === 'technical') return <EnterpriseModulesView page="rfis" selectedProject={selectedProject} projects={projects} user={user} />;
+            if (tab === 'technical') return <SubcontractorRequests key={tab + selectedProject} projectId={selectedProject} commercial={false} />;
             if (tab === 'progress') return <ProjectUpdatesPage navigate={navigate} />;
-            return <EnterpriseModulesView page="change_orders" selectedProject={selectedProject} projects={projects} user={user} />;
+            return <SubcontractorRequests key={tab + selectedProject} projectId={selectedProject} commercial={true} />;
           }}
         />
 

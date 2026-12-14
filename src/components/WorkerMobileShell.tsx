@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import {
   attendanceApi, tasksApi, instructionsApi, leaveApi,
-  workersApi, sitesApi, projectsApi, getToken, clearToken
+  api, projectsApi, getToken, clearToken
 } from '../api';
 import {
   STATUS_COLORS, PRIORITY_COLORS, GEOFENCE_COLORS
@@ -40,6 +40,7 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
   const [gpsError, setGpsError] = useState('');
   const [isOnline, setIsOnline] = useState(true);
   const [elapsedTimer, setElapsedTimer] = useState('00:00:00');
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Modals state
@@ -77,26 +78,14 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
   const loadWorkerData = useCallback(async () => {
     setLoading(true);
     try {
-      // 1. Get worker profile
-      const workerList = await workersApi.list().catch(() => []);
-      const profile = Array.isArray(workerList) && workerList.length > 0 ? workerList[0] : null;
-      setWorker(profile);
-
-      // 2. Get active attendance & today's records
-      const attData = await attendanceApi.today().catch(() => ({}));
-      const records = Array.isArray(attData?.workers) ? attData.workers : [];
+      const profile = await api.get<any>('/api/workforce/my-profile');
+      const attendance = profile?.id ? await attendanceApi.today() : null;
+      const records = (attendance?.workers || []).filter((r: any) => r.worker_id === profile.id && r.punch_in);
+      setWorker(profile?.id ? profile : null);
       setTodayAttendance(records);
-      const active = records.find((r: any) => !r.punch_out);
-      setActivePunch(active || null);
-
-      // 3. Get assigned site
-      if (profile?.site_id) {
-        const site = await sitesApi.get(profile.site_id).catch(() => null);
-        setAssignedSite(site);
-      } else if (records.length > 0 && records[0].site_id) {
-        const site = await sitesApi.get(records[0].site_id).catch(() => null);
-        setAssignedSite(site);
-      }
+      setActivePunch(records.find((r: any) => !r.punch_out) || null);
+      setAssignedSite(profile?.site_name ? { name: profile.site_name, address: profile.site_address } : null);
+      setLoadFailed(false);
 
       // 4. Get tasks assigned to worker
       const taskList = await tasksApi.list().catch(() => []);
@@ -119,7 +108,7 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
         setLeaveForm(f => ({ ...f, leave_type_id: types[0].id }));
       }
     } catch {
-      // handle gracefully
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -369,10 +358,12 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
 
       {/* ─── Main Content Tabs ─── */}
       <main className="flex-1 overflow-y-auto px-4 py-4 pb-24 space-y-4">
-        {loading ? (
+        {loadFailed && !loading ? (
+          <button role="alert" onClick={loadWorkerData}>Couldn’t load attendance. Retry</button>
+        ) : loading ? (
           <div className="flex flex-col items-center justify-center py-24 text-slate-400 space-y-3">
             <Loader2 size={32} className="animate-spin text-blue-500" />
-            <p className="text-xs font-medium">Synchronizing site schedule & GPS...</p>
+            <p className="text-xs font-medium">Loading…</p>
           </div>
         ) : (
           <>
@@ -385,13 +376,13 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
                     <div>
                       <p className="text-xs text-slate-400 font-medium">Welcome back,</p>
                       <h2 className="text-lg font-extrabold text-white mt-0.5">{worker?.name || 'Operative'}</h2>
-                      <p className="text-xs text-blue-400 font-mono mt-0.5">{worker?.employee_id || 'MEP-W-01'}</p>
+                      <p className="text-xs text-blue-400 font-mono mt-0.5">{worker?.employee_id}</p>
                     </div>
                     <div className="text-right">
                       <span className="text-xs font-bold text-slate-300">
                         {new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
                       </span>
-                      <p className="text-[11px] text-slate-400 mt-0.5">Shift: 07:00 – 16:00</p>
+
                     </div>
                   </div>
                 </div>
@@ -418,7 +409,7 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
 
                     <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between">
                       <span className="text-xs text-slate-400 flex items-center gap-1">
-                        <MapPin size={12} className="text-emerald-400" /> {assignedSite?.name || 'Site Verified'}
+                        <MapPin size={12} className="text-emerald-400" /> {assignedSite?.name || 'Site unavailable'}
                       </span>
                       <button
                         onClick={() => setTab('punch')}
@@ -437,7 +428,7 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
                       <span className="text-[11px] text-slate-400">Scheduled: 07:00 AM</span>
                     </div>
                     <p className="text-xs text-slate-300 mt-1">
-                      You are assigned to <strong className="text-white">{assignedSite?.name || 'Project Site'}</strong>. Punch in with GPS to verify attendance.
+                      {assignedSite?.name || 'No site assigned'}
                     </p>
                     <button
                       onClick={() => setTab('punch')}
@@ -510,10 +501,10 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
                   <p className="text-xs text-slate-400 uppercase font-semibold">Assigned Construction Site</p>
                   <h3 className="text-base font-extrabold text-white mt-1 flex items-center gap-1.5">
                     <MapPin size={16} className="text-blue-400 flex-shrink-0" />
-                    {assignedSite?.name || 'Assigned Site'}
+                    {assignedSite?.name || 'No site assigned'}
                   </h3>
                   <p className="text-xs text-slate-400 mt-1">
-                    {assignedSite?.address || 'Site geofence enforced. Punching records GPS position for audit.'}
+                    {assignedSite?.address}
                   </p>
                 </div>
 
@@ -574,12 +565,12 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
                     </button>
                   ) : (
                     <button
-                      onClick={handlePunchIn}
+                      disabled={!worker?.site_id || gpsLoading} onClick={handlePunchIn}
                       className="w-48 h-48 rounded-full bg-gradient-to-tr from-emerald-600 via-teal-500 to-blue-600 text-white shadow-2xl shadow-emerald-900/50 flex flex-col items-center justify-center p-4 transform active:scale-95 transition-all border-4 border-emerald-400/40 hover:brightness-110"
                     >
                       <Timer size={36} className="mb-2" />
                       <span className="text-base font-black tracking-wider uppercase">PUNCH IN</span>
-                      <span className="text-[10px] text-emerald-100 font-semibold mt-1">GPS VERIFIED</span>
+
                     </button>
                   )}
                 </div>
@@ -879,7 +870,7 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
           const isActive = tab === item.id;
           return (
             <button
-              key={item.id}
+              key={item.id} aria-label={item.label} aria-current={isActive ? "page" : undefined}
               onClick={() => setTab(item.id as WorkerTab)}
               className={`flex flex-col items-center justify-center flex-1 py-1.5 transition-all relative ${
                 isActive ? 'text-blue-400 font-bold scale-105' : 'text-slate-500 hover:text-slate-300 font-medium'

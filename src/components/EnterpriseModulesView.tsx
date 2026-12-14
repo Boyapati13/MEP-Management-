@@ -112,7 +112,7 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
   switch (page) {
     case 'boq':
       return (
-        <BoqAndJobCostingWorkspace
+        <BoqAndJobCostingWorkspace key={selectedProject}
           selectedProject={selectedProject}
           activeProject={activeProject}
           onProjectUpdated={onProjectUpdated}
@@ -265,22 +265,30 @@ const BoqAndJobCostingWorkspace: React.FC<{
     }
   };
 
+  const costSequence = React.useRef(0);
+  const [costFailure, setCostFailure] = useState(false);
   const loadData = useCallback(async () => {
+    const seq = ++costSequence.current;
+    setCostFailure(false);
     setLoading(true);
     try {
       const q = selectedProject ? `?project_id=${selectedProject}` : '';
       const [boqRes, coRes, poRes, tasksRes] = await Promise.all([
-        api.get<any[]>(`/api/boq${q}`).catch(() => []),
-        api.get<any[]>(`/api/change_orders${q}`).catch(() => []),
-        api.get<any[]>(`/api/purchase_orders${q}`).catch(() => []),
-        api.get<any[]>(`/api/tasks${q}`).catch(() => []),
+        api.get<any[]>(`/api/boq${q}`),
+        api.get<any[]>(`/api/change_orders${q}`),
+        api.get<any[]>(`/api/purchase_orders${q}`),
+        api.get<any[]>(`/api/tasks${q}`),
       ]);
+      if (seq !== costSequence.current) return;
+      if (![boqRes, coRes, poRes, tasksRes].every(Array.isArray)) throw new Error('Invalid cost data');
       setItems(Array.isArray(boqRes) ? boqRes : []);
       setChangeOrders(Array.isArray(coRes) ? coRes : []);
       setPurchaseOrders(Array.isArray(poRes) ? poRes : []);
       setProjectTasks(Array.isArray(tasksRes) ? tasksRes : []);
+    } catch {
+      if (seq === costSequence.current) setCostFailure(true);
     } finally {
-      setLoading(false);
+      if (seq === costSequence.current) setLoading(false);
     }
   }, [selectedProject]);
 
@@ -340,20 +348,20 @@ const BoqAndJobCostingWorkspace: React.FC<{
 
   const exportValuationCertificatePdf = () => {
     exportFormalDocumentPdf({
-      documentType: 'Interim Payment Valuation Certificate',
-      referenceCode: `IPC-${(activeProject?.code || selectedProject || 'PROJECT').toUpperCase().slice(0, 10)}-01`,
-      title: 'Interim Valuation & BOQ Job Costing Certificate',
+      documentType: 'Draft BOQ valuation',
+      referenceCode: `BOQ-${(activeProject?.code || selectedProject || 'PROJECT').toUpperCase().slice(0, 10)}-01`,
+      title: 'Draft BOQ valuation',
       subtitle: 'Measured Works Installed vs. Contract Tender Sum & Approved Variations',
       projectName: activeProject?.name,
       projectCode: activeProject?.code || selectedProject,
-      status: 'CERTIFIED FOR VALUATION',
+      status: 'DRAFT',
       metadata: [
         { label: 'Original Contract Sum', value: `${currency} ${originalBudget.toLocaleString()}` },
         { label: 'Approved Variations', value: `${currency} ${approvedVariations.toLocaleString()}` },
         { label: 'Revised Contract Sum', value: `${currency} ${revisedBudget.toLocaleString()}` },
-        { label: 'Committed PO Value', value: `${currency} ${committedPos.toLocaleString()}` },
+        { label: 'Purchase orders', value: orderSummary },
         { label: 'Gross Installed Valuation', value: `${currency} ${actualEarned.toLocaleString()}` },
-        { label: 'Net Budget Variance', value: `${currency} ${variance.toLocaleString()}` },
+        { label: 'Certified value', value: `${currency} ${certified.toLocaleString()}` },
       ],
       columns: [
         { key: 'code', label: 'BOQ Ref' },
@@ -366,7 +374,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
         { key: 'installed', label: 'Installed Qty', align: 'right' },
         { key: 'earned', label: `Earned Value${currency ? " (" + currency + ")" : ""}`, align: 'right' },
       ],
-      rows: filtered.map((i: any) => {
+      rows: items.map((i: any) => {
         const q = Number(i.quantity ?? i.tender_quantity ?? 0);
         const r = Number(i.unit_rate ?? i.tender_rate ?? 0);
         const t = Number(i.total_amount ?? i.tender_amount ?? q * r);
@@ -387,10 +395,10 @@ const BoqAndJobCostingWorkspace: React.FC<{
         { label: 'Original Contract Tender Total', value: `${currency} ${originalBudget.toLocaleString(undefined, { minimumFractionDigits: 2 })}` },
         { label: 'Approved Variations / Change Orders', value: `${currency} ${approvedVariations.toLocaleString(undefined, { minimumFractionDigits: 2 })}` },
         { label: 'Revised Contract Sum', value: `${currency} ${revisedBudget.toLocaleString(undefined, { minimumFractionDigits: 2 })}` },
-        { label: 'Gross Certified Valuation to Date', value: `${currency} ${actualEarned.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, highlight: true },
+        { label: 'Certified value to date', value: `${currency} ${certified.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, highlight: true },
       ],
       notes:
-        'Quantities certified above are based on joint site measurement and QA/QC inspection records verified in MEP FieldHub ERP. Subject to standard contract retention provisions.',
+        'Draft valuation based on recorded BOQ quantities. Installed and certified values are reported separately.',
     });
   };
 
@@ -478,22 +486,26 @@ const BoqAndJobCostingWorkspace: React.FC<{
     return true;
   });
 
-  const originalBudget = items.reduce(
-    (s, i) => s + Number(i.total_amount || i.tender_amount || Number(i.quantity || 0) * Number(i.unit_rate || 0)),
-    0
-  ) || Number(activeProject?.budget || 0);
-
-  const approvedVariations = changeOrders
-    .filter(c => c.status === 'Approved' || c.status === 'Closed')
-    .reduce((s, c) => s + Number(c.amount || c.cost_impact || 0), 0);
-
+  const originalBudget = items.length ? items.reduce(
+    (sum, i) => sum + Number(i.tender_amount ?? i.total_amount ?? (i.tender_quantity ?? i.quantity ?? 0) * (i.tender_rate ?? i.unit_rate ?? 0)), 0
+  ) : Number(activeProject?.budget || 0);
+  const approvedOrders = changeOrders.filter(c => ['Approved', 'Closed'].includes(c.status));
+  const approvedVariations = approvedOrders.reduce((sum, c) => sum + Number(c.cost_impact ?? c.amount ?? 0), 0);
   const revisedBudget = originalBudget + approvedVariations;
-  const committedPos = purchaseOrders.reduce((s, p) => s + Number(p.amount || p.total_amount || 0), 0);
-  const actualEarned = items.reduce(
-    (s, i) => s + Number(i.completed_qty || i.installed_quantity || 0) * Number(i.unit_rate || i.tender_rate || 0),
-    0
-  );
-  const variance = revisedBudget - Math.max(committedPos, actualEarned);
+  const orderAmounts = new Map<string, number>();
+  for (const po of purchaseOrders) {
+    const code = String(po.currency || currency).toUpperCase();
+    orderAmounts.set(code, (orderAmounts.get(code) || 0) + Number(po.amount ?? po.total_amount ?? 0));
+  }
+  const orderSummary = Array.from(orderAmounts, ([code, amount]) =>
+    [code, amount.toLocaleString()].filter(Boolean).join(' ')).join(' / ') || '0';
+  const actualEarned = items.reduce((sum, i) => sum +
+    Number(i.installed_quantity ?? i.completed_qty ?? 0) * Number(i.tender_rate ?? i.unit_rate ?? 0), 0);
+  const certified = items.reduce((sum, i) => sum +
+    Number(i.certified_quantity ?? 0) * Number(i.tender_rate ?? i.unit_rate ?? 0), 0);
+
+  if (costFailure) return <div role="alert">Could not load project costs. <button className="underline" onClick={loadData}>Retry</button></div>;
+  if (loading && !items.length) return <p role="status">Loading project costs...</p>;
 
   const exportCsv = () => {
     const headers = ['Item Code', 'Description', 'Discipline', 'Unit', 'Quantity', 'Unit Rate', 'Total Amount', 'Completed Qty'];
@@ -525,12 +537,8 @@ const BoqAndJobCostingWorkspace: React.FC<{
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
               Commercial &amp; Cost Control
             </span>
-            <span className="text-xs font-mono text-slate-500">6-Column Job Costing Ledger</span>
           </div>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">BOQ &amp; Job Costing Variance Sheet</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Track tender quantities, installed progress, approved variations, committed POs, and real-time budget variance.
-          </p>
+          <h1 className="text-2xl font-bold text-slate-900 mt-1">BOQ &amp; Costs</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <input
@@ -575,9 +583,9 @@ const BoqAndJobCostingWorkspace: React.FC<{
           <button
             onClick={exportValuationCertificatePdf}
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition-colors cursor-pointer"
-            title="Generate formal A4 Interim Payment Valuation Certificate (PDF)"
+            title="Generate formal A4 Draft BOQ valuation (PDF)"
           >
-            <Printer size={14} /> Valuation Certificate (PDF)
+            <Printer size={14} /> Draft BOQ valuation
           </button>
           <button
             onClick={exportCsv}
@@ -664,8 +672,8 @@ const BoqAndJobCostingWorkspace: React.FC<{
             </div>
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">2. Approved Variations</p>
-              <p className="text-lg font-bold font-mono text-amber-700 mt-1">+{curr}{approvedVariations.toLocaleString()}</p>
-              <p className="text-[11px] text-slate-500 mt-0.5">{changeOrders.length} Change Orders</p>
+              <p className="text-lg font-bold font-mono text-amber-700 mt-1">{curr}{approvedVariations.toLocaleString()}</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">{approvedOrders.length} approved or closed</p>
             </div>
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">3. Revised Contract Sum</p>
@@ -673,21 +681,18 @@ const BoqAndJobCostingWorkspace: React.FC<{
               <p className="text-[11px] text-slate-500 mt-0.5">Current Ceiling</p>
             </div>
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">4. Committed POs</p>
-              <p className="text-lg font-bold font-mono text-blue-700 mt-1">{curr}{committedPos.toLocaleString()}</p>
-              <p className="text-[11px] text-slate-500 mt-0.5">{purchaseOrders.length} Active POs</p>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">4. Purchase orders</p>
+              <p className="text-lg font-bold font-mono text-blue-700 mt-1">{orderSummary}</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">{purchaseOrders.length} orders</p>
             </div>
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">5. Earned / Certified</p>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">5. Installed value</p>
               <p className="text-lg font-bold font-mono text-emerald-700 mt-1">{curr}{actualEarned.toLocaleString()}</p>
               <p className="text-[11px] text-slate-500 mt-0.5">Measured Installed Value</p>
             </div>
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">6. Cost Variance</p>
-              <p className={`text-lg font-bold font-mono mt-1 ${variance >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
-                {variance >= 0 ? '+' : ''}{curr}{variance.toLocaleString()}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-0.5">{variance >= 0 ? 'Within Revised Budget' : 'Over Budget Alert'}</p>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">6. Certified value</p>
+                <p className="text-lg font-bold font-mono mt-1">{curr}{certified.toLocaleString()}</p>
             </div>
           </div>
         );
@@ -932,7 +937,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
               <div className="space-y-4">
                 <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                   <DollarSign size={16} className="text-emerald-600" />
-                  Committed Purchase Orders (POs)
+                  Purchase orders
                 </h4>
                 {inspectorLoading ? (
                   <p className="text-slate-400 italic">Querying purchase orders...</p>
@@ -951,7 +956,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
                           </p>
                         </div>
                         <span className="font-mono text-sm font-bold text-emerald-900">
-                          {currency} {Number(po.amount || po.total_amount || 0).toLocaleString()}
+                          {po.currency || currency} {Number(po.amount || po.total_amount || 0).toLocaleString()}
                         </span>
                       </div>
                     ))}
@@ -1529,7 +1534,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
                   </div>
                   <div className="flex items-center gap-2">
                     <div className="text-right">
-                      <p className="font-mono font-bold text-slate-900">{currency} {Number(po.amount || po.total_amount || 0).toLocaleString()}</p>
+                      <p className="font-mono font-bold text-slate-900">{po.currency || currency} {Number(po.amount || po.total_amount || 0).toLocaleString()}</p>
                       <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
                         {po.status || 'Ordered'}
                       </span>
@@ -1563,7 +1568,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
                             { key: 'description', label: 'Material / Plant Description & Technical Spec' },
                             { key: 'qty', label: 'Qty', align: 'right' },
                             { key: 'uom', label: 'UOM', align: 'center' },
-                            { key: 'amount', label: `Net Amount${currency ? " (" + currency + ")" : ""}`, align: 'right' },
+                            { key: 'amount', label: `Net Amount (${po.currency || currency})`, align: 'right' },
                           ],
                           rows: [
                             {
@@ -1577,7 +1582,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
                           summaryTotals: [
                             {
                               label: 'Total Net Order Value (Excl. VAT)',
-                              value: `${currency} ${Number(po.amount || po.total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`,
+                              value: `${po.currency || currency} ${Number(po.amount || po.total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`,
                               highlight: true,
                             },
                           ],
@@ -4813,14 +4818,21 @@ const WorkflowRegisterWorkspace: React.FC<{
     status: moduleKey === 'rfis' ? 'Open' : moduleKey === 'change_orders' ? 'Potential Variation' : 'Draft',
   });
 
+  const recordRequest = React.useRef(0);
+  const [recordError, setRecordError] = useState(false);
   const loadRecords = useCallback(async () => {
+    const seq = ++recordRequest.current;
+    setRecordError(false);
     setLoading(true);
     try {
       const q = selectedProject ? `?project_id=${selectedProject}` : '';
-      const data = await api.get<any[]>(`/api/${moduleKey}${q}`).catch(() => []);
-      setRecords(Array.isArray(data) ? data : []);
+      const data = await api.get<any[]>(`/api/${moduleKey}${q}`);
+      if (!Array.isArray(data)) throw new Error('Invalid register response');
+      if (seq === recordRequest.current) setRecords(data);
+    } catch {
+      if (seq === recordRequest.current) { setRecords([]); setRecordError(true); }
     } finally {
-      setLoading(false);
+      if (seq === recordRequest.current) setLoading(false);
     }
   }, [moduleKey, selectedProject]);
 
@@ -4881,6 +4893,8 @@ const WorkflowRegisterWorkspace: React.FC<{
       setActionNotice({ type: 'error', text: err?.message || 'Status transition not permitted for your role' });
     }
   };
+
+  if (recordError) return <div role="alert">Could not load this register. <button className="underline" onClick={loadRecords}>Retry</button></div>;
 
   const handleAnswerRfiSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -153,6 +153,14 @@ export function registerWorkforceController(app: Express): void {
     res.json({ site, present_workers: presentWorkers, today_attendance: todayAttendance, open_instructions: openInstructions, pending_leave: pendingLeave, today: today });
   });
 
+  app.get('/api/workforce/my-profile', authRequired, (req, res) => {
+    const profile = db.prepare(`SELECT w.id, w.name, w.employee_id, w.trade, w.project_id, w.site_id,
+      s.name AS site_name, s.address AS site_address FROM workers w
+      LEFT JOIN sites s ON s.id=w.site_id AND s.project_id=w.project_id
+      WHERE w.user_id=? AND w.status='Active' ORDER BY w.created_at DESC LIMIT 1`).get(req.user!.user_id) as any;
+    res.json(profile?.project_id && hasProjectAccess(req.user!, profile.project_id) ? profile : {});
+  });
+
   // --- WORKERS ---
   app.get('/api/workers', authRequired, (req, res) => {
     if (!canView(req.user!, 'workers')) { res.status(403).json({ error: 'No access' }); return; }
