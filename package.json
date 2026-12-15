@@ -1,7 +1,7 @@
 {
   "name": "mep-project-manager",
   "private": true,
-  "version": "1.5.14",
+  "version": "1.5.15",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -10,7 +10,7 @@
     "lint": "tsc --noEmit",
     "test:e2e": "tsx tests/test_e2e_suite.ts",
     "test:v1.1": "tsx tests/test_v1_1_suite.ts",
-    "test:enterprise": "tsx tests/test_enterprise_suite.ts && node tests/test_panel_chat.mjs",
+    "test:enterprise": "tsx tests/test_enterprise_suite.ts && tsx tests/test_work_priorities.ts && node tests/test_panel_chat.mjs",
     "test:migration": "tsx tests/test_migration_suite.ts",
     "test:workforce": "tsx tests/test_workforce_suite.ts",
     "test:control-tower": "tsx tests/test_control_tower_suite.ts",

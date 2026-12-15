@@ -1,3 +1,4 @@
+import {stockGap} from '../workPriorities';
 import React,{useEffect,useRef,useState,useCallback} from 'react';
 import {api} from '../api';
 import {ListUpload} from './ListUpload';
@@ -214,17 +215,30 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
   const active=projects.find(p=>p.id===job);
   const match=(...v:any[])=>v.join(' ').toLowerCase().includes(query.trim().toLowerCase());
   const rows=book?.journal.filter((r:any)=>(!job||r.project_id===job)&&match(r.job_ref,r.job,r.code,r.sku,r.material,r.actor_name,r.order_id))||[];
-  function exportRows(){
+  const stock=(book?.items||[]).filter((i:any)=>match(i.sku,i.material,i.storage_location,i.category))
+    .map((i:any)=>({...i,...stockGap(i)}));
+  const shortages=stock.filter((i:any)=>i.shortfall>0);
+  const visibleStock=low?shortages:stock;
+  function download(sheet:any[][],filename:string){
     const cell=(value:any)=>{
       const raw=String(value??'');
       return '"'+(typeof value==='string' && /^\s*[=+@-]/.test(raw)?"'":"")+raw.replace(/"/g,'""')+'"';
     };
+
+    const blob=new Blob(['\uFEFF'+sheet.map(line=>line.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+    const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=filename;
+    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }
+  function exportRows(){
     const sheet=[['Posted','Project code','Job','Reference','SKU','Material','Unit','Stock change','Unit cost','Currency','Stock value change','Posted by','Order','Receipt'],
       ...rows.map((r:any)=>[r.posted,r.code,r.job,r.job_ref,r.sku,r.material,r.unit,r.quantity,r.unit_cost,r.currency,
         Number((r.quantity*r.unit_cost).toFixed(2)),r.actor_name,r.order_id,r.receipt_id])];
-    const blob=new Blob(['\uFEFF'+sheet.map(line=>line.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
-    const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='warehouse-postings.csv';
-    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+    download(sheet,'warehouse-postings.csv');
+  }
+  function exportShortages(){
+    download([['SKU','Material','Bin','Unit','On hand','Reserved','Available','Minimum','Shortfall','Unit cost','Currency','Estimated cost'],
+      ...shortages.map((i:any)=>[i.sku,i.material,i.storage_location,i.unit,i.current_stock,i.reserved,i.available,i.min_stock_level,i.shortfall,i.unit_cost,i.currency,i.estimate])
+    ],'warehouse-shortages.csv');
   }
   const totals=new Map<string,number>();
   for(const row of rows) if(row.project_id)totals.set(row.currency,(totals.get(row.currency)||0)-row.quantity*row.unit_cost);
@@ -241,9 +255,10 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
         <section className="store-box space-y-3">
           <div className="store-row">
             <input type="search" className="flex-1" placeholder="SKU, material or bin" value={query} onChange={e=>setQuery(e.target.value)}/>
-            <button className="ops-tab" aria-pressed={low} onClick={()=>setLow(!low)}>Low stock</button>
+            <button className="ops-tab" aria-pressed={low} onClick={()=>setLow(!low)}>Below minimum · {shortages.length}</button>
+            <button className="store-btn" disabled={!shortages.length} onClick={exportShortages}>Export shortages</button>
           </div>
-          {item && <form className="store-row" onSubmit={async e=>{
+          {item && <form key={item} className="store-row" onSubmit={async e=>{
             e.preventDefault();const data=new FormData(e.currentTarget);setBusy(true);
             try{await api.post('/api/warehouse/receive',{id:item,quantity:Number(data.get('quantity')),reference:data.get('reference')});setItem('');await load();}
             catch(err:any){setError(err.message)}finally{setBusy(false)}
@@ -254,12 +269,13 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
             <button disabled={busy} className="store-btn">Receive stock</button>
             <button type="button" onClick={()=>setItem('')}>Cancel</button>
           </form>}
-          <div className="overflow-auto"><table><thead><tr>{['SKU','Material','Bin','On hand','Reserved','Available','Unit cost',''].map(h=><th key={h}>{h}</th>)}</tr></thead>
-          <tbody>{book.items.filter((i:any)=>match(i.sku,i.material,i.storage_location)&&(!low||num(i.current_stock-i.reserved)<=i.min_stock_level)).map((i:any)=>
+          <div className="overflow-auto"><table><thead><tr>{['SKU','Material','Bin','On hand','Reserved','Available','Minimum','Shortfall','Unit cost',''].map(h=><th key={h}>{h}</th>)}</tr></thead>
+          <tbody>{visibleStock.map((i:any)=>
             <tr key={i.id}><td>{i.sku}</td><td>{i.material}</td><td>{i.storage_location}</td><td>{i.current_stock} {i.unit}</td><td>{i.reserved}</td>
-              <td className={num(i.current_stock-i.reserved)<=i.min_stock_level?'text-rose-600 font-bold':''}>{num(i.current_stock-i.reserved)} {i.unit}</td>
+              <td>{i.available} {i.unit}</td><td>{i.min_stock_level} {i.unit}</td>
+              <td className={i.shortfall?'text-rose-600 font-bold':''}>{i.shortfall?i.shortfall+' '+i.unit:'—'}</td>
               <td>{i.currency} {i.unit_cost}</td><td><button className="underline" onClick={()=>setItem(i.id)}>Receive</button></td></tr>)}</tbody></table></div>
-          {!book.items.length && <p>Upload stock to start.</p>}
+          {!visibleStock.length && <p>{!book.items.length?'Upload stock to start.':low?'No matching shortages':'No matching materials'}</p>}
         </section>
       </>}
       {tab!=='Stock' && <section className="store-box space-y-3">

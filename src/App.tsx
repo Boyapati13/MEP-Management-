@@ -604,7 +604,7 @@ function AppShell() {
         return <AssignedWorkPackages key={selectedProject} projectId={selectedProject}
           canManage={canManage} onOpenProject={() => navigate('project-detail', selectedProject)} />;
       }
-      case 'tasks': return <TasksBoardPage navigate={navigate} projects={projects} selectedProject={selectedProject} setSelectedProject={setSelectedProject} addToast={addToast} user={user} />;
+      case 'tasks': return <TasksBoardPage initialTarget={pageParam} key={pageParam} navigate={navigate} projects={projects} selectedProject={selectedProject} setSelectedProject={setSelectedProject} addToast={addToast} user={user} />;
       case 'messages': return <ProjectMessagesPage key={selectedProject} projectId={selectedProject} navigate={navigate} addToast={addToast} user={user} />;
       case 'selections': return <SelectionsManagerView key={selectedProject} projectId={selectedProject} addToast={addToast} user={user} />;
       case 'procurement-risk': return <div className="space-y-6"><ProcurementProgrammeRiskView projectId={selectedProject} /></div>;
@@ -2935,7 +2935,7 @@ function ProjectDashboardPage({ navigate }: { navigate: (page: Page, param?: str
       </div>
 
       {dashboardView === 'control_tower' ? (
-        <ProjectControlTower key={selectedProject} projectId={selectedProject || undefined} project={focusProject}
+        <ProjectControlTower user={user} key={selectedProject} projectId={selectedProject || undefined} project={focusProject}
           commercial={['Admin','ProjectManager','CommercialManager'].includes(user?.role)} navigate={navigate} />
       ) : (
         <>
@@ -3860,16 +3860,14 @@ function ProjectDetailPage({ projectId, navigate }: { projectId?: string; naviga
       {activeTab === 'master' && (
         <ProjectMasterOverview
           projectId={activeProjectId}
-          onNavigateToTask={() => {
-            setActiveTab('tasks');
-          }}
+          onNavigateToTask={id=>navigate('tasks',id)}
           onRefreshProject={loadProjectDetails}
         />
       )}
 
       {/* Tab: Overview */}
       {activeTab === 'overview' && (
-        <ProjectBrief project={p} tasks={tasks} onTasks={() => setActiveTab('tasks')}
+        <ProjectBrief project={p} tasks={tasks} onTasks={list=>navigate('tasks','list:'+list)} onTask={id=>navigate('tasks',id)}
           onStructure={() => setActiveTab('master')} onCosts={isManager || user?.role === 'CommercialManager' ? () => navigate('boq') : undefined} />
       )}
 
