@@ -1,3 +1,5 @@
+import {WorkFilters,useWorkDay} from './WorkFilters';
+import {taskListParam,inList,complete,deadline} from '../workPriorities';
 /**
  * TasksBoardPage — Professional MEP Construction Task Board
  * Kanban + List hybrid · BOQ workflow · Unified action controls
@@ -89,41 +91,7 @@ function fmtDate(d?: string) {
 
 function cn(...c: (string | false | null | undefined)[]) { return c.filter(Boolean).join(' '); }
 
-// ─── Compact KPI Strip ─────────────────────────────────────────────────────────
-function KpiStrip({ tasks }: { tasks: Task[] }) {
-  const total = tasks.length;
-  const done = tasks.filter(t => t.status === 'Completed').length;
-  const wip = tasks.filter(t => t.status === 'In Progress').length;
-  const blocked = tasks.filter(t => t.status === 'Blocked').length;
-  const pct = total ? Math.round((done / total) * 100) : 0;
-  const withPhoto = tasks.filter(t => t.evidence_url).length;
 
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 bg-white dark:bg-slate-850 dark:bg-slate-900/80 rounded-xl border border-gray-100 dark:border-slate-800 shadow-sm overflow-hidden divide-y divide-gray-100 dark:divide-slate-800 sm:divide-y-0 sm:divide-x divide-gray-100 dark:divide-slate-800">
-      {[
-        { label: 'Total', val: total, cls: 'text-gray-900 dark:text-slate-100', bar: 'bg-gray-200' },
-        { label: 'Done', val: done, cls: 'text-emerald-700 dark:text-emerald-400', bar: 'bg-emerald-500' },
-        { label: 'In Progress', val: wip, cls: 'text-blue-700 dark:text-blue-400', bar: 'bg-blue-500' },
-        { label: 'Blocked', val: blocked, cls: 'text-red-700 dark:text-red-400', bar: 'bg-red-500' },
-        { label: 'With Photo', val: withPhoto, cls: 'text-indigo-700 dark:text-indigo-400', bar: 'bg-indigo-500' },
-      ].map((k) => (
-        <div key={k.label} className="px-3.5 py-2.5 sm:px-4 sm:py-3">
-          <div className={cn('text-lg sm:text-xl font-bold tabular-nums', k.cls)}>{k.val}</div>
-          <div className="text-[10px] font-semibold text-gray-400 dark:text-slate-400 uppercase tracking-wider mt-0.5">{k.label}</div>
-        </div>
-      ))}
-      <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 col-span-2 sm:col-span-1">
-        <div className="flex items-center justify-between mb-1">
-          <span className="text-[10px] font-semibold text-gray-400 dark:text-slate-400 uppercase tracking-wider">Progress</span>
-          <span className="text-sm font-bold text-gray-900 dark:text-slate-100">{pct}%</span>
-        </div>
-        <div className="w-full bg-gray-100 dark:bg-slate-800 rounded-full h-1.5">
-          <div className="h-1.5 bg-emerald-500 rounded-full transition-all duration-700" style={{ width: `${pct}%` }} />
-        </div>
-      </div>
-    </div>
-  );
-}
 
 // ─── Task Card (Kanban) ────────────────────────────────────────────────────────
 function TaskCard({
@@ -657,6 +625,7 @@ function PhotoLightbox({ task, onClose }: { task: Task | null; onClose: () => vo
 
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 interface TasksBoardPageProps {
+  initialTarget?:string;
   navigate: (page: string, param?: string) => void;
   projects: any[];
   selectedProject: string;
@@ -666,14 +635,19 @@ interface TasksBoardPageProps {
 }
 
 export function TasksBoardPage({
-  navigate, projects, selectedProject, setSelectedProject, addToast, user
+  navigate, projects, selectedProject, setSelectedProject, addToast, user, initialTarget=''
 }: TasksBoardPageProps) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<ViewMode>('kanban');
+  const [viewMode, setViewMode] = useState<ViewMode>(initialTarget?'list':'kanban');
+  const [list,setList]=useState(()=>taskListParam(initialTarget));
+  const today=useWorkDay();
+  const sequence=useRef(0);
+  const target=useRef(initialTarget.startsWith('list:')?'':initialTarget);
+  const [failed,setFailed]=useState(false);
   const [search, setSearch] = useState('');
   const [tradeFilter, setTradeFilter] = useState('All');
-  const [showFilters, setShowFilters] = useState(false);
+
 
   // Modal state
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -682,20 +656,34 @@ export function TasksBoardPage({
   const [lightboxTask, setLightboxTask] = useState<Task | null>(null);
 
   const loadTasks = useCallback(async () => {
+    const current=++sequence.current;
     setLoading(true);
+    setFailed(false);
     try {
       const params: Record<string, string> = {};
       if (selectedProject) params.project_id = selectedProject;
       const data = await tasksApi.list(params);
-      setTasks(Array.isArray(data) ? data : []);
+      if(current!==sequence.current)return;
+      if(!Array.isArray(data))throw new Error('Invalid task response');
+      setTasks(data);
+      if(target.current){
+        const found=data.find((task:Task)=>task.id===target.current);
+        target.current='';
+        if(found){setEditingTask(found);setShowEditModal(true);}
+        else addToast('error','Task unavailable in this project');
+      }
     } catch {
-      addToast('error', 'Failed to load tasks');
+      if(current===sequence.current){setFailed(true);setTasks([]);}
     } finally {
-      setLoading(false);
+      if(current===sequence.current)setLoading(false);
     }
   }, [selectedProject, addToast]);
 
-  useEffect(() => { loadTasks(); }, [loadTasks]);
+  useEffect(()=>{
+    setTasks([]);setEditingTask(null);setShowEditModal(false);
+    setTradeFilter('All');setCompletingTask(null);setLightboxTask(null);
+  },[selectedProject]);
+  useEffect(()=>{loadTasks();return ()=>{sequence.current++;};},[loadTasks]);
 
   // Real-Time SSE sync for Tasks & Master Schedule
   useEffect(() => {
@@ -717,8 +705,7 @@ export function TasksBoardPage({
     setCollapsedPackages(prev => ({ ...prev, [code]: !prev[code] }));
   };
 
-  const filtered = useMemo(() => {
-    const list = tasks.filter(t => {
+  const matching = useMemo(() => tasks.filter(t => {
       const matchTrade = tradeFilter === 'All' || t.trade === tradeFilter;
       const q = search.toLowerCase();
       const matchSearch = !q ||
@@ -731,11 +718,14 @@ export function TasksBoardPage({
         (t.work_package_name || '').toLowerCase().includes(q) ||
         (t.description || '').toLowerCase().includes(q);
       return matchTrade && matchSearch;
-    });
-    return [...list].sort((a, b) =>
-      String(a.wbs_code || '999').localeCompare(String(b.wbs_code || '999'), undefined, { numeric: true })
-    );
-  }, [tasks, tradeFilter, search]);
+    }),[tasks,tradeFilter,search]);
+  const filtered=useMemo(()=>matching.filter(t=>inList(t,list,user,today)).sort((a,b)=>{
+    if(list!=='All'){
+      const byDue=(deadline(a)||'9999-12-31').localeCompare(deadline(b)||'9999-12-31');
+      if(byDue)return byDue;
+    }
+    return String(a.wbs_code||'999').localeCompare(String(b.wbs_code||'999'),undefined,{numeric:true});
+  }),[matching,list,user,today]);
 
   const [recalculating, setRecalculating] = useState(false);
   const handleRecalculateSchedule = async () => {
@@ -807,13 +797,11 @@ export function TasksBoardPage({
   return (
     <div className="flex flex-col gap-5 h-full">
       {/* ── Page Header ─────────────────────────────────────────────────────── */}
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900 leading-tight">BOQ Work Programme</h1>
-        </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-bold">Schedule</h1>
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {/* View Toggle */}
-          <div className="flex items-center bg-gray-100 dark:bg-slate-800 rounded-xl p-0.5 border border-transparent dark:border-slate-700">
+          <div className="flex items-center max-w-full overflow-x-auto bg-gray-100 dark:bg-slate-800 rounded-xl p-0.5 border border-transparent dark:border-slate-700">
             <button
               onClick={() => setViewMode('gantt')}
               className={cn('px-3 py-1.5 rounded-[10px] text-xs font-semibold transition-all flex items-center gap-1.5',
@@ -871,8 +859,9 @@ export function TasksBoardPage({
         </div>
       </div>
 
-      {/* ── KPI Strip ───────────────────────────────────────────────────────── */}
-      <KpiStrip tasks={tasks} />
+      {failed ? <div role="alert">Couldn’t load tasks. <button className="ops-tab" onClick={loadTasks}>Retry</button></div> :
+        <WorkFilters user={user} today={today} tasks={matching} selected={list} onSelect={setList}/>}
+
 
       {/* ── Toolbar ─────────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-white/70 dark:bg-slate-900/80 p-2 sm:p-2.5 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-xs">
@@ -942,13 +931,13 @@ export function TasksBoardPage({
           )}
 
           <div className="text-[11px] text-gray-400 dark:text-slate-400 font-medium whitespace-nowrap px-1">
-            {filtered.length} of {tasks.length} tasks
+            {filtered.length} of {tasks.length} tasks · {tasks.length?Math.round(tasks.filter(complete).length*100/tasks.length):0}% complete
+            {(list!=='All'||tradeFilter!=='All'||search) && <button className="ml-3 text-teal-700 underline" onClick={()=>{setSearch('');setTradeFilter('All');setList('All')}}>Clear filters</button>}
           </div>
         </div>
       </div>
 
-      {/* ── Content ─────────────────────────────────────────────────────────── */}
-      {loading ? (
+      {failed ? null : loading ? (
         <div className="flex items-center justify-center py-24">
           <div className="flex flex-col items-center gap-3">
             <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
@@ -1195,7 +1184,7 @@ export function TasksBoardPage({
         onClose={() => { setShowEditModal(false); setEditingTask(null); }}
         onSaved={loadTasks}
         task={editingTask}
-        projectId={selectedProject || (projects[0]?.id ?? '')}
+        projectId={editingTask?.project_id || selectedProject || (projects[0]?.id ?? '')}
       />
 
       <CompleteTaskModal

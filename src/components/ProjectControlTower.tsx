@@ -1,3 +1,5 @@
+import {WorkFilters,useWorkDay} from './WorkFilters';
+import type {WorkUser} from '../workPriorities';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   AlertTriangle, CheckCircle, Clock, ShieldAlert, Users, HardHat,
@@ -8,13 +10,15 @@ import {
 import { controlTowerApi, lookaheadApi, blockersApi, tasksApi } from '../api';
 
 interface ProjectControlTowerProps {
+  user?:WorkUser;
   project?: { name?:string; client?:string; code?:string; progress?:number; calculated_progress?:number };
   commercial?: boolean;
   projectId?: string;
   navigate: (page: any, param?: string) => void;
 }
 
-export function ProjectControlTower({ projectId, navigate, project, commercial }: ProjectControlTowerProps) {
+export function ProjectControlTower({ user, projectId, navigate, project, commercial }: ProjectControlTowerProps) {
+  const today=useWorkDay();
   const [loading, setLoading] = useState(true);
   const [towerData, setTowerData] = useState<any>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -215,6 +219,8 @@ export function ProjectControlTower({ projectId, navigate, project, commercial }
             <ShieldAlert size={14} /> Log blocker
           </button>
         </div>
+      {user && allTasks.length>0 && ['Admin','ProjectManager','SiteEngineer'].includes(user.role||'') &&
+        <WorkFilters user={user} today={today} tasks={allTasks} onSelect={label=>navigate('tasks','list:'+label)}/>} 
       <div className="ops-stats">
         <button onClick={()=>setShowRosterModal(true)}>On site<strong>{radar.present_count} / {radar.expected_count}</strong>Roster →</button>
         <button onClick={()=>jump('ops-actions')}>Needs attention<strong>{towerData.attention_items?.length || 0}</strong>
@@ -314,7 +320,7 @@ export function ProjectControlTower({ projectId, navigate, project, commercial }
 
                   <div className="flex items-center gap-2 self-end sm:self-center">
                     <button
-                      onClick={() => navigate(item.target_module, item.target_id)}
+                    onClick={() => navigate(item.target_module==='site-instructions'?'instruction-detail':item.target_module, item.target_id)}
                       className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm ${
                         isCritical
                           ? 'bg-rose-600 hover:bg-rose-700 text-white'
@@ -394,7 +400,7 @@ export function ProjectControlTower({ projectId, navigate, project, commercial }
                         <span className="text-xs font-bold text-slate-500 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200/50 dark:border-slate-700">
                           {task.trade || 'General'}
                         </span>
-                        <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">{task.title}</h4>
+                      <h4 className="text-sm font-bold"><button className="text-left hover:underline" onClick={()=>navigate('tasks',task.id)}>{task.title}</button></h4>
                         {isBlocked && (
                           <span className="text-[10px] font-black bg-rose-600 text-white px-2 py-0.5 rounded-full">
                             BLOCKED
@@ -492,7 +498,7 @@ export function ProjectControlTower({ projectId, navigate, project, commercial }
                         {blocker.blocker_type}
                       </span>
                       <span className="text-xs text-slate-500 font-medium">
-                        Task: <strong className="text-slate-800">{blocker.task_title || blocker.task_id}</strong>
+                    Task: <button className="font-semibold underline" onClick={()=>navigate('tasks',blocker.task_id)}>{blocker.task_title || blocker.task_id}</button>
                       </span>
                     </div>
                     <p className="text-sm font-semibold text-slate-900">{blocker.description}</p>
