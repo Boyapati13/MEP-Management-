@@ -295,7 +295,7 @@ export const TABLE_CONFIG: Record<string, { cols: string[]; module: string }> = 
     module: "project_updates",
   },
   rfis: {
-    cols: [
+    cols: ["attachment_data", 
       "id", "project_id", "number", "subject", "question", "answer", "trade", "discipline",
       "priority", "raised_by", "date_raised", "due_date", "drawing_id", "drawing_ref",
       "task_id", "work_package_id", "source_clarification_id", "status"
@@ -326,11 +326,11 @@ export const TABLE_CONFIG: Record<string, { cols: string[]; module: string }> = 
     module: "dailylogs",
   },
   documents: {
-    cols: ["id", "project_id", "name", "category", "revision", "date_added", "attachment_name", "attachment_data", "extracted_text", "subcontractor_id", "uploaded_by", "markup_data", "visibility", "published_by", "published_at", "work_package_id", "status", "document_number", "discipline"],
+    cols: ["material_type","manufacturer","model_ref","approval_ref","tender_package","id", "project_id", "name", "category", "revision", "date_added", "attachment_name", "attachment_data", "extracted_text", "subcontractor_id", "uploaded_by", "markup_data", "visibility", "published_by", "published_at", "work_package_id", "status", "document_number", "discipline"],
     module: "documents",
   },
   drawings: {
-    cols: ["id", "project_id", "name", "category", "revision", "date_added", "attachment_name", "attachment_data", "extracted_text", "subcontractor_id", "uploaded_by", "markup_data", "visibility", "published_by", "published_at", "work_package_id", "status", "document_number", "discipline"],
+    cols: ["material_type","manufacturer","model_ref","approval_ref","tender_package","id", "project_id", "name", "category", "revision", "date_added", "attachment_name", "attachment_data", "extracted_text", "subcontractor_id", "uploaded_by", "markup_data", "visibility", "published_by", "published_at", "work_package_id", "status", "document_number", "discipline"],
     module: "documents",
   },
   costs: {
@@ -354,7 +354,7 @@ export const TABLE_CONFIG: Record<string, { cols: string[]; module: string }> = 
     module: "budget",
   },
   change_orders: {
-    cols: ["id", "project_id", "number", "title", "trade", "reason", "cost_impact", "schedule_impact_days", "date_raised", "status", "visibility", "published_by", "published_at"],
+    cols: ["attachment_data", "id", "project_id", "number", "title", "trade", "reason", "cost_impact", "schedule_impact_days", "date_raised", "status", "visibility", "published_by", "published_at"],
     module: "change_orders",
   },
   purchase_orders: {
@@ -366,7 +366,7 @@ export const TABLE_CONFIG: Record<string, { cols: string[]; module: string }> = 
     module: "safety_incidents",
   },
   inspections: {
-    cols: [
+    cols: ["attachment_data", 
       "id", "project_id", "title", "date", "trade", "discipline", "inspection_type",
       "inspector", "location", "task_id", "work_package_id", "boq_item_id",
       "verified_progress", "result", "status", "notes"
@@ -382,7 +382,7 @@ export const TABLE_CONFIG: Record<string, { cols: string[]; module: string }> = 
     module: "timesheets",
   },
   equipment: {
-    cols: ["id", "project_id", "name", "type", "assigned_to", "status", "notes"],
+    cols: ["attachment_data", "id", "project_id", "name", "type", "assigned_to", "status", "notes"],
     module: "equipment",
   },
   wbs_items: {
@@ -445,7 +445,7 @@ export const TABLE_CONFIG: Record<string, { cols: string[]; module: string }> = 
     module: "project_decisions",
   },
   ncrs: {
-    cols: [
+    cols: ["attachment_data", 
       "id", "project_id", "number", "location", "description", "raised_against", "raised_date",
       "responsible_party", "root_cause", "corrective_action", "target_date", "verification",
       "closure_date", "status"
@@ -453,7 +453,7 @@ export const TABLE_CONFIG: Record<string, { cols: string[]; module: string }> = 
     module: "ncrs",
   },
   commissioning_tests: {
-    cols: [
+    cols: ["attachment_data", 
       "id", "project_id", "system", "subsystem", "equipment", "test_type", "power_available",
       "installation_complete", "controls_complete", "interface_complete", "drawings_approved",
       "test_date", "test_engineer", "witness", "result", "failure_reason", "retest_date",
@@ -462,7 +462,7 @@ export const TABLE_CONFIG: Record<string, { cols: string[]; module: string }> = 
     module: "commissioning",
   },
   commissioning: {
-    cols: [
+    cols: ["attachment_data", 
       "id", "project_id", "system", "subsystem", "equipment", "test_type", "power_available",
       "installation_complete", "controls_complete", "interface_complete", "drawings_approved",
       "test_date", "test_engineer", "witness", "result", "failure_reason", "retest_date",
@@ -471,14 +471,14 @@ export const TABLE_CONFIG: Record<string, { cols: string[]; module: string }> = 
     module: "commissioning",
   },
   handover_items: {
-    cols: [
+    cols: ["attachment_data", 
       "id", "project_id", "contractor", "system", "item_type", "description", "required",
       "submitted", "approved", "due_date", "status", "notes"
     ],
     module: "handover",
   },
   handover: {
-    cols: [
+    cols: ["attachment_data", 
       "id", "project_id", "contractor", "system", "item_type", "description", "required",
       "submitted", "approved", "due_date", "status", "notes"
     ],
