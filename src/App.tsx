@@ -1,4 +1,5 @@
 import {exportSheet} from './utils/sheets';
+import {WeeklyUpdate} from './components/WeeklyUpdate';
 import { ListUpload } from './components/ListUpload';
 import { Warehouse } from './components/SiteStores';
 import { SubcontractorRequests } from './components/SubcontractorRequests';
@@ -4254,6 +4255,7 @@ function ProjectUpdatesPage({ navigate, initialCategory = 'All' }: { navigate: (
 
   return (
     <div className="space-y-6">
+      {canPost&&selectedProject&&selectedProject!=='ALL'&&<WeeklyUpdate key={selectedProject} project={selectedProject}/>} 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{initialCategory === 'Daily Site Log' ? 'Daily Logs' : 'Site Progress'}</h1>

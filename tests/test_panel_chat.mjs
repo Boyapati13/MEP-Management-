@@ -34,6 +34,12 @@ try {
   await request('users', admin, { username: 'reviewer', name: 'Reviewer', role: 'Client', password, project_ids: [id] });
   const client = await login('reviewer');
   const project = 'projects/' + id;
+  const report=await request('progress_reports/auto-compile',admin,{project_id:id,period_end:'2026-03-01'});
+  assert.equal(report.period_start,'2026-02-23');
+  assert.equal(report.manpower_peak,null);
+  assert.equal(report.planned_progress_percent,null);
+  assert.doesNotMatch(JSON.stringify(report),/on schedule|completed successfully|Zero lost/);
+  await assert.rejects(request('progress_reports/auto-compile',client,{project_id:id}));
   const books=project+'/accounts';
   await assert.rejects(request(books,client));
   const currency=(await request(books,admin)).currency;

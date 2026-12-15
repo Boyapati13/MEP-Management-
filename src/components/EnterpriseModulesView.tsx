@@ -1,4 +1,5 @@
 import {EvidencePhoto} from './EvidencePhoto';
+import {Accounts} from './Accounts';
 import {ListUpload} from './ListUpload';
 import {stockSheet,exportSheet} from '../utils/sheets';
 import { JobOrders } from './SiteStores';
@@ -589,6 +590,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
 
   return (
     <div className="space-y-6">
+      {showIssues&&<Accounts key={selectedProject} project={selectedProject}/>}
       {showIssues&&<MaterialCosts items={items} project={selectedProject} currency={currency}/>}
       <div className="ops-tools">
         <h1>BOQ &amp; Costs</h1>
