@@ -73,6 +73,7 @@ export function JobOrders({pid,job,changed}:{pid:string;job?:string;changed?:()=
   const [destination,setDestination]=useState(''),[receiver,setReceiver]=useState(''),[query,setQuery]=useState('');
   const [cart,setCart]=useState<Record<string,string>>({}),[code,setCode]=useState(job||'');
   const [open,setOpen]=useState(false);
+  const [picked,setPicked]=useState(false);
   const seq=useRef(0);
   const refresh=useCallback(async()=>{
     const n=++seq.current;
@@ -89,7 +90,7 @@ export function JobOrders({pid,job,changed}:{pid:string;job?:string;changed?:()=
     setBusy(true);setError('');setNotice('');
     try{
       const result=await api.post<any>(path+(action?'/'+action:''),body);
-      if(!action){setCart({});setOpen(false);setQuery('');}
+      if(!action){setCart({});setOpen(false);setQuery('');setPicked(false);}
       await refresh();changed?.();setNotice(ref(result.id)+' · '+(result.state||'Requested'));
     }catch(e:any){setError(e.message);}
     finally{setBusy(false);}
@@ -113,10 +114,11 @@ export function JobOrders({pid,job,changed}:{pid:string;job?:string;changed?:()=
           {data.people.map((w:any)=><option key={w.user_id} value={w.user_id}>{w.name} {w.employee_id}</option>)}
         </select>
         {!data.people.length && <p>Enable mobile access for an employee in this job.</p>}
-        <input type="search" className="w-full" placeholder="Search warehouse stock" value={query} onChange={e=>setQuery(e.target.value)}/>
+        <input type="search" className="w-full" placeholder="Search warehouse stock" value={query} onChange={e=>{setQuery(e.target.value);setPicked(false)}}/>
+        <button type="button" className="ops-tab" aria-pressed={picked} onClick={()=>setPicked(!picked)}>{picked?'Show catalogue':'Review items · '+lines.length}</button>
         <div className="max-h-72 overflow-auto">
           {!data.items.length && <p>No warehouse stock listed</p>}
-          {data.items.filter((i:any)=>[i.sku,i.material].join(' ').toLowerCase().includes(query.toLowerCase())).map((i:any)=>
+          {data.items.filter((i:any)=>picked?Number(cart[i.id])>0:[i.sku,i.material].join(' ').toLowerCase().includes(query.toLowerCase())).map((i:any)=>
             <label key={i.id} className="store-row border-t py-2"><span className="flex-1">{i.material} · {i.sku}<br/>{i.available} {i.unit} available</span>
               <input aria-label={'Request '+i.sku} className="w-24" type="number" min="0" step=".001" placeholder="Qty"
                 value={cart[i.id]||''} onChange={e=>setCart({...cart,[i.id]:e.target.value})}/></label>)}
@@ -144,6 +146,18 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
   const active=projects.find(p=>p.id===job);
   const match=(...v:any[])=>v.join(' ').toLowerCase().includes(query.trim().toLowerCase());
   const rows=book?.journal.filter((r:any)=>(!job||r.project_id===job)&&match(r.job_ref,r.job,r.code,r.sku,r.material,r.actor_name,r.order_id))||[];
+  function exportRows(){
+    const cell=(value:any)=>{
+      const raw=String(value??'');
+      return '"'+(typeof value==='string' && /^\s*[=+@-]/.test(raw)?"'":"")+raw.replace(/"/g,'""')+'"';
+    };
+    const sheet=[['Posted','Project code','Job','Reference','SKU','Material','Unit','Stock change','Unit cost','Currency','Stock value change','Posted by','Order','Receipt'],
+      ...rows.map((r:any)=>[r.posted,r.code,r.job,r.job_ref,r.sku,r.material,r.unit,r.quantity,r.unit_cost,r.currency,
+        Number((r.quantity*r.unit_cost).toFixed(2)),r.actor_name,r.order_id,r.receipt_id])];
+    const blob=new Blob(['\uFEFF'+sheet.map(line=>line.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+    const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='warehouse-postings.csv';
+    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }
   const totals=new Map<string,number>();
   for(const row of rows) if(row.project_id)totals.set(row.currency,(totals.get(row.currency)||0)-row.quantity*row.unit_cost);
   return <div className="space-y-4">
@@ -189,6 +203,7 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
           onClick={()=>setJob(o.project_id)}>{ref(o.id)} · {o.job} · {o.destination} · {o.state}</button>)}
         {tab==='Postings' && <>
           <input type="search" placeholder="Job, order, SKU or employee" className="w-full" value={query} onChange={e=>setQuery(e.target.value)}/>
+          <button className="store-btn" disabled={!rows.length} onClick={exportRows}>Export postings</button>
           {Array.from(totals,([currency,total])=><b className="block" key={currency}>Issued · {currency} {total.toFixed(2)}</b>)}
           <div className="overflow-auto"><table><thead><tr>{['Date','Job','Reference','Material','Quantity','Unit cost','Value','Employee','Order'].map(h=><th key={h}>{h}</th>)}</tr></thead>
             <tbody>{rows.map((r:any)=><tr key={r.id}><td>{new Date(r.posted).toLocaleString()}</td><td>{r.job||'Warehouse'}</td>

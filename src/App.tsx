@@ -1442,7 +1442,7 @@ function SiteControlPage({ siteId, navigate }: { siteId: string; navigate: (p: P
 function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void }) {
   const { selectedProject } = useProject();
   const { user } = useAuth();
-  const manage = !!selectedProject && ['Admin','ProjectManager'].includes(user?.role);
+  const manage = !!selectedProject && selectedProject!=='ALL' && ['Admin','ProjectManager'].includes(user?.role);
   const [account,setAccount]=useState<any>();
   const { addToast } = useToast();
   const [workers, setWorkers] = useState<any[]>([]);

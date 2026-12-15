@@ -2458,7 +2458,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
       let saved=0;
       for (const item of itemsToCreate) {
         const number=String(item.document_number||item.attachment_name||item.name).trim().toUpperCase();
-        if(existing.has(number)){failures.push(number+' already exists. Use revision history.');continue;}
+        if(existing.has(number)){failures.push(number+' already exists. Use New Version.');continue;}
         try{
           await api.post('/api/documents',{...item,document_number:number,project_id:selectedProject,
             visibility:docForm.client_visible && canManage && item.status==='Approved'?'Client':'Internal'});
@@ -4319,7 +4319,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
       {/* Upload documents */}
       {showUploadDoc && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <form onSubmit={handleCreateDoc} className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg p-6 space-y-4">
+          <form onSubmit={handleCreateDoc} className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div>
               <h3 className="font-bold">Upload · {docForm.category}</h3>
@@ -4379,7 +4379,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               </div>
             )}
 
-            <div className="grid grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
                 <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Category</label>
                 <select

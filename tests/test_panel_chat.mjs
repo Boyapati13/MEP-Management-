@@ -155,6 +155,14 @@ try {
   await request(route+'/'+order2.id+'/reject',admin,{version:1,note:'Duplicate'});
   await assert.rejects(request('warehouse',mobile));
   await assert.rejects(request('projects/'+created.id+'/store-orders',mobile));
+  const incoming={id:book.items[0].id,quantity:8,reference:'GRN-01'};
+  await request('warehouse/receive',admin,incoming);
+  await assert.rejects(request('warehouse/receive',admin,incoming));
+  const pending=await postList(stock,'sku,current_stock\nW1,1');
+  await request('warehouse/receive',admin,{...incoming,reference:'GRN-02'});
+  await assert.rejects(postList(stock,'sku,current_stock\nW1,1',pending.token));
+  assert.equal((await request('warehouse',admin)).items[0].current_stock,30);
+  assert.equal((await request('warehouse',manager)).items.length,0);
   console.log('PASS warehouse imports, job postings, reservations, signed partial receipts and access');
 } finally {
   if (server.exitCode === null) {

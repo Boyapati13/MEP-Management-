@@ -111,6 +111,8 @@ export function registerStores(app:Express) {
     const people=db.prepare(`SELECT w.user_id,w.name,w.employee_id FROM workers w
       JOIN users u ON u.id=w.user_id JOIN project_memberships pm ON pm.user_id=u.id AND pm.project_id=w.project_id
       WHERE w.project_id=? AND w.status='Active' AND u.status='Active' AND pm.active=1 AND u.role='Worker'
+      AND (u.company_id IS NULL OR u.company_id='' OR EXISTS
+        (SELECT 1 FROM project_companies pc JOIN companies c ON pc.company_id=c.id WHERE pc.project_id=w.project_id AND c.id=u.company_id AND c.status='Active'))
       AND (?=1 OR w.user_id=?) ORDER BY w.name`).all(pid,Number(staff),u.user_id);
     const items=db.prepare(`SELECT id,material,sku,unit,storage_location,ROUND(current_stock-
       COALESCE((SELECT SUM(quantity) FROM site_reservations WHERE item_id=i.id),0),3) available
