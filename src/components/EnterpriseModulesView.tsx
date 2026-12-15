@@ -2268,6 +2268,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
   const [docNotice,setDocNotice]=useState('');
   const tenderKinds=['Tender submission','Tender drawing','Tender BOQ','Tender specification','Clarification','Addendum','Quotation','Material data sheet','Material approval','Compliance statement','Test certificate','Other tender file'];
   const fields={tender_package:'Tender / package reference',material_type:'Material type',manufacturer:'Manufacturer',model_ref:'Model / SKU',approval_ref:'Approval reference'};
+  const [packing,setPacking]=useState(false);
   const [details,setDetails]=useState<Record<string,string>>({});
   const [perFile,setPerFile]=useState<Record<number,Record<string,string>>>({});
   const [docForm, setDocForm] = useState({
@@ -2950,7 +2951,8 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     <div className="space-y-6">
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">Controlled Documents &amp; Engineering Drawings</h1>
+          <h1 className="text-2xl font-bold text-slate-900 mt-1">Drawings &amp; Documents</h1>
+          {!showUploadDoc&&docNotice&&<p role="alert">{docNotice}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {canManage && (
@@ -3025,6 +3027,24 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         <button className="ops-tab" onClick={()=>exportFormalDocumentPdf({documentType:'Document register',referenceCode:activeCategoryFilter,title:activeProject?.name||'Project',
           columns:[{key:'name',label:'Document'},{key:'category',label:'Type'},{key:'material',label:'Material / model'},{key:'revision',label:'Rev'},{key:'status',label:'Status'},{key:'approval_ref',label:'Approval'}],
           rows:displayedDocs.map((d:any)=>({...d,material:[d.material_type,d.manufacturer,d.model_ref].filter(Boolean).join(' · ')}))})}>PDF register</button>
+        {['Tender','Data sheets'].includes(activeCategoryFilter)&&<button className="ops-tab" disabled={packing||!displayedDocs.length} onClick={async()=>{
+          setPacking(true);setDocNotice('');
+          try{
+            const {default:Zip}=await import('jszip'),zip=new Zip();
+            const {workbook}=await import('../utils/sheets');
+            const register=[['File','Document','Category','Revision','Status',...Object.values(fields)]];
+            for(const [index,d] of displayedDocs.entries()){
+              const file=String(d.attachment_name||d.name||'document').replace(/[^a-zA-Z0-9._ -]/g,'_');
+              const name=(index+1)+'-'+file;
+              if(!/^data:[^,]*;base64,/i.test(d.attachment_data||''))throw Error('Missing file for '+d.name);
+              zip.file(name,d.attachment_data.split(',')[1],{base64:true});
+              register.push([name,d.document_number,d.category,d.revision,d.status,...Object.keys(fields).map(k=>d[k])]);
+            }
+            zip.file('register.xlsx',await workbook(register));
+            const link=document.createElement('a');link.download='project-package.zip';
+            link.href=URL.createObjectURL(await zip.generateAsync({type:'blob'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+          }catch(err:any){setDocNotice(err.message)}finally{setPacking(false)}
+        }}>{packing?'Preparing…':'Download files · '+displayedDocs.length}</button>}
         <select className="ops-tab" aria-label="Document status" value={reviewState} onChange={e=>setReviewState(e.target.value)}>
           <option value="">All statuses</option>
           {Array.from(new Set<string>(docs.map((d:any)=>d.status||'Unspecified'))).map(s=><option key={s}>{s}</option>)}
@@ -4393,7 +4413,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                 disabled={uploadingVersion}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
               >
-                {uploadingVersion ? 'Publishing Revision...' : `Publish ${versionForm.new_revision}`}
+                {uploadingVersion ? 'Saving revision…' : `Save ${versionForm.new_revision}`}
               </button>
             </div>
           </form>

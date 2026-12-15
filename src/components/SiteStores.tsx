@@ -1,3 +1,4 @@
+import {exportFormalDocumentPdf} from '../utils/printDocument';
 import {exportSheet,stockSheet} from '../utils/sheets';
 import {stockGap} from '../workPriorities';
 import React,{useEffect,useRef,useState,useCallback} from 'react';
@@ -79,6 +80,14 @@ function Ticket({order,approve,send,busy,target}:{order:any;approve:boolean;send
       <summary>Receipt {ref(r.id)} · {r.signer} · {new Date(r.signed_at).toLocaleString()}</summary>
       {r.quantities.map((q:number,i:number)=><p key={i}>{order.lines[i].material} · {q} {order.lines[i].unit}</p>)}
       <p>{r.note}</p><Signature strokes={r.signature}/>
+      <button className="store-btn" onClick={()=>exportFormalDocumentPdf({
+        documentType:'Signed delivery',referenceCode:r.id,projectCode:order.job_ref,title:order.destination,
+        issueDate:new Date(r.signed_at).toLocaleString(),notes:r.note,
+        metadata:[{label:'Order',value:order.id},{label:'Requested by',value:order.requested_by},{label:'Warehouse',value:order.warehouse_name}],
+        columns:[{key:'sku',label:'SKU'},{key:'material',label:'Material'},{key:'unit',label:'Unit'},{key:'requested',label:'Ordered'},{key:'delivered',label:'This delivery'}],
+        rows:order.lines.map((l:any,i:number)=>({...l,delivered:r.quantities[i]})),
+        signatures:[{role:'Received by',party:r.signer,name:r.signer,date:new Date(r.signed_at).toLocaleDateString(),strokes:r.signature}]
+      })}>Receipt PDF</button>
     </details>)}
     {(receive || (approve && (active || order.state==='Requested'))) &&
       <input className="w-full mb-3" placeholder="Note or reason" value={note} onChange={e=>setNote(e.target.value)}/>}
@@ -305,11 +314,11 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
     const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=filename;
     link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   }
-  function exportRows(){
+  function exportRows(excel=false){
     const sheet=[['Posted','Project code','Job','Reference','SKU','Material','Unit','Stock change','Unit cost','Currency','Stock value change','Posted by','Order','Receipt'],
       ...rows.map((r:any)=>[r.posted,r.code,r.job,r.job_ref,r.sku,r.material,r.unit,r.quantity,r.unit_cost,r.currency,
         Number((r.quantity*r.unit_cost).toFixed(2)),r.actor_name,r.order_id,r.receipt_id])];
-    download(sheet,'warehouse-postings.csv');
+    if(excel)exportSheet(sheet,'warehouse-postings').catch(e=>setError(e.message));else download(sheet,'warehouse-postings.csv');
   }
   function exportShortages(){
     download([['SKU','Material','Bin','Unit','On hand','Reserved','Available','Minimum','Shortfall','Unit cost','Currency','Estimated cost'],
@@ -345,6 +354,11 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
             <input type="search" className="flex-1" placeholder="SKU, material or bin" aria-label="Scan or enter SKU" value={query} onChange={e=>setQuery(e.target.value)}/>
             {'BarcodeDetector' in window&&<button className="store-btn" onClick={scan}>Scan</button>}
             <button className="ops-tab" aria-pressed={low} onClick={()=>setLow(!low)}>Below minimum · {shortages.length}</button>
+            <button className="ops-tab" disabled={!visibleStock.length} onClick={()=>exportFormalDocumentPdf({
+              documentType:'Warehouse',title:low?'Shortages':'Stock',referenceCode:new Date().toLocaleDateString(),
+              columns:[{key:'sku',label:'SKU'},{key:'material',label:'Material'},{key:'unit',label:'Unit'},{key:'storage_location',label:'Bin'},
+                {key:'current_stock',label:'Stock'},{key:'reserved',label:'Reserved'},{key:'available',label:'Available'},{key:'shortfall',label:'Short'}],
+              rows:visibleStock,signatures:[]})}>PDF</button>
             <button className="store-btn" disabled={!shortages.length} onClick={exportShortages}>Export shortages</button>
           </div>
           {low&&needed.length>0&&<button className="store-btn" disabled={busy} onClick={()=>{
@@ -394,7 +408,8 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
         </>}
         {tab==='Postings' && <>
           <input type="search" placeholder="Job, order, SKU or employee" className="w-full" value={query} onChange={e=>setQuery(e.target.value)}/>
-          <button className="store-btn" disabled={!rows.length} onClick={exportRows}>Export postings</button>
+          <button className="store-btn" disabled={!rows.length} onClick={()=>exportRows()}>Export postings</button>
+          <button className="ops-tab" disabled={!rows.length} onClick={()=>exportRows(true)}>Excel</button>
           {Array.from(totals,([currency,total])=><b className="block" key={currency}>Issued · {currency} {total.toFixed(2)}</b>)}
           <div className="overflow-auto"><table><thead><tr>{['Date','Job','Reference','Material','Quantity','Unit cost','Value','Employee','Order'].map(h=><th key={h}>{h}</th>)}</tr></thead>
             <tbody>{rows.map((r:any)=><tr key={r.id}><td>{new Date(r.posted).toLocaleString()}</td><td>{r.job||'Warehouse'}</td>

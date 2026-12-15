@@ -18,7 +18,7 @@ export interface PrintableDocumentOptions {
   rows?: Array<Record<string, any>>;
   summaryTotals?: Array<{ label: string; value: string; highlight?: boolean }>;
   notes?: string;
-  signatures?: Array<{ role: string; party: string; name?: string; date?: string }>;
+  signatures?: Array<{ role: string; party: string; name?: string; date?: string; strokes?:number[][][] }>;
 }
 
 function printCell(key:string,value:unknown){
@@ -130,10 +130,10 @@ export function exportFormalDocumentPdf(opts: PrintableDocumentOptions): void {
       <div class="sig-box">
         <div class="sig-role">${escapeHtml(s.role)}</div>
         <div class="sig-party">${escapeHtml(s.party)}</div>
-        <div class="sig-line"></div>
+         ${s.strokes?.length?'<svg viewBox="0 0 1000 320" width="100%" aria-label="Signed delivery">'+s.strokes.map(line=>'<polyline fill="none" stroke="#172c44" stroke-width="5" points="'+line.map(point=>Number(point[0])+','+Number(point[1])).join(' ')+'"/>').join('')+'</svg>':'<div class="sig-line"></div>'}
         <div class="sig-meta">
           <span>Name: ${escapeHtml(s.name || '______________________')}</span>
-          <span>Date: ${escapeHtml(s.date || '____/____/2026')}</span>
+          <span>Date: ${escapeHtml(s.date || '____/____/______')}</span>
         </div>
       </div>`
     )

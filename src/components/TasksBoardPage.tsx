@@ -1,3 +1,5 @@
+import {exportSheet} from '../utils/sheets';
+import {exportFormalDocumentPdf} from '../utils/printDocument';
 import {WorkFilters,useWorkDay} from './WorkFilters';
 import {taskListParam,inList,complete,deadline} from '../workPriorities';
 /**
@@ -917,6 +919,14 @@ export function TasksBoardPage({
 
 
       <div className="flex flex-wrap gap-2 text-sm">
+        <button className="ops-tab" disabled={!filtered.length} onClick={()=>exportSheet([['WBS','Task','Trade','Start','Finish','Supervisor','Employee','Status','Progress %','BOQ'],
+          ...filtered.map(r=>[r.wbs_code,r.title,r.trade,r.start,r.end,r.supervisor_name,r.worker_name,r.status,r.progress,r.boq_item_number])],'schedule').catch(e=>addToast('error',e.message))}>Excel</button>
+        <button className="ops-tab" disabled={!filtered.length} onClick={()=>exportFormalDocumentPdf({
+          documentType:'Schedule',referenceCode:today,title:projects.find(p=>p.id===selectedProject)?.name||'Schedule',status:list,
+          columns:[{key:'wbs_code',label:'WBS'},{key:'title',label:'Task'},{key:'start',label:'Start'},{key:'end',label:'Finish'},
+            {key:'worker_name',label:'Assigned'},{key:'status',label:'Status'},{key:'progress',label:'%'},
+            ...(filtered.some((r:any)=>r.evidence_url?.startsWith('data:image/'))?[{key:'photo',label:'Photo'}]:[])],
+          rows:filtered.map((r:any)=>({...r,worker_name:r.worker_name||r.assignee||r.supervisor_name,photo:r.evidence_url})),signatures:[]})}>PDF</button>
         {favorite&&<><button className="ops-tab" onClick={applyFavorite}>★ My view</button><button className="underline" onClick={()=>saveFavorite('')}>Remove favourite</button></>}
         <button className="ops-tab" onClick={()=>saveFavorite(JSON.stringify({list,trade:tradeFilter,search}))}>{favorite?'Update favourite':'Save filters'}</button>
       </div>
