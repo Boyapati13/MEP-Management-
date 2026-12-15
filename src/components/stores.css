@@ -1,0 +1,15 @@
+.store-box { padding:1rem; border:1px solid #d6e0e9; border-radius:12px; background:white; color:#21354a; font-size:14px; min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.store-box summary { cursor:pointer; font-weight:600 }
+.store-row { display:flex; flex-wrap:wrap; gap:.7rem; align-items:center }
+.store-box :is(input:not([type=checkbox],[type=file]),select) { background:#f6f9fc; border:1px solid #bdcbd8; border-radius:8px; padding:.55rem; min-width:0; max-width:100%; color:#12283c }
+.store-box input[type=checkbox] { width:22px; height:22px; accent-color:#12675f }
+.store-box .store-btn { display:inline-flex; align-items:center; background:#12675f; color:white; padding:.6rem .9rem; font-weight:600; border-radius:8px; cursor:pointer }
+.store-box button:disabled { opacity:.5; cursor:default }
+.store-box [role=alert] { color:#b42333; margin:.6rem 0 }
+.store-box table { width:100%; text-align:left; white-space:nowrap; font-size:13px }
+.store-box :is(th,td) { padding:.65rem; border-bottom:1px solid #dbe3eb }
+.store-box th { background:#eff4f9 }
+.store-box .signature { width:100%; max-width:440px; display:block; background:white; border:1px dashed #7b8fa1; border-radius:8px; touch-action:none; margin:.65rem 0 }
+.dark .store-box { background:#172538; color:#edf3f8; border-color:#354962 }
+.dark .store-box th { background:#20314a }
+.dark .store-box [role=alert] { color:#fda4af }

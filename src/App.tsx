@@ -1,3 +1,5 @@
+import { ListUpload } from './components/ListUpload';
+import { Warehouse } from './components/SiteStores';
 import { SubcontractorRequests } from './components/SubcontractorRequests';
 import { RequiredPasswordChange } from './components/RequiredPasswordChange';
 /**
@@ -475,7 +477,7 @@ function NavGroup({ icon: Icon, label, children, defaultOpen }: { icon: any; lab
 
 // ─── Main App Shell ───────────────────────────────────────────────────────────
 type Page =
-  | 'dashboard' | 'projects' | 'project-detail' | 'tasks' | 'messages' | 'updates'
+  | 'warehouse' | 'inventory' | 'dashboard' | 'projects' | 'project-detail' | 'tasks' | 'messages' | 'updates'
   | 'actions' | 'decisions' | 'octo-inbox'
   | 'rfis' | 'submittals' | 'documents'
   | 'ncrs' | 'inspections' | 'commissioning' | 'handover' | 'progress'
@@ -615,7 +617,8 @@ function AppShell() {
       case 'sites': return <SitesPage navigate={navigate} />;
       case 'site-detail': return <SiteDetailPage siteId={pageParam} navigate={navigate} />;
       case 'site-control': return <SiteControlPage siteId={pageParam} navigate={navigate} />;
-      case 'workers': return <WorkersPage navigate={navigate} />;
+      case 'warehouse': return ['Admin','ProjectManager','CommercialManager'].includes(role) ? <Warehouse projects={projects} selected={selectedProject}/> : null;
+      case 'workers': return <WorkersPage key={selectedProject} navigate={navigate} />;
       case 'worker-profile': return <WorkerProfilePage workerId={pageParam} navigate={navigate} />;
       case 'worker-assignments': return <WorkerAssignmentsPage key={selectedProject} />;
       case 'site-instructions': return <SiteInstructionsPage navigate={navigate} />;
@@ -1438,6 +1441,9 @@ function SiteControlPage({ siteId, navigate }: { siteId: string; navigate: (p: P
 // ─── Workers Page ─────────────────────────────────────────────────────────────
 function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void }) {
   const { selectedProject } = useProject();
+  const { user } = useAuth();
+  const manage = !!selectedProject && selectedProject!=='ALL' && ['Admin','ProjectManager'].includes(user?.role);
+  const [account,setAccount]=useState<any>();
   const { addToast } = useToast();
   const [workers, setWorkers] = useState<any[]>([]);
   const [sites, setSites] = useState<any[]>([]);
@@ -1500,13 +1506,24 @@ function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Employee Registration &amp; Workforce</h1>
-
-        </div>
+      <div className="flex flex-wrap gap-2 items-center justify-between">
+        <h1 className="text-2xl font-bold">Employees</h1>
         <button onClick={() => setShowCreate(true)} className={btnPrimary}><Plus size={16} />Register Employee</button>
       </div>
+      {manage && <ListUpload projectId={selectedProject} onDone={load}/>}
+      {account && <Modal open onClose={()=>setAccount(null)} title={'Mobile access · '+account.name}>
+        <form className="store-box space-y-3" onSubmit={async e=>{
+          e.preventDefault();const form=new FormData(e.currentTarget);
+          try{
+            await api.post('/api/projects/'+selectedProject+'/mobile-login/'+account.id,{username:form.get('username'),password:form.get('password')});
+            setAccount(null);load();addToast('success','Mobile access enabled');
+          }catch(err:any){addToast('error',err.message)}
+        }}>
+          <input required name="username" placeholder="Username" autoComplete="off"/>
+          <input required name="password" type="password" minLength={12} placeholder="Temporary password · 12+ characters" autoComplete="new-password"/>
+          <button className="store-btn">Enable mobile access</button>
+        </form>
+      </Modal>}
       <div className="relative">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
         <input className={cn(inputCls, 'pl-9')} placeholder="Search workers..." value={search} onChange={e => setSearch(e.target.value)} />
@@ -1535,7 +1552,9 @@ function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void
                     <td className="px-5 py-3 text-gray-500">{w.employment_type}</td>
                     <td className="px-5 py-3 text-gray-500">{w.company_name || '—'}</td>
                     <td className="px-5 py-3"><Badge label={w.status} /></td>
-                    <td className="px-5 py-3"><ChevronRight size={16} className="text-gray-300" /></td>
+                    <td className="px-5 py-3">{manage && !w.user_id && w.status==='Active'
+                      ? <button className="text-teal-700 underline" onClick={e=>{e.stopPropagation();setAccount(w)}}>Enable mobile</button>
+                      : <ChevronRight size={16} className="text-gray-300"/>}</td>
                   </tr>
                 ))}
               </tbody>

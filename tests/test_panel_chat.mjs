@@ -99,6 +99,71 @@ try {
     assert.ok(activity.some(entry => entry.kind === 'message' && entry.summary.includes('Valve delivery confirmed')));
   }
   console.log('PASS company project access, work package tasks, history and notes');
+
+  const postList=async (path,raw,confirm='',account=admin)=>{
+    const data=new FormData();
+    data.append('file',new Blob([raw]),'list.csv');
+    if(confirm)data.append('confirm',confirm);
+    const res=await fetch(base+path,{method:'POST',headers:{Authorization:'Bearer '+account},body:data});
+    const result=await res.json();assert.ok(res.ok,path+' '+result.error);return result;
+  };
+  const uploadList=async (path,raw)=>{
+    const review=await postList(path,raw);
+    return postList(path,raw,review.token);
+  };
+  const people=project+'/employee-list', stock='warehouse/stock-list';
+  const staffCsv='employee_id,name,trade,site\nEMP1,"Demo, Mobile",HVAC,Site';
+  assert.equal((await uploadList(people,staffCsv)).count,1);
+  assert.equal((await uploadList(people,staffCsv)).count,0);
+  assert.equal((await uploadList(people,'employee_id,trade\nEMP1,Electrical')).count,1);
+  await assert.rejects(postList(people,staffCsv+'\nEMP1,Duplicate,HVAC,Site'));
+  await assert.rejects(postList(people,staffCsv,'',client));
+  const person=(await request('workers?project_id='+id,admin)).find(w=>w.employee_id==='EMP1');
+  assert.equal(person.trade,'Electrical');
+  await request(project+'/mobile-login/'+person.id,admin,{username:'delivery_worker',password});
+  const mobile=await login('delivery_worker');
+  await request('me/password',mobile,{current_password:password,new_password:'Next!'+crypto.randomUUID()},'PUT');
+  const template='sku,material,unit,current_stock,unit_cost,currency\nW1,Cable,m,20,5,EUR\nW2,Valve,ea,10,7,EUR';
+  assert.equal((await uploadList(stock,template)).count,2);
+  await assert.rejects(postList(stock,'sku,current_stock\nW1,-1'));
+  const route=project+'/store-orders';
+  const catalog=await request(route,mobile);
+  assert.equal(catalog.items.length,2);
+  const lines=catalog.items.map(item=>({id:item.id,quantity:6}));
+  const order={destination:'Level 2',job_ref:'J101',lines};
+  const order1=await request(route,mobile,order);
+  const order2=await request(route,mobile,order);
+  const action=route+'/'+order1.id+'/';
+  await assert.rejects(request(action+'accept',mobile,{version:1}));
+  await request(action+'accept',admin,{version:1});
+  await assert.rejects(request(route+'/'+order2.id+'/accept',admin,{version:1}));
+  await assert.rejects(postList(stock,'sku,current_stock\nW1,2'));
+  assert.equal((await request('warehouse',admin)).items[0].reserved,6);
+  const receipt={version:2,quantities:lines.map(l=>({...l,quantity:4,checked:true})),signature:[[[1,1],[43,120],[100,30]]]};
+  await assert.rejects(request(action+'receive',admin,receipt));
+  await assert.rejects(request(action+'receive',mobile,{...receipt,signature:[]}));
+  await assert.rejects(request(action+'receive',mobile,{...receipt,quantities:[receipt.quantities[0],{...receipt.quantities[1],checked:false}]}));
+  assert.equal((await request('warehouse',admin)).items[0].current_stock,20);
+  assert.equal((await request(action+'receive',mobile,receipt)).state,'Partial');
+  await assert.rejects(request(action+'receive',mobile,receipt));
+  assert.equal((await request(action+'receive',mobile,{...receipt,version:3,quantities:receipt.quantities.map(q=>({...q,quantity:2}))})).state,'Delivered');
+  const book=await request('warehouse',admin);
+  assert.equal(book.items[0].current_stock,14);
+  assert.equal(book.items[0].reserved,0);
+  assert.equal(book.journal.filter(j=>j.job_ref==='J101').reduce((s,j)=>s-j.quantity*j.unit_cost,0),72);
+  assert.equal((await request(route,mobile)).orders.find(o=>o.id===order1.id).receipts.length,2);
+  await request(route+'/'+order2.id+'/reject',admin,{version:1,note:'Duplicate'});
+  await assert.rejects(request('warehouse',mobile));
+  await assert.rejects(request('projects/'+created.id+'/store-orders',mobile));
+  const incoming={id:book.items[0].id,quantity:8,reference:'GRN-01'};
+  await request('warehouse/receive',admin,incoming);
+  await assert.rejects(request('warehouse/receive',admin,incoming));
+  const pending=await postList(stock,'sku,current_stock\nW1,1');
+  await request('warehouse/receive',admin,{...incoming,reference:'GRN-02'});
+  await assert.rejects(postList(stock,'sku,current_stock\nW1,1',pending.token));
+  assert.equal((await request('warehouse',admin)).items[0].current_stock,30);
+  assert.equal((await request('warehouse',manager)).items.length,0);
+  console.log('PASS warehouse imports, job postings, reservations, signed partial receipts and access');
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
