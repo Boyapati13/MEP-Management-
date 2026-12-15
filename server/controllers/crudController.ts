@@ -484,6 +484,7 @@ export function registerCrudController(app: Express): void {
         if (!data.status) data.status = "Open";
       } else if (table === "documents" || table === "drawings") {
         if (table === "drawings" && !data.category) data.category = "Drawing";
+        if (!isClientDocumentSubmission) data.visibility = "Internal";
         if (!data.revision && data.version) data.revision = String(data.version);
         if (!data.date_added) data.date_added = new Date().toISOString().slice(0, 10);
       } else if (table === "wbs_items" || table === "wbs") {
@@ -615,7 +616,7 @@ export function registerCrudController(app: Express): void {
         data.created_at = data.created_at || new Date().toISOString();
       }
 
-      if (typeof data.attachment_data === "string" && data.attachment_data.length > 10 * 1024 * 1024) {
+      if (actualTable !== "documents" && typeof data.attachment_data === "string" && data.attachment_data.length > 10 * 1024 * 1024) {
         data.attachment_data = data.attachment_data.slice(0, 512);
       }
       if (!writeCrudRecord(res, actualTable, data.project_id, data, null, () => {

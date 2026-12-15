@@ -2460,9 +2460,12 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         const number=String(item.document_number||item.attachment_name||item.name).trim().toUpperCase();
         if(existing.has(number)){failures.push(number+' already exists. Use New Version.');continue;}
         try{
-          await api.post('/api/documents',{...item,document_number:number,project_id:selectedProject,
-            visibility:docForm.client_visible && canManage && item.status==='Approved'?'Client':'Internal'});
+          const created=await api.post<any>('/api/documents',{...item,document_number:number,project_id:selectedProject});
           existing.add(number);saved++;
+          if(docForm.client_visible && canManage && item.status==='Approved'){
+            try { await api.put('/api/documents/'+created.id,{visibility:'Client',status:'Approved'}); }
+            catch { failures.push(item.name+' saved internally. Publication failed.'); }
+          }
         }catch(error:any){failures.push(item.name+' · '+error.message);}
       }
       if(failures.length){setDocNotice(saved+' saved. '+failures.join(' | '));await loadDocs();return;}
