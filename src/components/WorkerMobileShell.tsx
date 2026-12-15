@@ -1,3 +1,4 @@
+import { JobOrders } from './SiteStores';
 import React, { useState, useEffect, useCallback, type FormEvent } from 'react';
 import {
   Home, Timer, CheckSquare, ClipboardList, Calendar,
@@ -358,6 +359,7 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
 
       {/* ─── Main Content Tabs ─── */}
       <main className="flex-1 overflow-y-auto px-4 py-4 pb-24 space-y-4">
+        {tab==='today' && worker?.project_id && <JobOrders key={worker.project_id} pid={worker.project_id} />}
         {loadFailed && !loading ? (
           <button role="alert" onClick={loadWorkerData}>Couldn’t load attendance. Retry</button>
         ) : loading ? (

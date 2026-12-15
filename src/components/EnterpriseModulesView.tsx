@@ -1,3 +1,4 @@
+import { JobOrders } from './SiteStores';
 /**
  * MEP FieldHub v1.5.0 — Unified React Domain Modules
  * Replaces all legacy GenericPage placeholders with full production React workspaces
@@ -121,11 +122,11 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
     case 'procurement':
       return <ProcurementWorkspace key={selectedProject} selectedProject={selectedProject} currency={currency} />;
     case 'inventory':
-      return <InventoryWarehouseWorkspace key={selectedProject} selectedProject={selectedProject} />;
+      return activeProject ? <InventoryWarehouseWorkspace key={selectedProject} selectedProject={selectedProject} job={activeProject.code||activeProject.name} /> : <p>Select a job for site inventory.</p>;
     case 'documents':
     case 'drawings':
       return (
-        <DocumentsAndSetupExtractionWorkspace
+        <DocumentsAndSetupExtractionWorkspace key={selectedProject}
           selectedProject={selectedProject}
           activeProject={activeProject}
           user={user}
@@ -428,32 +429,22 @@ const BoqAndJobCostingWorkspace: React.FC<{
   };
 
   const handleDirectBoqFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    const targetProj = selectedProject || activeProject?.id || '';
-    if (!f) return;
-    if (!targetProj) {
-      setBoqUploadMsg('Please select a project before uploading a BOQ file.');
-      return;
-    }
+    const files=Array.from(e.target.files || []);
+    e.target.value='';
+    if(!files.length || !selectedProject)return;
+    if(files.length>1 && !window.confirm('Import '+files.length+' BOQs and generate tasks? Select only the current revision of each BOQ.'))return;
     setUploadingBoq(true);
-    setBoqUploadMsg(null);
-    try {
-      const fd = new FormData();
-      fd.append('file', f);
-      fd.append('project_id', targetProj);
-      const res = await api.post<any>('/api/boq/import', fd);
-      setBoqUploadMsg(res.already_imported
-        ? `This file already has ${res.imported_lines} BOQ lines in this project.`
-        : `Imported ${res.imported_lines} BOQ lines, created ${res.tasks_created} tasks and ${res.material_requests_created} material requests.` +
-          (res.tasks_unscheduled ? ` ${res.tasks_unscheduled} tasks need project dates.` : ''));
-      await loadData();
-      onProjectUpdated?.();
-    } catch (err: any) {
-      setBoqUploadMsg(`Import error: ${err?.message || 'Failed to import BOQ file'}`);
-    } finally {
-      setUploadingBoq(false);
-      if (boqFileInputRef.current) boqFileInputRef.current.value = '';
+    const results:string[]=[];
+    for(const file of files){
+      const fd=new FormData();
+      fd.append('file',file);fd.append('project_id',selectedProject);
+      try{
+        const r=await api.post<any>('/api/boq/import',fd);
+        results.push(file.name+' · '+(r.already_imported?'Already imported':r.imported_lines+' lines · '+r.tasks_created+' tasks · '+r.material_requests_created+' requests'+(r.tasks_unscheduled?' · '+r.tasks_unscheduled+' unscheduled':'')));
+      }catch(err:any){results.push('Import error: '+file.name+' · '+err.message);}
     }
+    setBoqUploadMsg(results.sort((a,b)=>Number(b.startsWith('Import error'))-Number(a.startsWith('Import error'))).join(' | '));
+    setUploadingBoq(false);await loadData();onProjectUpdated?.();
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -556,6 +547,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
             type="file"
             accept=".xlsx,.xls,.pdf,.csv,.tsv,.docx,.txt"
             className="hidden"
+            multiple
             onChange={handleDirectBoqFileUpload}
           />
           <button
@@ -1567,7 +1559,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
 
       {showAddMr && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <form onSubmit={handleCreateMr} className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg p-6 space-y-4">
+          <form onSubmit={handleCreateMr} className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-slate-900 text-base">New Material Request (with BOQ Specification)</h3>
               <button type="button" onClick={() => setShowAddMr(false)} className="text-slate-400 hover:text-slate-700">
@@ -1845,7 +1837,7 @@ function setFormDescription(state: any, setter: any, description: string) {
 /* ============================================================================
  * 2B. SITE INVENTORY & WAREHOUSE MANAGEMENT WORKSPACE
  * ========================================================================== */
-const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ selectedProject }) => {
+const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string; job:string }> = ({ selectedProject,job }) => {
   const [items, setItems] = useState<any[]>([]);
   const [movements, setMovements] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -1994,6 +1986,7 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string }> = ({ se
           </button>
         </div>
       </div>
+      <JobOrders pid={selectedProject} job={job}/>
 
       {notice && (
         <div
@@ -2221,14 +2214,14 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
   const [linkedTasks, setLinkedTasks] = useState<any[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(false);
   const [docSearch, setDocSearch] = useState('');
+  const [docNotice,setDocNotice]=useState('');
   const [docForm, setDocForm] = useState({
     name: '',
     document_number: '',
     category: 'Drawing',
     discipline: 'Electrical',
     version: 'Rev A',
-    status: 'Approved',
-    client_visible: 1,
+    status: 'Draft', client_visible: 0,
     attachment_name: '',
     attachment_data: '',
   });
@@ -2373,6 +2366,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
   const handleFileInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files: File[] = Array.from(e.target.files || []);
     if (!files.length) return;
+    setDocNotice('');
 
     const readOne = (f: File) =>
       new Promise<{
@@ -2381,12 +2375,13 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         attachment_name: string;
         attachment_data: string;
         discipline: string;
-      }>((resolve) => {
-        const reader = new FileReader();
+        }>((resolve,reject) => {
+          const reader = new FileReader();
+          reader.onerror=()=>reject(new Error('Could not read '+f.name));
         reader.onload = () => {
           const baseName = f.name.replace(/\.[^.]+$/, '');
           const codeMatch = baseName.match(/(\d{4}-[A-Z0-9-]+|[A-Z]{2,4}-[A-Z0-9-]+)/i);
-          const docNum = codeMatch ? codeMatch[1].toUpperCase() : baseName.slice(0, 24).toUpperCase();
+          const docNum = docForm.category==='Drawing' && codeMatch ? codeMatch[1].toUpperCase() : baseName.trim().toUpperCase();
           resolve({
             name: baseName,
             document_number: docNum,
@@ -2398,7 +2393,12 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         reader.readAsDataURL(f);
       });
 
-    const loaded = await Promise.all(files.map(readOne));
+    setBatchFiles([]);
+    setDocForm(s=>({...s,attachment_name:'',attachment_data:'',name:'',document_number:''}));
+    setUploadingDocs(true);
+    const loaded=await Promise.all(files.map(readOne)).catch(err=>{setDocNotice(err.message);return [];});
+    setUploadingDocs(false);
+    if(!loaded.length)return;
     if (loaded.length === 1) {
       const first = loaded[0];
       setBatchFiles([]);
@@ -2414,7 +2414,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
       setBatchFiles(loaded);
       setDocForm(s => ({
         ...s,
-        name: `${loaded.length} Engineering Drawings Selected`,
+        name: `${loaded.length} files selected`,
         document_number: loaded[0].document_number,
         attachment_name: `${loaded.length} files`,
         attachment_data: loaded[0].attachment_data,
@@ -2425,6 +2425,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
   const handleCreateDoc = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProject) return;
+    setDocNotice('');
     setUploadingDocs(true);
     try {
       const itemsToCreate =
@@ -2452,30 +2453,21 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               },
             ];
 
+      const existing = new Set(docs.map(d=>String(d.document_number||d.attachment_name||d.name).trim().toUpperCase()));
+      const failures:string[]=[];
+      let saved=0;
       for (const item of itemsToCreate) {
-        // Check if an existing sheet with the same document_number exists so re-uploading updates it cleanly
-        const existingSheet =
-          item.document_number &&
-          docs.find((d: any) => d.document_number && d.document_number.toUpperCase() === item.document_number.toUpperCase());
-
-        if (existingSheet?.id) {
-          await api.put(`/api/documents/${existingSheet.id}`, {
-            ...item,
-            visibility: docForm.client_visible ? 'Client' : existingSheet.visibility || 'Internal',
-          });
-        } else {
-          const created = await api.post<any>('/api/documents', {
-            project_id: selectedProject,
-            ...item,
-          });
-          if (docForm.client_visible && canManage && created?.id) {
-            await api.put(`/api/documents/${created.id}`, {
-              visibility: 'Client',
-              status: 'Approved',
-            }).catch(() => {});
-          }
-        }
+        const number=String(item.document_number||item.attachment_name||item.name).trim().toUpperCase();
+        if(existing.has(number)){failures.push(number+' already exists. Use revision history.');continue;}
+        try{
+          await api.post('/api/documents',{...item,document_number:number,project_id:selectedProject,
+            visibility:docForm.client_visible && canManage && item.status==='Approved'?'Client':'Internal'});
+          existing.add(number);saved++;
+        }catch(error:any){failures.push(item.name+' · '+error.message);}
       }
+      if(failures.length){setDocNotice(saved+' saved. '+failures.join(' | '));await loadDocs();return;}
+      setActiveCategoryFilter(docForm.category==='Specification'?'Specifications':docForm.category==='BOQ'?'BOQ':'All');
+      setDocSearch('');
 
       setShowUploadDoc(false);
       setBatchFiles([]);
@@ -2485,8 +2477,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         category: 'Drawing',
         discipline: 'Electrical',
         version: 'Rev A',
-        status: 'Approved',
-        client_visible: 1,
+        status: 'Draft', client_visible: 0,
         attachment_name: '',
         attachment_data: '',
       });
@@ -2866,7 +2857,8 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
 
     if (activeCategoryFilter === 'Drawings' && !isDrawing) return false;
     if (activeCategoryFilter === 'Contracts' && d.category !== 'Contract' && d.category !== 'BOQ' && d.category !== 'Programme') return false;
-    if (activeCategoryFilter === 'Specifications' && isDrawing) return false;
+    if (activeCategoryFilter === 'Specifications' && d.category !== 'Specification') return false;
+    if (activeCategoryFilter === 'BOQ' && d.category !== 'BOQ') return false;
 
     if (docSearch) {
       const q = docSearch.toLowerCase();
@@ -2914,16 +2906,11 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               </button>
             </>
           )}
-          <button
-            onClick={() => {
-              setBatchFiles([]);
-              setDocForm(s => ({ ...s, category: 'Drawing', version: 'Rev A' }));
-              setShowUploadDoc(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
-          >
-            <Plus size={15} /> Upload Separate Drawings / Docs
-          </button>
+          {canManage && ['Specification','BOQ','Drawing'].map(category=><button key={category} className="ops-tab" onClick={()=>{
+            setBatchFiles([]);setDocNotice('');
+            setDocForm({category,name:'',document_number:'',discipline:'Multi-Discipline MEP',version:'Rev A',status:'Draft',client_visible:0,attachment_name:'',attachment_data:''});
+            setShowUploadDoc(true);
+          }}>{category==='Specification'?'Upload specifications':category==='BOQ'?'Upload BOQ files':'Upload drawings / docs'}</button>)}
         </div>
       </div>
 
@@ -2964,6 +2951,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
           >
             Contracts &amp; Tender Schedule
           </button>
+          {['Specifications','BOQ'].map(label=><button key={label} className="ops-tab" aria-pressed={activeCategoryFilter===label} onClick={()=>setActiveCategoryFilter(label)}>{label}</button>)}
         </div>
 
         <div className="relative min-w-[220px]">
@@ -4328,16 +4316,14 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         </div>
       )}
 
-      {/* Upload Separate Engineering Drawings or Controlled Documents Modal */}
+      {/* Upload documents */}
       {showUploadDoc && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <form onSubmit={handleCreateDoc} className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="font-bold text-slate-900 text-base">Upload Separate Engineering Drawings / Documents</h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Select one or multiple separate CAD sheets (PNG, JPG, PDF, SVG) or contract files. Re-uploading an existing Sheet Number updates it automatically.
-                </p>
+              <h3 className="font-bold">Upload · {docForm.category}</h3>
+              {docNotice && <p role="alert" className="text-rose-700 text-sm">{docNotice}</p>}
               </div>
               <button type="button" onClick={() => setShowUploadDoc(false)} className="text-slate-400 hover:text-slate-700">
                 <X size={18} />
@@ -4345,7 +4331,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
             </div>
             <div>
               <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                Select Drawing Sheet(s) or Document File(s) (Multi-Select Supported)
+                Select files
               </label>
               <input
                 type="file"
@@ -4359,7 +4345,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
             {batchFiles.length > 1 ? (
               <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 space-y-1.5 max-h-40 overflow-y-auto">
                 <p className="text-[11px] font-bold text-blue-900">
-                  Batch Upload Ready ({batchFiles.length} separate sheets selected):
+                  Batch Upload Ready ({batchFiles.length} files selected):
                 </p>
                 {batchFiles.map((bf, idx) => (
                   <div key={idx} className="flex items-center justify-between text-[11px] bg-white px-2.5 py-1.5 rounded-lg border border-blue-100">
@@ -4438,7 +4424,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                 <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Status</label>
                 <select
                   value={docForm.status}
-                  onChange={e => setDocForm(s => ({ ...s, status: e.target.value }))}
+                  onChange={e => setDocForm(s => ({ ...s, status: e.target.value,client_visible:0 }))}
                   className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-xl"
                 >
                   <option value="Approved">Approved (AFC)</option>
@@ -4451,7 +4437,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               <input
                 type="checkbox"
                 checked={Boolean(docForm.client_visible)}
-                onChange={e => setDocForm(s => ({ ...s, client_visible: e.target.checked ? 1 : 0 }))}
+                disabled={docForm.status!=='Approved'} onChange={e => setDocForm(s => ({ ...s, client_visible: e.target.checked ? 1 : 0 }))}
               />
               Publish to Client Portal (requires Approved status)
             </label>
@@ -4461,14 +4447,14 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               </button>
               <button
                 type="submit"
-                disabled={uploadingDocs}
+                disabled={uploadingDocs || !docForm.attachment_data || !selectedProject}
                 className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
               >
                 {uploadingDocs
                   ? 'Uploading...'
                   : batchFiles.length > 1
-                  ? `Upload ${batchFiles.length} Drawings`
-                  : 'Upload Drawing / Document'}
+                  ? `Upload ${batchFiles.length} files`
+                  : 'Upload file'}
               </button>
             </div>
           </form>
