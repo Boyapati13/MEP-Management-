@@ -284,10 +284,11 @@ try {
     await form.locator('input[accept="image/*"]').first().setInputFiles({name:'valve.png',mimeType:'image/png',buffer:Buffer.from(photo.split(',')[1],'base64')});
     await form.getByAltText('Site evidence').waitFor();
     await form.getByText('Save Record').click();
-    await main.getByText('Loose valve',{exact:true}).first().waitFor();
+    await main.getByRole('row').filter({hasText:'Loose valve'}).filter({hasText:'Level 2'}).waitFor();
     const [pdf]=await Promise.all([page.waitForEvent('popup'),main.getByText('Export Formal PDF',{exact:true}).click()]);
-    await pdf.getByText('Loose valve',{exact:true}).waitFor();
-    assert.ok(await pdf.locator('img').first().evaluate(img=>img.naturalWidth>0));
+    await pdf.getByText('Loose valve').first().waitFor();
+    await pdf.locator('img[src^="data:image/png"]').first().evaluate(img=>img.decode());
+    assert.ok((await pdf.pdf({format:'A4'})).length>2000);await pdf.close();
     console.log('CHECK Snag register photo PDF');
     assert.deepEqual(faults,[]);
   }catch(err){console.log('ERROR',String(err).slice(0,260),(await page.locator('body').innerText()).replaceAll('\n',' ').slice(-680),faults);throw err}
@@ -300,4 +301,3 @@ try {
   }
   rmSync(temp, { recursive: true, force: true });
 }
-
