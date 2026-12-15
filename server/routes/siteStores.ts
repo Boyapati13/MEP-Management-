@@ -194,6 +194,31 @@ export function registerStores(app:Express) {
     writeAudit(u.user_id,'warehouse_stock',id,'','receive',null,{quantity});
     res.json({ok:true});
   });
+  db.exec('CREATE TABLE IF NOT EXISTS issue_cost_codes (posting TEXT PRIMARY KEY, boq TEXT, actor TEXT, updated TEXT)');
+  const costs='/api/projects/:pid/material-costs';
+  app.get(costs,authRequired,(req,res)=>{
+    const {pid,u,org}=scope(req);
+    check(warehouse(u.role),'Commercial access required',403);
+    res.json(db.prepare(`SELECT l.id,l.posted,l.job_ref,l.quantity,l.currency,l.unit_cost,i.sku,i.material,i.unit,
+      c.boq,b.item_number,c.updated FROM warehouse_ledger l JOIN warehouse_stock i ON i.id=l.item_id
+      LEFT JOIN issue_cost_codes c ON c.posting=l.id LEFT JOIN boq_items b ON b.id=c.boq AND b.project_id=l.project_id
+      WHERE l.project_id=? AND l.owner=? AND l.receipt_id IS NOT NULL AND l.quantity<0 ORDER BY l.posted DESC`).all(pid,org));
+  });
+  app.post(costs,authRequired,(req,res)=>{
+    const {pid,u,org}=scope(req);
+    check(warehouse(u.role),'Commercial access required',403);
+    const {id,boq,previous}=req.body||{};
+    check(typeof id==='string' && typeof boq==='string' && typeof previous==='string','Select an issue and BOQ item');
+    transaction(()=>{
+      const entry=db.prepare(`SELECT COALESCE(c.boq,'') prior FROM warehouse_ledger l LEFT JOIN issue_cost_codes c ON c.posting=l.id
+        WHERE l.id=? AND l.project_id=? AND l.owner=? AND l.receipt_id IS NOT NULL AND l.quantity<0`).get(id,pid,org);
+      check(entry && entry.prior===previous,'Issue unavailable or changed. Refresh first.',409);
+      check(!boq||db.prepare('SELECT id FROM boq_items WHERE project_id=? AND id=?').get(pid,boq),'Invalid BOQ item');
+      db.prepare('INSERT OR REPLACE INTO issue_cost_codes VALUES(?,?,?,?)').run(id,boq||null,u.user_id,new Date().toISOString());
+    });
+    writeAudit(u.user_id,'issue_cost_codes',id,pid,'allocate',{boq:previous},{boq});
+    res.json({ok:true});
+  });
   app.get(base,authRequired,(req,res)=>{
     const {pid,u,staff,org}=scope(req);
     const orders=db.prepare(`SELECT * FROM site_orders WHERE project_id=? AND ((owner=? AND ?=1) OR receiver=?) ORDER BY created_at DESC`)

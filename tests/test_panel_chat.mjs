@@ -168,6 +168,16 @@ try {
   console.log('PASS warehouse imports, job postings, reservations, signed partial receipts and access');
 
   await uploadList(stock,'sku,min_stock_level\nW1,35');
+  const costPath=project+'/material-costs';
+  const issues=await request(costPath,admin);
+  assert.equal(issues.length,4);
+  await assert.rejects(request(costPath,mobile));
+  const line=await request('boq',admin,{project_id:id,item_number:'B10',description:'Electrical',tender_amount:100});
+  const mapping={id:issues[0].id,previous:'',boq:line.id};
+  await assert.rejects(request(costPath,admin,{...mapping,boq:'unknown'}));
+  await request(costPath,admin,mapping);
+  await assert.rejects(request(costPath,admin,mapping));
+  assert.ok((await request(costPath,admin)).some(i=>i.item_number==='B10'));
   const restock='warehouse/restocks', ids=[incoming.id];
   await assert.rejects(request(restock,mobile,{ids}));
   assert.equal((await request(restock,manager,{ids})).count,0);

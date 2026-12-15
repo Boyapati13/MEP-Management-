@@ -118,6 +118,7 @@ export function resequenceProjectSchedule(
     `);
     const spanDays = (projectEnd - projectStart) / DAY_MS;
     const updatedTasks = [];
+    const plan=new Map<string,{task:ScheduleTask;day:number;length:number}>();
     for (const bucket of buckets.values()) {
       const firstDay = Math.round(bucket.startFrac * spanDays);
       const lastDay = Math.round(bucket.endFrac * spanDays);
@@ -128,14 +129,50 @@ export function resequenceProjectSchedule(
       bucket.tasks.forEach((task, index) => {
         const startDay = firstDay + index * step;
         const endDay = task.is_milestone ? startDay : Math.min(lastDay, startDay + durationDays - 1);
-        const start = formatIsoDay(projectStart + startDay * DAY_MS);
-        const end = formatIsoDay(projectStart + endDay * DAY_MS);
-        const duration = endDay - startDay + 1;
-        if (task.start === start && task.end === end && task.forecast_start_date === start
-          && task.forecast_end_date === end && Number(task.duration) === duration) return;
-        const row = update.get(start, end, start, end, duration, task.id, projectId);
-        if (row) updatedTasks.push(row);
+        plan.set(task.id,{task,day:startDay,length:endDay-startDay+1});
       });
+    }
+    const links=db.prepare(`SELECT p.id source,t.id target,d.dependency_type kind,
+      COALESCE(NULLIF(p.actual_end_date,''),NULLIF(p.forecast_end_date,''),p.end) finish,
+      COALESCE(NULLIF(p.actual_start_date,''),NULLIF(p.forecast_start_date,''),p.start) beginning
+      FROM dependencies d JOIN tasks p ON p.project_id=d.project_id AND p.id IN (d.predecessor_id,d.predecessor_task_id)
+      JOIN tasks t ON t.project_id=d.project_id AND t.id IN (d.successor_id,d.task_id)
+      WHERE d.project_id=? AND LOWER(COALESCE(d.status,'')) NOT IN ('cancelled','canceled')`).all(projectId);
+    const incoming=new Map<string,number>(),outgoing=new Map<string,typeof links>();
+    const constrain=(edge:typeof links[number])=>{
+      const next=plan.get(String(edge.target))!;
+      const prev=plan.get(String(edge.source));
+      const kind=String(edge.kind||'FS').toUpperCase().replace(/[^A-Z]/g,'').replace(/FINISH/g,'F').replace(/START/g,'S').replace('TO','');
+      if(!['FS','SS','FF','SF'].includes(kind))throw new ScheduleWindowError('Check dependency type for '+next.task.title);
+      const finish=kind[0]==='F';
+      const fixed=parseIsoDay(String(finish?edge.finish:edge.beginning));
+      if(!prev && fixed===null)throw new ScheduleWindowError('Set predecessor dates for '+next.task.title);
+      const anchor=prev?prev.day+(finish?prev.length-1:0):(fixed!-projectStart)/DAY_MS;
+      next.day=Math.max(next.day,anchor+(kind==='FS'?1:0)-(kind[1]==='F'?next.length-1:0));
+      if(next.day+next.length-1>spanDays)throw new ScheduleWindowError('Dependency exceeds project end for '+next.task.title+'. Review dates.');
+    };
+    for(const edge of links){
+      const source=String(edge.source),target=String(edge.target);
+      if(!plan.has(target))continue;
+      if(!plan.has(source)){constrain(edge);continue}
+      incoming.set(target,(incoming.get(target)||0)+1);
+      const list=outgoing.get(source)||[];list.push(edge);outgoing.set(source,list);
+    }
+    const ready=[...plan.keys()].filter(id=>!incoming.has(id));
+    for(const id of ready){
+      for(const edge of outgoing.get(id)||[]){
+        constrain(edge);
+        const target=String(edge.target),left=incoming.get(target)!-1;
+        incoming.set(target,left);if(!left)ready.push(target);
+      }
+    }
+    if(ready.length!==plan.size)throw new ScheduleWindowError('Resolve the dependency cycle first.');
+    for(const {task,day,length} of plan.values()){
+      const start=formatIsoDay(projectStart+day*DAY_MS),end=formatIsoDay(projectStart+(day+length-1)*DAY_MS);
+      if(task.start===start && task.end===end && task.forecast_start_date===start &&
+        task.forecast_end_date===end && Number(task.duration)===length)continue;
+      const row=update.get(start,end,start,end,length,task.id,projectId);
+      if(row)updatedTasks.push(row);
     }
     db.exec("COMMIT");
     return { updatedCount: updatedTasks.length, tasks: updatedTasks };

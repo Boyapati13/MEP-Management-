@@ -113,7 +113,7 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
   switch (page) {
     case 'boq':
       return (
-        <BoqAndJobCostingWorkspace key={selectedProject}
+        <BoqAndJobCostingWorkspace key={selectedProject} showIssues={['Admin','CommercialManager','ProjectManager'].includes(user?.role)}
           selectedProject={selectedProject}
           activeProject={activeProject}
           onProjectUpdated={onProjectUpdated}
@@ -171,11 +171,59 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
 /* ============================================================================
  * 1. BOQ & 6-COLUMN JOB COSTING WORKSPACE
  * ========================================================================== */
+function MaterialCosts({project,items,currency}:{project:string;items:any[];currency:string}){
+  const [rows,setRows]=useState<any[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [open,setOpen]=useState(false),[filter,setFilter]=useState('');
+  const path='/api/projects/'+project+'/material-costs';
+  async function refresh(){
+    setBusy(true);setError('');
+    try{setRows(await api.get<any[]>(path))}
+    catch(e:any){setError(e.message)}finally{setBusy(false)}
+  }
+  async function assign(row:any,boq:string){
+    setBusy(true);setError('');
+    try{
+      await api.post(path,{id:row.id,previous:row.boq||'',boq});
+      setRows(rows.map(r=>r.id===row.id?{...r,boq}:r));
+    }catch(e:any){setError(e.message)}finally{setBusy(false)}
+  }
+  const lookup=new Map(items.map(item=>[item.id,item]));
+  const totals=new Map<string,number>();
+  for(const row of rows)if(lookup.has(row.boq)&&row.currency===currency)
+    totals.set(row.boq,(totals.get(row.boq)||0)-row.quantity*row.unit_cost);
+  return <details className="store-box" onToggle={e=>{setOpen(e.currentTarget.open);if(e.currentTarget.open)refresh()}}>
+    <summary className="cursor-pointer font-semibold">Signed material costs</summary>
+    {open&&<>
+      <div className="store-row my-3"><button className="store-btn" disabled={busy} onClick={refresh}>Refresh</button>
+        <input type="search" placeholder="Job, SKU or material" value={filter} onChange={e=>setFilter(e.target.value)}/>
+        {busy?'Loading…':rows.filter(r=>!lookup.has(r.boq)).length+' unallocated'}
+      </div>
+      {error&&<p role="alert">{error}</p>}
+      {totals.size>0&&<div className="overflow-auto"><table><thead><tr><th>BOQ line</th><th>Tender · {currency}</th><th>Materials issued</th><th>Tender less materials</th></tr></thead>
+        <tbody>{Array.from(totals,([id,total])=>{
+          const b=lookup.get(id),amount=Number(b.tender_amount||b.tender_rate*b.tender_quantity||0);
+          return <tr key={id}><td>{b.item_number} {b.description}</td><td>{amount.toFixed(2)}</td><td>{total.toFixed(2)}</td>
+            <td className={total>amount?'text-rose-600':''}>{(amount-total).toFixed(2)}</td></tr>
+        })}</tbody></table></div>}
+      {rows.filter(r=>[r.job_ref,r.sku,r.material].join(' ').toLowerCase().includes(filter.toLowerCase())).map(r=>
+        <div className="store-row py-2" key={r.id}>
+          <span>{new Date(r.posted).toLocaleDateString()} · {r.job_ref} · {r.sku} {r.material} · {-r.quantity} {r.unit} · {r.currency} {(-r.quantity*r.unit_cost).toFixed(2)}</span>
+          {r.currency!==currency&&<strong>Currency excluded from totals</strong>}
+          <select className="max-w-full sm:max-w-xs" aria-label={'BOQ for '+r.sku} disabled={busy} value={lookup.has(r.boq)?r.boq:''} onChange={e=>assign(r,e.target.value)}>
+            <option value="">Unallocated</option>{items.map(b=><option key={b.id} value={b.id}>{b.item_number} {b.description}</option>)}
+          </select>
+        </div>)}
+      {!rows.length&&!busy&&!error&&<p>No signed material issues</p>}
+    </>}
+  </details>
+}
+
 const BoqAndJobCostingWorkspace: React.FC<{
+  showIssues:boolean;
   selectedProject: string;
   activeProject: any;
   onProjectUpdated?: () => void;
-}> = ({ selectedProject, activeProject, onProjectUpdated }) => {
+}> = ({ selectedProject, activeProject, onProjectUpdated, showIssues }) => {
   const currency = String(activeProject?.currency || '').toUpperCase();
   const curr = currency ? currency + ' ' : '';
   const [items, setItems] = useState<any[]>([]);
@@ -538,7 +586,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {showIssues&&<MaterialCosts items={items} project={selectedProject} currency={currency}/>}
       <div className="ops-tools">
         <h1>BOQ &amp; Costs</h1>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -2213,6 +2261,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
   }, [initialCategory]);
   const [linkedTasks, setLinkedTasks] = useState<any[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(false);
+  const [reviewState,setReviewState]=useState('');
   const [docSearch, setDocSearch] = useState('');
   const [docNotice,setDocNotice]=useState('');
   const [docForm, setDocForm] = useState({
@@ -2849,6 +2898,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
   );
 
   const displayedDocs = docs.filter((d: any) => {
+    if(reviewState && (d.status||'Unspecified')!==reviewState)return false;
     const isDrawing =
       d.category === 'Plan' ||
       d.category === 'Schematic' ||
@@ -2864,7 +2914,8 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     if (activeCategoryFilter === 'BOQ' && d.category !== 'BOQ') return false;
 
     if (docSearch) {
-      const q = docSearch.toLowerCase();
+      const q = docSearch.trim().toLowerCase();
+      if([d.revision,d.version,d.status].some(v=>v&&String(v).toLowerCase().includes(q)))return true;
       const match =
         (d.name && d.name.toLowerCase().includes(q)) ||
         (d.document_number && d.document_number.toLowerCase().includes(q)) ||
@@ -2957,13 +3008,17 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
           {['Specifications','BOQ'].map(label=><button key={label} className="ops-tab" aria-pressed={activeCategoryFilter===label} onClick={()=>setActiveCategoryFilter(label)}>{label}</button>)}
         </div>
 
+        <select className="ops-tab" aria-label="Document status" value={reviewState} onChange={e=>setReviewState(e.target.value)}>
+          <option value="">All statuses</option>
+          {Array.from(new Set<string>(docs.map((d:any)=>d.status||'Unspecified'))).map(s=><option key={s}>{s}</option>)}
+        </select>
         <div className="relative min-w-[220px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={docSearch}
             onChange={e => setDocSearch(e.target.value)}
-            placeholder="Search drawings or docs..."
+            placeholder="Document or revision"
             className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl bg-slate-50"
           />
         </div>
