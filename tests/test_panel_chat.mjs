@@ -129,6 +129,8 @@ try {
   const route=project+'/store-orders';
   const catalog=await request(route,mobile);
   assert.equal(catalog.items.length,2);
+  assert.ok(catalog.job);
+  assert.equal(catalog.people.length,1);
   const lines=catalog.items.map(item=>({id:item.id,quantity:6}));
   const order={destination:'Level 2',job_ref:'J101',lines};
   const order1=await request(route,mobile,order);

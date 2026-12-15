@@ -13,3 +13,19 @@
 .dark .store-box { background:#172538; color:#edf3f8; border-color:#354962 }
 .dark .store-box th { background:#20314a }
 .dark .store-box [role=alert] { color:#fda4af }
+
+.store-ticket, .store-ticket details { scroll-margin-block:1rem }
+.store-ticket > summary { line-height:2; padding:.25rem 0 }
+.store-state { display:inline-block; padding:.15rem .6rem; font-size:12px; font-weight:650; border-radius:6px; background:#e2e8f0; color:#334155 }
+.store-state[data-state=Requested] { background:#fef3c7; color:#92400e }
+.store-state[data-state=Accepted] { background:#dbeafe; color:#1e40af }
+.store-state[data-state=Partial] { background:#ffedd5; color:#9a3412 }
+.store-state[data-state=Delivered] { background:#ccfbf1; color:#115e59 }
+.store-queue { display:block; text-align:left; width:100%; min-height:44px; border-top:1px solid #cbd5e1; padding:.5rem }
+.store-queue:hover { text-decoration:underline }
+.store-ticket input[aria-invalid=true] { outline:2px solid #be123c }
+@media(max-width:640px) {
+  .store-box button,.store-box select,.store-box input:not([type=checkbox]) { min-height:44px }
+  .store-box input:not([type=checkbox]),.store-box select { font-size:16px }
+  .store-ticket { padding:.75rem }
+}
