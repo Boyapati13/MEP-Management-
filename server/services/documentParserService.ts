@@ -35,7 +35,8 @@ function colLettersToIndex(cellRef: string): number {
  * Reads xl/sharedStrings.xml and xl/worksheets/sheet*.xml from the ZIP container
  * and converts all worksheet rows into clean tab-delimited text for BOQ & setup extraction.
  */
-export function extractXlsxTextFromBuffer(buffer: Buffer): string {
+export function extractXlsxTextFromBuffer(buffer: Buffer, list=false): string {
+  let remaining = 20*1024*1024;
   const entries = new Map<string, string>();
 
   // First try scanning Central Directory (0x02014b50) for reliable sizes even with data descriptors
@@ -63,9 +64,11 @@ export function extractXlsxTextFromBuffer(buffer: Buffer): string {
           if (method === 0) {
             entries.set(name, compBuf.toString("utf8"));
           } else if (method === 8) {
-            entries.set(name, zlib.inflateRawSync(compBuf).toString("utf8"));
+            const plain = zlib.inflateRawSync(compBuf, list ? {maxOutputLength:remaining} : {});
+          remaining -= plain.length;
+          entries.set(name, plain.toString("utf8"));
           }
-        } catch {}
+        } catch { if(list) throw Error('Invalid worksheet'); }
       }
       pos += 46 + nameLen + extraLen + commentLen;
     } else {
@@ -74,6 +77,7 @@ export function extractXlsxTextFromBuffer(buffer: Buffer): string {
   }
 
   // Fallback: scan Local File Headers (0x04034b50) directly
+  if (list && !entries.size) throw Error('Missing worksheet');
   if (entries.size === 0) {
     let i = 0;
     while (i + 30 <= buffer.length) {
@@ -116,6 +120,7 @@ export function extractXlsxTextFromBuffer(buffer: Buffer): string {
     .filter(k => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
     .sort();
 
+  if(list && sheetNames.length!==1) throw Error('Use one sheet');
   for (const sheetName of sheetNames) {
     const xml = entries.get(sheetName) || "";
     const rowMatches = xml.match(/<row\b[^>]*>[\s\S]*?<\/row>/gi) || [];
@@ -127,6 +132,7 @@ export function extractXlsxTextFromBuffer(buffer: Buffer): string {
       for (const cellXml of cellMatches) {
         const refMatch = cellXml.match(/\br="([A-Z]+\d+)"/i);
         const colIdx = refMatch ? colLettersToIndex(refMatch[1]) : nextColIdx;
+        if (colIdx>16383 || (list && (colIdx>50 || /<f\b/i.test(cellXml)))) throw Error('Use values only');
         while (rowCells.length < colIdx) rowCells.push("");
 
         const typeMatch = cellXml.match(/\bt="([^"]+)"/i);
@@ -148,7 +154,7 @@ export function extractXlsxTextFromBuffer(buffer: Buffer): string {
             }
           }
         }
-        rowCells[colIdx] = val.replace(/\r?\n/g, " ").trim();
+        rowCells[colIdx] = val.replace(/[\r\n\t]/g, " ").trim();
         nextColIdx = colIdx + 1;
       }
 

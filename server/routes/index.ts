@@ -1,3 +1,5 @@
+import { registerLists } from './listUpload';
+import { registerStores } from './siteStores';
 import { Express } from "express";
 import { registerAuthController } from "../controllers/authController";
 import { registerUserController } from "../controllers/userController";
@@ -26,6 +28,8 @@ export function registerAllServerRoutes(app: Express): void {
   registerControlTowerController(app);
   registerSelectionsController(app);
   registerMessagesController(app);
+  registerStores(app);
+  registerLists(app);
   registerCrudController(app);
   registerProgressRoutes(app, db, authRequired, hasProjectAccess, writeAudit);
   registerOctoRoutes(app, db, authRequired, hasProjectAccess, writeAudit);

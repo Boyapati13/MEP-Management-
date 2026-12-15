@@ -256,7 +256,7 @@ export function registerWorkforceController(app: Express): void {
         userNow,
       );
       if (project_id) {
-        db.prepare('INSERT OR IGNORE INTO project_memberships (user_id, project_id, role, is_active) VALUES (?, ?, ?, 1)')
+        db.prepare('INSERT OR IGNORE INTO project_memberships (user_id, project_id, access_role, active) VALUES (?, ?, ?, 1)')
           .run(linkedUserId, project_id, 'Worker');
       }
     }
