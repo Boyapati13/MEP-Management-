@@ -1,3 +1,4 @@
+import {EvidencePhoto} from './EvidencePhoto';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   NotebookPen, CheckSquare, Plus, Trash2, ArrowRightCircle, Search, Mic, MicOff,
@@ -20,6 +21,7 @@ const PRIORITIES = ['Low', 'Medium', 'High', 'Critical'] as const;
 
 interface SnagDraftRow {
   tempId: string;
+  attachment_data?:string;
   location: string;
   trade: string;
   item: string;
@@ -72,6 +74,7 @@ export function FieldNotesAndSnagCreatorView({
   const [bulkPasteText, setBulkPasteText] = useState('');
   const [bulkDefaultZone, setBulkDefaultZone] = useState('Level 1');
   const [bulkDefaultTrade, setBulkDefaultTrade] = useState('HVAC');
+  const [photos,setPhotos]=useState(0);
   const [submittingBatch, setSubmittingBatch] = useState(false);
 
   const activeProject = projects.find((p: any) => p.id === projectId);
@@ -237,6 +240,7 @@ export function FieldNotesAndSnagCreatorView({
 
   const handleSubmitBatchSnagList = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(photos||snagRows.some(r=>r.attachment_data&&!r.item.trim()))return addToast('error','Finish photos and describe each photographed snag.');
     const valid = snagRows.filter(r => r.item.trim().length > 0);
     if (valid.length === 0) {
       addToast('error', 'Enter at least one snag description before creating the list.');
@@ -247,7 +251,7 @@ export function FieldNotesAndSnagCreatorView({
       const res: any = await api.post('/api/punchlist/batch', {
         project_id: projectId,
         list_title: listTitle,
-        items: valid.map(({ location, trade, item, priority, date_raised }) => ({
+        items: valid.map(({ location, trade, item, priority, date_raised,attachment_data }) => ({attachment_data,
           location: location || 'Site Wide',
           trade: trade || 'General',
           item: item.trim(),
@@ -660,7 +664,7 @@ export function FieldNotesAndSnagCreatorView({
                 </button>
                 <button
                   type="submit"
-                  disabled={submittingBatch}
+                  disabled={submittingBatch||photos>0}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60"
                 >
                   <Layers size={13} /> {submittingBatch ? 'Creating...' : `Create Snag List (${snagRows.filter(r => r.item.trim()).length})`}
@@ -762,6 +766,8 @@ export function FieldNotesAndSnagCreatorView({
                           placeholder="Describe defect / incomplete MEP work..."
                           className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs text-slate-900 dark:text-white"
                         />
+                        <EvidencePhoto value={row.attachment_data} pending={d=>setPhotos(n=>n+d)}
+                          change={value=>setSnagRows(rows=>rows.map(r=>r.tempId===row.tempId?{...r,attachment_data:value}:r))}/>
                       </td>
                       <td className="py-1.5 px-2">
                         <select
@@ -823,13 +829,15 @@ export function FieldNotesAndSnagCreatorView({
                         { key: 'location', label: 'Location' },
                         { key: 'discipline', label: 'Discipline' },
                         { key: 'title', label: 'Snag Description' },
+                        { key: 'date', label: 'Raised' },
+                        { key: 'photo', label: 'Photo' },
                         { key: 'priority', label: 'Priority', align: 'center' },
                         { key: 'status', label: 'Status', align: 'center' },
                       ],
                       rows: punchItems.map((p: any) => ({
                         location: p.location || p.zone || 'General',
-                        discipline: p.discipline || 'MEP',
-                        title: p.title || p.description || 'Untitled Snag',
+                        discipline: p.trade || p.discipline || 'MEP',date:p.date_raised,photo:p.attachment_data,
+                        title: p.item || p.title || p.description || 'Untitled Snag',
                         priority: p.priority || 'Medium',
                         status: p.status || 'Open',
                       })),
@@ -872,7 +880,7 @@ export function FieldNotesAndSnagCreatorView({
                       <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                         <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">{item.location || 'Site Wide'}</td>
                         <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">{item.trade || 'General'}</td>
-                        <td className="py-2.5 px-3 text-slate-800 dark:text-slate-200">{item.item}</td>
+                        <td className="py-2.5 px-3 text-slate-800 dark:text-slate-200">{item.item}{item.attachment_data?.startsWith('data:image/')&&<img src={item.attachment_data} alt="Snag" className="mt-1 h-20 rounded"/>}</td>
                         <td className="py-2.5 px-3">
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
                             {item.priority || 'Medium'}

@@ -994,6 +994,12 @@ export function initDb() {
   try { db.exec("ALTER TABLE documents ADD COLUMN uploaded_by TEXT;"); } catch {}
   try { db.exec("ALTER TABLE documents ADD COLUMN markup_data TEXT;"); } catch {}
   try { db.exec("ALTER TABLE documents ADD COLUMN extracted_text TEXT;"); } catch {}
+  for(const name of ['rfis','change_orders','inspections','ncrs','commissioning_tests','handover_items','equipment']){
+    if(!db.prepare('PRAGMA table_info('+name+')').all().some(col=>col.name==='attachment_data'))db.exec('ALTER TABLE '+name+' ADD COLUMN attachment_data TEXT');
+  }
+  for(const field of ['material_type','manufacturer','model_ref','approval_ref','tender_package']){
+    if(!db.prepare('PRAGMA table_info(documents)').all().some(col=>col.name===field))db.exec('ALTER TABLE documents ADD COLUMN '+field+' TEXT');
+  }
   try { db.exec("ALTER TABLE punchlist ADD COLUMN attachment_data TEXT;"); } catch {}
   try { db.exec("ALTER TABLE punchlist ADD COLUMN contractor TEXT;"); } catch {}
   try { db.exec("ALTER TABLE punchlist ADD COLUMN description TEXT;"); } catch {}

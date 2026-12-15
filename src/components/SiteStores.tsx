@@ -1,3 +1,4 @@
+import {exportSheet,stockSheet} from '../utils/sheets';
 import {stockGap} from '../workPriorities';
 import React,{useEffect,useRef,useState,useCallback} from 'react';
 import {api} from '../api';
@@ -332,6 +333,13 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
       </>}
       {tab==='Stock' && <>
         <ListUpload onDone={load}/>
+        <div className="store-row">
+          {Array.from({length:Math.max(1,Math.ceil(book.items.length/2000))},(_,i)=>
+            <React.Fragment key={i}>
+              <b>{book.items.length?'Export stock':'Stock template'} {book.items.length>2000?'· Part '+(i+1):''}</b>
+              {['Excel','CSV'].map(format=><button key={format} className="ops-tab" onClick={()=>exportSheet(stockSheet(book.items.slice(i*2000,i*2000+2000)),'warehouse-stock-'+(i+1),format==='Excel').catch(e=>setError(e.message))}>{format}</button>)}
+            </React.Fragment>)}
+        </div>
         <section className="store-box space-y-3">
           <div className="store-row">
             <input type="search" className="flex-1" placeholder="SKU, material or bin" aria-label="Scan or enter SKU" value={query} onChange={e=>setQuery(e.target.value)}/>

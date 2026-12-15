@@ -29,7 +29,7 @@ try {
   }
   const login = async username => (await request('login', null, { username, password })).token;
   const admin = await login('admin');
-  const { id } = await request('projects', admin, { name: 'Panel test', client: 'Client', status: 'Active',
+  const { id } = await request('projects', admin, { name: 'Panel test', currency:'EUR', client: 'Client', status: 'Active',
     start_date: '2026-01-01', end_date: '2026-12-31', budget: 1200 });
   await request('users', admin, { username: 'reviewer', name: 'Reviewer', role: 'Client', password, project_ids: [id] });
   const client = await login('reviewer');

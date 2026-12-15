@@ -35,7 +35,7 @@ function readRows(file:Express.Multer.File) {
 }
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:4}});
 const workerCols=['employee_id','name','trade','employment_type','nationality','phone','email','site'];
-const stockCols=['sku','material','unit','category','storage_location','current_stock','min_stock_level','unit_cost','currency'];
+const stockCols=['sku','material','unit','category','storage_location','current_stock','min_stock_level','unit_cost','currency','original_stock'];
 
 export function registerLists(app:Express){
   app.post(['/api/projects/:pid/employee-list','/api/warehouse/stock-list'],authRequired,upload.single('file'),(req,res)=>{
@@ -73,9 +73,13 @@ export function registerLists(app:Express){
           delete data.site;
         }
       } else {
+        if(data.original_stock!==undefined){
+          check(old&&Number(data.original_stock)===old.current_stock,line+'stock changed or SKU edited. Export again or add a new row without original_stock.',409);
+          delete data.original_stock;
+        }
         check(old || (data.material && data.unit),line+'material and unit required');
         for(const k of ['current_stock','min_stock_level','unit_cost']) if(data[k]!==undefined){
-          check(/^\d+(\.\d{1,3})?$/.test(data[k]) && Number(data[k])<=1e9,line+'invalid '+k);
+          check((k==='unit_cost'?/^\d+(\.\d{1,6})?$/:/^\d+(\.\d{1,3})?$/).test(data[k]) && Number(data[k])<=1e9,line+'invalid '+k);
           data[k]=Number(data[k]);
         }
         if(data.currency) {

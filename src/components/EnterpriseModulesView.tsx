@@ -1,3 +1,5 @@
+import {EvidencePhoto} from './EvidencePhoto';
+import {exportSheet} from '../utils/sheets';
 import { JobOrders } from './SiteStores';
 /**
  * MEP FieldHub v1.5.0 — Unified React Domain Modules
@@ -4822,6 +4824,8 @@ const WorkflowRegisterWorkspace: React.FC<{
   const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [answerModalRec, setAnswerModalRec] = useState<any | null>(null);
   const [answerText, setAnswerText] = useState('');
+  const [photos,setPhotos]=useState(0);
+  const titleOf=(r:any)=>r[meta.primaryField]||r.item||r.title||r.question||r.description||r.subject||r.name||'—';
   const [form, setForm] = useState<Record<string, any>>({
     title: '',
     question: '',
@@ -4872,6 +4876,7 @@ const WorkflowRegisterWorkspace: React.FC<{
       await api.post(`/api/${moduleKey}`, {
         project_id: targetProject,
         ...form,
+        ...(moduleKey==='punchlist'?{status:'Open'}:{}),
         item: form.title,
         name: form.title,
         equipment: form.title,
@@ -4933,8 +4938,10 @@ const WorkflowRegisterWorkspace: React.FC<{
           <h1 className="text-2xl font-bold text-slate-900">{meta.title}</h1>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
+          <button className="ops-tab" onClick={()=>exportSheet([['Ref','Description','Trade','Location','Date','Priority','Status'],
+            ...filtered.map(r=>[r.number||r.id,titleOf(r),r.discipline||r.trade,r.location,r.date_raised||r.date,r.priority,r.status])],moduleKey)
+            .catch(e=>setActionNotice({type:'error',text:e.message}))}>Excel</button>
+          <button type="button"
             onClick={() =>
               exportFormalDocumentPdf({
                 documentType: `${meta.badge} Register`,
@@ -4945,14 +4952,16 @@ const WorkflowRegisterWorkspace: React.FC<{
                 status: `${filtered.length} RECORDS`,
                 columns: [
                   { key: 'ref', label: 'Ref / ID' },
-                  { key: 'title', label: 'Title / Subject / Description' },
+                  { key: 'title', label: 'Description' },
+                  ...(moduleKey==='punchlist'?[{key:'location',label:'Location'},{key:'date',label:'Raised'},{key:'priority',label:'Priority'}]:[]),
+                  ...(filtered.some(r=>r.attachment_data?.startsWith('data:image/'))?[{key:'photo',label:'Photo'}]:[]),
                   { key: 'discipline', label: 'Discipline' },
                   ...(moduleKey === 'change_orders' ? [{ key: 'amount', label: `Amount${currency ? " (" + currency + ")" : ""}`, align: 'right' as const }] : []),
                   { key: 'status', label: 'Workflow Status', align: 'center' },
                 ],
                 rows: filtered.map((r: any) => ({
                   ref: r.number || r.code || r.id?.slice(0, 8),
-                  title: r.title || r.question || r.description || 'Untitled Record',
+                  title:titleOf(r),priority:r.priority,photo:r.attachment_data,location:r.location||r.floor,date:r.date_raised||r.date,
                   discipline: r.discipline || r.trade || 'MEP',
                   amount: `${currency} ${Number(r.amount || r.cost_impact || 0).toLocaleString()}`,
                   status: r.status || 'Draft',
@@ -5039,7 +5048,9 @@ const WorkflowRegisterWorkspace: React.FC<{
                 <tr key={rec.id} className="hover:bg-slate-50/80">
                   <td className="py-3.5 px-4 font-mono font-semibold text-slate-600">{rec.number || rec.code || rec.id?.slice(0, 8)}</td>
                   <td className="py-3.5 px-4 font-semibold text-slate-900">
-                    {rec.title || rec.question || rec.description || 'Untitled Record'}
+                    {titleOf(rec)}
+                    {rec.location&&<small className="block">{rec.location}</small>}
+                    {rec.attachment_data?.startsWith('data:image/')&&<img className="mt-1 h-20 rounded" alt="Site evidence" src={rec.attachment_data}/>}
                   </td>
                   <td className="py-3.5 px-4 text-slate-600">{rec.discipline || rec.trade || 'MEP'}</td>
                   {moduleKey === 'change_orders' && (
@@ -5280,7 +5291,7 @@ const WorkflowRegisterWorkspace: React.FC<{
 
       {showAdd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
+          <form onSubmit={handleCreate} className="max-h-[90vh] overflow-auto bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
             <h3 className="font-bold text-slate-900 text-base">New {meta.title} Entry</h3>
             <div>
               <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Subject / Question</label>
@@ -5318,9 +5329,14 @@ const WorkflowRegisterWorkspace: React.FC<{
                 </div>
               )}
             </div>
+            {moduleKey==='punchlist'&&<div className="store-row">
+              <input aria-label="Location" placeholder="Location" required value={form.location} onChange={e=>setForm(s=>({...s,location:e.target.value}))}/>
+              <select aria-label="Priority" value={form.priority} onChange={e=>setForm(s=>({...s,priority:e.target.value}))}>{['Low','Medium','High','Critical'].map(v=><option key={v}>{v}</option>)}</select>
+            </div>}
+            <EvidencePhoto value={form.attachment_data} pending={d=>setPhotos(n=>n+d)} change={value=>setForm(s=>({...s,attachment_data:value}))}/>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 text-xs font-semibold text-slate-600">Cancel</button>
-              <button type="submit" className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold">Save Record</button>
+              <button type="button" onClick={() => {setShowAdd(false);setForm(s=>({...s,attachment_data:undefined}))}} disabled={photos>0} className="px-4 py-2 text-xs font-semibold text-slate-600">Cancel</button>
+              <button type="submit" disabled={photos>0} className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold">Save Record</button>
             </div>
           </form>
         </div>
