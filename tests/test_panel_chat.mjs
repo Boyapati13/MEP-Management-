@@ -112,6 +112,18 @@ try {
     return postList(path,raw,review.token);
   };
   const people=project+'/employee-list', stock='warehouse/stock-list';
+  const siteList=project+'/site-stock-list';
+  const siteSheet='Item Code,Description,UOM,On Hand\nSITE99,Pump,ea,9';
+  await assert.rejects(postList(siteList,siteSheet,'',client));
+  await assert.rejects(postList(siteList,siteSheet+'\nsite99,Pump,ea,9'));
+  assert.equal((await uploadList(siteList,siteSheet)).count,1);
+  assert.equal((await uploadList(siteList,siteSheet)).count,0);
+  assert.equal((await uploadList(siteList,'sku,current_stock,original_stock\nSITE99,7,9')).count,1);
+  await assert.rejects(postList(siteList,'sku,current_stock,original_stock\nSITE99,1,9'));
+  assert.equal((await request('inventory?project_id='+id,admin)).find(x=>x.sku==='SITE99').current_stock,7);
+  assert.ok(!(await request('warehouse',admin)).items.some(x=>x.sku==='SITE99'));
+  assert.equal((await postList(people,'Employee Code,Full Name,Job Title\nE33,Sample,Engineer')).preview[0].action,'Add');
+  console.log('PASS site inventory isolation, aliases, duplicate and stale count protection');
   const staffCsv='employee_id,name,trade,site\nEMP1,"Demo, Mobile",HVAC,Site';
   assert.equal((await uploadList(people,staffCsv)).count,1);
   assert.equal((await uploadList(people,staffCsv)).count,0);
@@ -253,4 +265,3 @@ try {
   }
   rmSync(temp, { recursive: true, force: true });
 }
-

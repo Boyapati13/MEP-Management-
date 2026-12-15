@@ -1,5 +1,6 @@
 import {EvidencePhoto} from './EvidencePhoto';
-import {exportSheet} from '../utils/sheets';
+import {ListUpload} from './ListUpload';
+import {stockSheet,exportSheet} from '../utils/sheets';
 import { JobOrders } from './SiteStores';
 /**
  * MEP FieldHub v1.5.0 — Unified React Domain Modules
@@ -124,7 +125,7 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
     case 'procurement':
       return <ProcurementWorkspace key={selectedProject} selectedProject={selectedProject} currency={currency} />;
     case 'inventory':
-      return activeProject ? <InventoryWarehouseWorkspace key={selectedProject} selectedProject={selectedProject} job={activeProject.code||activeProject.name} /> : <p>Select a job for site inventory.</p>;
+      return activeProject ? <InventoryWarehouseWorkspace manage={['Admin','CommercialManager','ProjectManager'].includes(user?.role)} key={selectedProject} selectedProject={selectedProject} job={activeProject.code||activeProject.name} /> : <p>Select a job for site inventory.</p>;
     case 'documents':
     case 'drawings':
       return (
@@ -1887,7 +1888,7 @@ function setFormDescription(state: any, setter: any, description: string) {
 /* ============================================================================
  * 2B. SITE INVENTORY & WAREHOUSE MANAGEMENT WORKSPACE
  * ========================================================================== */
-const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string; job:string }> = ({ selectedProject,job }) => {
+const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string; job:string; manage:boolean }> = ({ selectedProject,job,manage }) => {
   const [items, setItems] = useState<any[]>([]);
   const [movements, setMovements] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -1993,7 +1994,11 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string; job:strin
 
   return (
     <div className="space-y-6">
+      {manage&&<ListUpload siteStock projectId={selectedProject} onDone={load}/>}
       <div className="ops-tools"><h1>Inventory</h1>
+        {Array.from({length:Math.max(1,Math.ceil(stockRows.length/2000))},(_,i)=>
+          <button key={i} className="ops-tab" onClick={()=>exportSheet(stockSheet(stockRows.slice(i*2000,i*2000+2000),true),'site-stock-'+(i+1)).catch(e=>setNotice({type:'error',message:e.message}))}>
+            {stockRows.length?'Export site stock':'Site template'} · Excel {stockRows.length>2000?i+1:''}</button>)}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"

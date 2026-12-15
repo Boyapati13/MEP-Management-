@@ -1,3 +1,4 @@
+import {exportSheet} from './utils/sheets';
 import { ListUpload } from './components/ListUpload';
 import { Warehouse } from './components/SiteStores';
 import { SubcontractorRequests } from './components/SubcontractorRequests';
@@ -1510,7 +1511,7 @@ function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void
         <h1 className="text-2xl font-bold">Employees</h1>
         <button onClick={() => setShowCreate(true)} className={btnPrimary}><Plus size={16} />Register Employee</button>
       </div>
-      {manage && <ListUpload projectId={selectedProject} onDone={load}/>}
+      {manage && <ListUpload key={selectedProject} projectId={selectedProject} onDone={load}/>}
       {account && <Modal open onClose={()=>setAccount(null)} title={'Mobile access · '+account.name}>
         <form className="store-box space-y-3" onSubmit={async e=>{
           e.preventDefault();const form=new FormData(e.currentTarget);
@@ -2751,6 +2752,14 @@ function PayrollPeriodDetailPage({ periodId, navigate }: { periodId: string; nav
         </div>
         <div className="flex items-center gap-3">
           <Badge label={period.status} />
+          {period.status==='Locked' && ['Excel','CSV'].map(format=><button key={format} className="ops-tab" onClick={async()=>{
+            const rows=period.entries||[];
+            const ids=rows.map((entry:any)=>String(entry.employee_id||'').trim().toLowerCase());
+            if(!rows.length||ids.includes('')||new Set(ids).size!==rows.length)return addToast('error','Check missing or duplicate employee codes before exporting.');
+            try{await exportSheet([['Employee Code','Full Name','Period start','Period end','Regular hours','Approved overtime hours'],
+              ...rows.map((e:any)=>[e.employee_id,e.worker_name,period.period_start,period.period_end,e.regular_hours,Number(e.approved_overtime_minutes||0)/60])],
+              'payroll-hours-'+period.period_start,format==='Excel')}catch(e:any){addToast('error',e.message)}
+          }}>Hours · {format}</button>)}
           <button
             onClick={() =>
               exportFormalDocumentPdf({

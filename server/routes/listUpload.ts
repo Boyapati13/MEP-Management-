@@ -38,18 +38,22 @@ const workerCols=['employee_id','name','trade','employment_type','nationality','
 const stockCols=['sku','material','unit','category','storage_location','current_stock','min_stock_level','unit_cost','currency','original_stock'];
 
 export function registerLists(app:Express){
-  app.post(['/api/projects/:pid/employee-list','/api/warehouse/stock-list'],authRequired,upload.single('file'),(req,res)=>{
+  app.post(['/api/projects/:pid/employee-list','/api/warehouse/stock-list','/api/projects/:pid/site-stock-list'],authRequired,upload.single('file'),(req,res)=>{
     const employees=req.path.endsWith('/employee-list'), u=req.user!, org=owner(req);
-    const pid=employees?project(req):'';
+    const siteStock=req.path.endsWith('/site-stock-list');
+    const pid=employees||siteStock?project(req):'';
     check(employees ? ['Admin','ProjectManager'].includes(u.role) && canEdit(u,'workers') : warehouse(u.role),'Import access denied',403);
     check(req.file,'Choose an Excel or CSV file');
     const [header,...rows]=readRows(req.file);
     check(rows.length>0 && rows.length<=2000,'Upload 1–2,000 rows');
-    const cols=employees?workerCols:stockCols, key=cols[0];
-    const fields=header.map(h=>cols.find(c=>normaliseHeader(c)===normaliseHeader(h)));
+    const cols=employees?workerCols:siteStock?stockCols.filter(k=>k!=='currency'):stockCols, key=cols[0];
+    const aliases:Record<string,string[]>=employees
+      ? {employee_id:['Employee Code','Employee Number'],name:['Full Name','Employee Name'],trade:['Job Title'],phone:['Mobile Number'],email:['Work Email']}
+      : {sku:['Item Code','Stock Code'],material:['Description','Item Name'],current_stock:['On Hand','Quantity','Qty'],unit:['UOM'],storage_location:['Bin','Location'],min_stock_level:['Reorder Level'],unit_cost:['Unit Price']};
+    const fields=header.map(h=>cols.find(c=>[c,...(aliases[c]||[])].some(label=>normaliseHeader(label)===normaliseHeader(h))));
     check(fields.every(Boolean) && fields.includes(key) && new Set(fields).size===fields.length,'Check the column headings against the template');
     const seen=new Set<string>(), now=new Date().toISOString();
-    const table=employees?'workers':'warehouse_stock', scope=employees?'project_id':'owner';
+    const table=employees?'workers':siteStock?'inventory_items':'warehouse_stock', scope=employees||siteStock?'project_id':'owner';
     const find=db.prepare('SELECT * FROM '+table+' WHERE '+scope+'=? AND '+key+'=? COLLATE NOCASE');
     const changes=rows.map((row,index)=>{
       const line='Row '+(index+2)+' – ';
@@ -59,7 +63,7 @@ export function registerLists(app:Express){
       const code=data[key];
       check(code && !seen.has(code.toLowerCase()),line+'missing or duplicate '+key);
       seen.add(code.toLowerCase());
-      const matches=find.all(employees?pid:org,code) as any[];
+      const matches=find.all(employees||siteStock?pid:org,code) as any[];
       check(matches.length<=1,line+'ambiguous '+key);
       const old=matches[0];
       if(employees){
@@ -88,7 +92,7 @@ export function registerLists(app:Express){
         }
         if(old){
           check((!data.unit || data.unit===old.unit) && (!data.currency || data.currency===old.currency),line+'use a new SKU to change unit or currency');
-          const reserved=db.prepare('SELECT ROUND(SUM(quantity),3) qty FROM site_reservations WHERE item_id=?').get(old.id) as any;
+          const reserved=siteStock?{qty:0}:db.prepare('SELECT ROUND(SUM(quantity),3) qty FROM site_reservations WHERE item_id=?').get(old.id) as any;
           check((data.current_stock??old.current_stock)>=Number(reserved.qty),line+'stock is reserved for jobs');
           check(!reserved.qty || !data.material || data.material===old.material,line+'material reserved for jobs');
         }
@@ -97,23 +101,27 @@ export function registerLists(app:Express){
       const values=Object.fromEntries(Object.entries(data).filter(([k,v])=>v!==old?.[k])) as Record<string,any>;
       return {code,old,values,action:!old?'Add':Object.keys(values).length?'Update':'Unchanged'};
     });
-    const token=createHash('sha256').update(JSON.stringify([pid,org,changes])).digest('hex');
+    const token=createHash('sha256').update(JSON.stringify([table,pid,org,changes])).digest('hex');
     const preview=changes.map(({code,old,values,action})=>({code,action,fields:Object.entries(values).map(([k,v])=>
       k+': '+(old?.[k]!=null?old[k]+' → ':'')+v).join(' · ')}));
-    if(!req.body.confirm){res.json({token,preview});return;}
+    if(!req.body.confirm){res.json({token,preview,fields});return;}
     check(req.body.confirm===token,'Records changed. Preview the file again.',409);
     transaction(()=>{
       for(const {old,values,action} of changes){
         if(action==='Unchanged') continue;
         const id=old?.id||randomUUID();
         if(!employees) values.last_updated=now;
-        if(!old) Object.assign(values,employees?{id,project_id:pid,company_id:org||null,created_at:now}:{id,owner:org});
+        if(!old) Object.assign(values,employees?{id,project_id:pid,company_id:org||null,created_at:now}:siteStock?{id,project_id:pid,created_at:now}:{id,owner:org});
         const columns=Object.keys(values);
         if(old) db.prepare('UPDATE '+table+' SET '+columns.map(k=>k+'=?').join(',')+' WHERE id=?').run(...Object.values(values),id);
         else db.prepare('INSERT INTO '+table+' ('+columns.join(',')+') VALUES ('+columns.map(()=>'?').join(',')+')').run(...Object.values(values));
         if(!employees && values.current_stock!==undefined){
           const delta=Number((values.current_stock-(old?.current_stock||0)).toFixed(3));
-          if(delta) db.prepare(`INSERT INTO warehouse_ledger(id,owner,item_id,job_ref,quantity,unit_cost,currency,actor,posted)
+          if(delta && siteStock) db.prepare(`INSERT INTO stock_movements
+            (id,project_id,inventory_item_id,movement_type,quantity,unit_cost,notes,created_by,created_at)
+            SELECT ?,project_id,id,'Adjustment',?,unit_cost,'Physical stock count',?,? FROM inventory_items WHERE id=?`)
+            .run(randomUUID(),delta,u.user_id,now,id);
+          else if(delta) db.prepare(`INSERT INTO warehouse_ledger(id,owner,item_id,job_ref,quantity,unit_cost,currency,actor,posted)
             SELECT ?,owner,id,'Stock count',?,unit_cost,currency,?,? FROM warehouse_stock WHERE id=?`)
             .run(randomUUID(),delta,u.user_id,now,id);
         }
