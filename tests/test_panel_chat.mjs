@@ -232,6 +232,60 @@ try {
   assert.ok(after.start>before.end);
   assert.equal((await request(project+'/recalculate-schedule',admin,{})).updated_count,0);
   console.log('PASS schedule links, atomic crew assignments and repeat calculation');
+
+  await uploadList(stock,'sku,min_stock_level\nW1,38');
+  const {chromium}=await import('./qa/node_modules/playwright-core/index.mjs');
+  const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
+  const page=await browser.newPage({viewport:{width:1440,height:950}});
+  page.setDefaultTimeout(7500);
+  const faults=[];
+  page.on('pageerror',err=>faults.push(String(err).slice(0,160)));
+  page.on('dialog',d=>d.accept());
+  const main=page.locator('main');
+  const open=async label=>{
+    await page.keyboard.press('Control+k');
+    await page.locator('[aria-label="Module Command Palette"]').getByText(label,{exact:true}).first().click();
+    await page.locator('[aria-label=Breadcrumb]').getByText(label,{exact:true}).waitFor();await delay(400);
+  };
+  try{
+    await page.addInitScript(token=>localStorage.setItem('mep_token',token),admin);
+    await page.goto(base.replace('/api/','/'));
+    await page.locator('#sidebar-project-select').selectOption(id);
+    await delay(350);
+    await open('Warehouse');
+    await main.getByText('Below minimum · 1').click();
+    await main.getByText('Request stock · 1').click();
+    await main.getByText('1 requests created').waitFor();
+    await main.locator('summary').filter({hasText:'Requested'}).click();
+    await main.getByPlaceholder('Supplier',{exact:true}).fill('Test supplier');
+    await main.getByPlaceholder('EUR per m').fill('4');
+    await main.getByText('Add quote',{exact:true}).click();
+    await main.getByRole('button',{name:'Approve',exact:true}).click();
+    await main.getByPlaceholder('Delivery reference').fill('GRN-QA');
+    await main.getByText('Receive stock',{exact:true}).click();
+    await main.getByText('No matching requests').waitFor();
+    console.log('CHECK browser replenishment and receipt');
+    await open('Schedule');
+    await main.getByText('Save filters',{exact:true}).click();
+    await main.getByText('★ My view',{exact:true}).click();
+    await main.getByText('Crew availability').click();
+    await main.getByLabel('Crew date').fill('2026-03-11');
+    await delay(500);
+    assert.ok((await main.getByLabel('Crew member').innerText()).includes('Mobile'));
+    console.log('CHECK browser saved view and roster');
+    await open('BOQ & Costs');
+    await main.getByText('Signed material costs').click();
+    await main.getByText('Tender less materials').waitFor();
+    console.log('CHECK browser BOQ postings');
+    await open('Drawings & Documents');
+    await main.getByLabel('Document status').selectOption('Approved');
+    await main.getByText('Rev Z',{exact:true}).first().waitFor();
+    await page.setViewportSize({width:390,height:844});await delay(400);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+    console.log('CHECK browser revision status and phone width');
+    assert.deepEqual(faults,[]);
+  }catch(err){console.log('ERROR',String(err).slice(0,260),(await page.locator('body').innerText()).replaceAll('\n',' ').slice(-680),faults);throw err}
+  finally{await browser.close()}
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
