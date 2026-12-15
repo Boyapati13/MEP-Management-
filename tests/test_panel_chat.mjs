@@ -287,7 +287,7 @@ try {
     await main.getByRole('row').filter({hasText:'Loose valve'}).filter({hasText:'Level 2'}).waitFor();
     const [pdf]=await Promise.all([page.waitForEvent('popup'),main.getByText('Export Formal PDF',{exact:true}).click()]);
     await pdf.getByText('Loose valve').first().waitFor();
-    await pdf.locator('img[src^="data:image/png"]').first().evaluate(img=>img.decode());
+    await pdf.getByAltText('Site evidence',{exact:true}).evaluate(img=>img.decode());
     assert.ok((await pdf.pdf({format:'A4'})).length>2000);await pdf.close();
     console.log('CHECK Snag register photo PDF');
     assert.deepEqual(faults,[]);
