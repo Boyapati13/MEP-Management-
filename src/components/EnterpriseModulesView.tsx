@@ -1,4 +1,5 @@
 import {EvidencePhoto} from './EvidencePhoto';
+import {DrawingLink} from './DrawingLink';
 import {Accounts} from './Accounts';
 import {ListUpload} from './ListUpload';
 import {stockSheet,exportSheet} from '../utils/sheets';
@@ -3198,6 +3199,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                       <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${WORKFLOW_COLORS[doc.status] || WORKFLOW_COLORS.Draft}`}>
                         {doc.status || 'Unspecified'}
                       </span>
+                      {canManage&&<DrawingLink key={[doc.id,doc.revision,doc.visibility,doc.status].join('/')} doc={{...doc,project_id:selectedProject}}/>}
                       {canManage&&['Draft','Submitted','Under Review'].includes(doc.status)&&<div className="flex gap-2 mt-2">
                         {['Approved','Rejected'].map(status=><button key={status} className="underline" onClick={async()=>{
                           if(!confirm((status==='Approved'?'Approve ':'Reject ')+doc.name+' '+(doc.revision||'')+'?'))return;

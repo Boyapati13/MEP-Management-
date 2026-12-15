@@ -1,3 +1,4 @@
+import {registerDrawingLinks} from './drawingLinks';
 import { registerAccounts } from './accounts';
 import { registerLists } from './listUpload';
 import { registerStores } from './siteStores';
@@ -32,6 +33,7 @@ export function registerAllServerRoutes(app: Express): void {
   registerStores(app);
   registerLists(app);
   registerAccounts(app);
+  registerDrawingLinks(app);
   registerCrudController(app);
   registerProgressRoutes(app, db, authRequired, hasProjectAccess, writeAudit);
   registerOctoRoutes(app, db, authRequired, hasProjectAccess, writeAudit);

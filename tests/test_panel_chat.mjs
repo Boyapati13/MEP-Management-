@@ -90,6 +90,13 @@ try {
   await request(drawing, admin, { visibility: 'Client' }, 'PUT');
   assert.equal((await request(project + '/client-summary', client)).published_documents[0].has_file, 1);
   assert.equal((await request(project + '/client-documents/' + doc.id, client)).attachment_data, data);
+  const sharing=project+'/drawing-links';
+  const createLink=()=>request(sharing,admin,{id:doc.id,action:'share',revision:String(doc.revision||'')});
+  const firstUrl=base+'shared-drawing/'+(await createLink()).token;
+  assert.equal(await (await fetch(firstUrl)).text(),'%PDF-');
+  await request(sharing,admin,{id:doc.id,action:'revoke'});
+  assert.equal((await fetch(firstUrl)).status,404);
+  const oldUrl=base+'shared-drawing/'+(await createLink()).token;
   console.log('PASS revisions, markup, published document download');
   const category = await request(project + '/selections/categories', admin, { name: 'Light', trade: 'Electrical', allowance_amount: 200 });
   const path = 'selections/categories/' + category.id;
@@ -249,6 +256,7 @@ try {
   console.log('PASS restock, supplier comparison, approvals, partial receipts, average cost and bin transfers');
 
   const replacement=await request(drawing+'/new-version',admin,{new_revision:'Rev Z',change_summary:'Update'});
+  assert.equal((await fetch(oldUrl)).status,404);
   assert.equal(replacement.document.visibility,'Internal');
   assert.equal(replacement.document.status,'Submitted');
   await assert.rejects(request(drawing+'/new-version',admin,{new_revision:'Rev Z'}));
@@ -283,6 +291,10 @@ try {
   assert.equal(stored.approval_ref,'A-1');
   assert.equal(stored.tender_package,'T-8');
   assert.equal(stored.visibility,'Internal');
+  const links=project+'/drawing-links',share={id:spec.id,action:'share',revision:String(stored.revision||'')};
+  await assert.rejects(request(links,admin,share));
+  await assert.rejects(request(links,client,share));
+  assert.equal((await fetch(base+'shared-drawing/unknown')).status,404);
   await assert.rejects(request('punchlist/batch',admin,{project_id:id,items:[{item:'Reject invalid',attachment_data:'bad'}]}));
   console.log('PASS tender register, stock precision and stale snapshot');
 } finally {
