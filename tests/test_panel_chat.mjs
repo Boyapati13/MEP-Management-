@@ -232,6 +232,19 @@ try {
   assert.ok(after.start>before.end);
   assert.equal((await request(project+'/recalculate-schedule',admin,{})).updated_count,0);
   console.log('PASS schedule links, atomic crew assignments and repeat calculation');
+
+  const excelRows='sku,material,unit,current_stock,min_stock_level,unit_cost,currency,original_stock\nW1,Cable,m,35,35,5.142857,EUR,35';
+  assert.equal((await uploadList(stock,excelRows)).count,0);
+  await assert.rejects(postList(stock,excelRows.replace('EUR,35','EUR,34')));
+  const spec=await request('documents',admin,{project_id:id,name:'Pipe details',category:'Material data sheet',tender_package:'T-8',
+    material_type:'Pipe',manufacturer:'Sample',model_ref:'PX3',approval_ref:'A-1',status:'Approved',attachment_data:data,attachment_name:'Pipe.pdf'});
+  const stored=await request('documents/'+spec.id,admin);
+  assert.equal(stored.model_ref,'PX3');
+  assert.equal(stored.approval_ref,'A-1');
+  assert.equal(stored.tender_package,'T-8');
+  assert.equal(stored.visibility,'Internal');
+  await assert.rejects(request('punchlist/batch',admin,{project_id:id,items:[{item:'Reject invalid',attachment_data:'bad'}]}));
+  console.log('PASS tender register, stock precision and stale snapshot');
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));

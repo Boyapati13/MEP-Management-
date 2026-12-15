@@ -2266,6 +2266,10 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
   const [reviewState,setReviewState]=useState('');
   const [docSearch, setDocSearch] = useState('');
   const [docNotice,setDocNotice]=useState('');
+  const tenderKinds=['Tender submission','Tender drawing','Tender BOQ','Tender specification','Clarification','Addendum','Quotation','Material data sheet','Material approval','Compliance statement','Test certificate','Other tender file'];
+  const fields={tender_package:'Tender / package reference',material_type:'Material type',manufacturer:'Manufacturer',model_ref:'Model / SKU',approval_ref:'Approval reference'};
+  const [details,setDetails]=useState<Record<string,string>>({});
+  const [perFile,setPerFile]=useState<Record<number,Record<string,string>>>({});
   const [docForm, setDocForm] = useState({
     name: '',
     document_number: '',
@@ -2419,6 +2423,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     if (!files.length) return;
     setDocNotice('');
 
+    setPerFile({});
     const readOne = (f: File) =>
       new Promise<{
         name: string;
@@ -2481,19 +2486,20 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     try {
       const itemsToCreate =
         batchFiles.length > 0
-          ? batchFiles.map(bf => ({
+          ? batchFiles.map((bf,i) => ({
+              ...details,...perFile[i],
               name: bf.name,
               document_number: bf.document_number,
-              category: docForm.category || 'Drawing',
+              category: perFile[i]?.category || docForm.category || 'Drawing',
               discipline: bf.discipline || docForm.discipline || 'Electrical',
               revision: docForm.version || 'Rev A',
-              status: docForm.status || 'Draft',
+              status: perFile[i]?.status||docForm.status || 'Draft',
               attachment_name: bf.attachment_name,
               attachment_data: bf.attachment_data,
             }))
           : [
               {
-                name: docForm.name,
+                ...details,name: docForm.name,
                 document_number: docForm.document_number || undefined,
                 category: docForm.category,
                 discipline: docForm.discipline,
@@ -2520,7 +2526,8 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         }catch(error:any){failures.push(item.name+' · '+error.message);}
       }
       if(failures.length){setDocNotice(saved+' saved. '+failures.join(' | '));await loadDocs();return;}
-      setActiveCategoryFilter(docForm.category==='Specification'?'Specifications':docForm.category==='BOQ'?'BOQ':'All');
+      setReviewState('');setDetails({});setPerFile({});
+      setActiveCategoryFilter(tenderKinds.includes(docForm.category)?'Tender':docForm.category==='Specification'?'Specifications':docForm.category==='BOQ'?'BOQ':'All');
       setDocSearch('');
 
       setShowUploadDoc(false);
@@ -2910,6 +2917,8 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
       d.attachment_name?.endsWith('.png') ||
       d.attachment_name?.endsWith('.svg');
 
+    if(activeCategoryFilter==='Tender'&&!tenderKinds.includes(d.category)&&!d.tender_package)return false;
+    if(activeCategoryFilter==='Data sheets'&&d.category!=='Material data sheet')return false;
     if (activeCategoryFilter === 'Drawings' && !isDrawing) return false;
     if (activeCategoryFilter === 'Contracts' && d.category !== 'Contract' && d.category !== 'BOQ' && d.category !== 'Programme') return false;
     if (activeCategoryFilter === 'Specifications' && d.category !== 'Specification') return false;
@@ -2917,7 +2926,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
 
     if (docSearch) {
       const q = docSearch.trim().toLowerCase();
-      if([d.revision,d.version,d.status].some(v=>v&&String(v).toLowerCase().includes(q)))return true;
+      if([d.revision,d.version,d.status,d.attachment_name,...Object.keys(fields).map(k=>d[k])].some(v=>v&&String(v).toLowerCase().includes(q)))return true;
       const match =
         (d.name && d.name.toLowerCase().includes(q)) ||
         (d.document_number && d.document_number.toLowerCase().includes(q)) ||
@@ -2962,11 +2971,11 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               </button>
             </>
           )}
-          {canManage && ['Specification','BOQ','Drawing'].map(category=><button key={category} className="ops-tab" onClick={()=>{
-            setBatchFiles([]);setDocNotice('');
+          {canManage && ['Tender submission','Material data sheet','Specification','BOQ','Drawing'].map(category=><button key={category} className="ops-tab" onClick={()=>{
+            setBatchFiles([]);setDocNotice('');setDetails({});setPerFile({});
             setDocForm({category,name:'',document_number:'',discipline:'Multi-Discipline MEP',version:'Rev A',status:'Draft',client_visible:0,attachment_name:'',attachment_data:''});
             setShowUploadDoc(true);
-          }}>{category==='Specification'?'Upload specifications':category==='BOQ'?'Upload BOQ files':'Upload drawings / docs'}</button>)}
+          }}>{category==='Tender submission'?'Upload tender':category==='Material data sheet'?'Upload data sheets':category==='Specification'?'Upload specifications':category==='BOQ'?'Upload BOQ files':'Upload drawings / docs'}</button>)}
         </div>
       </div>
 
@@ -3007,9 +3016,15 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
           >
             Contracts &amp; Tender Schedule
           </button>
-          {['Specifications','BOQ'].map(label=><button key={label} className="ops-tab" aria-pressed={activeCategoryFilter===label} onClick={()=>setActiveCategoryFilter(label)}>{label}</button>)}
+          {['Tender','Data sheets','Specifications','BOQ'].map(label=><button key={label} className="ops-tab" aria-pressed={activeCategoryFilter===label} onClick={()=>setActiveCategoryFilter(label)}>{label}</button>)}
         </div>
 
+        <button className="ops-tab" onClick={()=>exportSheet([['Document','File','Number','Category','Discipline','Revision','Status',...Object.values(fields)],
+          ...displayedDocs.map((d:any)=>[d.name,d.attachment_name,d.document_number,d.category,d.discipline,d.revision,d.status,...Object.keys(fields).map(k=>d[k])])],'documents')
+          .catch(e=>setDocNotice(e.message))}>Excel register</button>
+        <button className="ops-tab" onClick={()=>exportFormalDocumentPdf({documentType:'Document register',referenceCode:activeCategoryFilter,title:activeProject?.name||'Project',
+          columns:[{key:'name',label:'Document'},{key:'category',label:'Type'},{key:'material',label:'Material / model'},{key:'revision',label:'Rev'},{key:'status',label:'Status'},{key:'approval_ref',label:'Approval'}],
+          rows:displayedDocs.map((d:any)=>({...d,material:[d.material_type,d.manufacturer,d.model_ref].filter(Boolean).join(' · ')}))})}>PDF register</button>
         <select className="ops-tab" aria-label="Document status" value={reviewState} onChange={e=>setReviewState(e.target.value)}>
           <option value="">All statuses</option>
           {Array.from(new Set<string>(docs.map((d:any)=>d.status||'Unspecified'))).map(s=><option key={s}>{s}</option>)}
@@ -3132,6 +3147,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                       </div>
                       <div>
                         <p className="font-bold text-slate-900">{doc.name || doc.title}</p>
+                        <small className="block text-slate-600">{Object.keys(fields).map(key=>doc[key]).filter(Boolean).join(' · ')}</small>
                         <div className="flex items-center gap-2 mt-0.5">
                           {doc.document_number && (
                             <span className="text-[10px] text-blue-700 font-mono font-bold bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
@@ -4404,12 +4420,16 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               <input
                 type="file"
                 multiple
-                accept=".png,.jpg,.jpeg,.pdf,.svg,.webp,.docx,.xlsx,.csv,.txt"
+                accept=".png,.jpg,.jpeg,.pdf,.svg,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt,.dwg,.dxf,.ifc,.rvt,.zip,.eml,.msg,.ppt,.pptx,.mpp"
                 onChange={handleFileInput}
                 className="w-full text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
               />
             </div>
 
+            {tenderKinds.includes(docForm.category)&&<div className="grid gap-2 sm:grid-cols-2">
+              {Object.entries(fields).map(([key,label])=><input key={key} className="border rounded p-2 text-sm min-w-0" aria-label={label} placeholder={label} maxLength={150}
+                value={details[key]||''} onChange={e=>setDetails({...details,[key]:e.target.value})}/>)}
+            </div>}
             {batchFiles.length > 1 ? (
               <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 space-y-1.5 max-h-40 overflow-y-auto">
                 <p className="text-[11px] font-bold text-blue-900">
@@ -4419,7 +4439,15 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   <div key={idx} className="flex items-center justify-between text-[11px] bg-white px-2.5 py-1.5 rounded-lg border border-blue-100">
                     <span className="font-mono font-bold text-blue-700">{bf.document_number}</span>
                     <span className="text-slate-700 truncate max-w-[200px]">{bf.name}</span>
-                    <span className="text-[10px] font-semibold text-amber-700">{bf.discipline}</span>
+                    {tenderKinds.includes(docForm.category)?<details className="max-w-[52%]"><summary className="cursor-pointer">Edit file</summary>
+                      <select className="w-full" aria-label={'Type '+bf.name} value={perFile[idx]?.category||docForm.category}
+                        onChange={e=>setPerFile({...perFile,[idx]:{...perFile[idx],category:e.target.value}})}>{tenderKinds.map(k=><option key={k}>{k}</option>)}</select>
+                      <select className="w-full" aria-label={'Status '+bf.name} value={perFile[idx]?.status||docForm.status}
+                        onChange={e=>setPerFile({...perFile,[idx]:{...perFile[idx],status:e.target.value}})}>
+                        {['Draft','Submitted',...(canManage?['Approved']:[])].map(k=><option key={k}>{k}</option>)}</select>
+                      {Object.entries(fields).map(([key,label])=><input key={key} className="border w-full" aria-label={label+' '+bf.name} placeholder={label}
+                        value={perFile[idx]?.[key]??details[key]??''} onChange={e=>setPerFile({...perFile,[idx]:{...perFile[idx],[key]:e.target.value}})}/>)}
+                    </details>:<span className="text-[10px] font-semibold text-amber-700">{bf.discipline}</span>}
                   </div>
                 ))}
               </div>
@@ -4455,6 +4483,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   onChange={e => setDocForm(s => ({ ...s, category: e.target.value }))}
                   className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-xl"
                 >
+                  {tenderKinds.map(k=><option key={k}>{k}</option>)}
                   <option value="Drawing">Drawing / Layout</option>
                   <option value="Schematic">Schematic</option>
                   <option value="Schedule">DB Schedule</option>
