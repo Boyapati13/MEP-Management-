@@ -156,6 +156,75 @@ try {
   await assert.rejects(request('warehouse',mobile));
   await assert.rejects(request('projects/'+created.id+'/store-orders',mobile));
   console.log('PASS warehouse imports, job postings, reservations, signed partial receipts and access');
+
+const {chromium}=await import('./qa/node_modules/playwright-core/index.mjs');
+const browser=await chromium.launch({channel:'chrome'});
+const faults=[];
+try{
+  await request('users',admin,{username:'teststores',name:'Warehouse Tester',role:'Admin',password,project_ids:[id]});
+  const token=await login('teststores');
+  await request('me/password',token,{current_password:password,new_password:'Next!'+crypto.randomUUID()},'PUT');
+  const start=async(tok,width)=>{
+    const page=await browser.newPage({viewport:{width,height:900}});
+    page.setDefaultTimeout(7500);
+    page.on('pageerror',err=>{console.log('ERROR',err.message);faults.push(err.message)});
+    page.on('response',r=>{if(r.status()>=400 && r.url().startsWith(base))console.log('HTTP',r.status(),new URL(r.url()).pathname)});
+    await page.addInitScript(tok=>localStorage.setItem('mep_token',tok),tok);
+    await page.goto(base.slice(0,-4));
+    return page;
+  };
+  const page=await start(token,1440);
+  await page.locator('#sidebar-project-select').selectOption(id);
+  const main=page.locator('main').last();
+  const open=async label=>{
+    await page.locator('[title="Jump to module (Ctrl+K)"]').click();
+    await page.locator('[aria-label="Module Command Palette"]').getByText(label,{exact:true}).first().click();
+    await page.locator('[aria-label=Breadcrumb]').getByText(label,{exact:true}).waitFor();await delay(400);
+    console.log('CHECK',label,(await main.innerText()).replaceAll('\n',' ').slice(0,170));
+  };
+  const uploadUI=async (name,csv)=>{
+    await main.getByText(/Bulk upload/).first().click();
+    await main.locator('input[accept=".xlsx,.csv,.tsv"]').setInputFiles({name,mimeType:'text/csv',buffer:Buffer.from(csv)});
+    await main.getByText('Apply changes').click();
+    await main.getByText('1 records saved').waitFor();
+  };
+  await open('Employees');await uploadUI('staff.csv','employee_id,name,trade\nEMP2,Extra Employee,Pipework');
+  await open('Warehouse');await uploadUI('stock.csv','sku,material,unit,current_stock,unit_cost\nW3,Elbow,ea,12,2');
+  await main.getByRole('button',{name:/Job orders/}).click();
+  await main.getByText('New order',{exact:true}).click();
+  await main.getByPlaceholder('Site / floor / zone').fill('Level 9');
+  await main.getByLabel('Receiving employee').selectOption({index:1});
+  await main.getByLabel('Request W3').fill('4');
+  await main.getByText(/Send to warehouse/).click();
+  await main.locator('summary').filter({hasText:'Level 9'}).click();
+  await main.getByText('Accept & reserve').click();
+  await main.locator('summary').filter({hasText:/Level 9.*Accepted/}).waitFor();
+  console.log('CHECK warehouse accepted');
+  const phone=await start(mobile,390);
+  await phone.locator('summary').filter({hasText:/Level 9.*Accepted/}).click();
+  await phone.getByLabel('Delivered W3').fill('3');
+  await phone.getByLabel('Confirm W3').check();
+  const pad=phone.locator('details[open] > svg.signature').first();await pad.scrollIntoViewIfNeeded();
+  const b=await pad.boundingBox();await phone.mouse.move(b.x+12,b.y+30);await phone.mouse.down();
+  await phone.mouse.move(b.x+65,b.y+56,{steps:10});await phone.mouse.move(b.x+115,b.y+18,{steps:10});await phone.mouse.up();
+  await phone.getByText('Sign & confirm delivery').click();
+  await phone.locator('summary').filter({hasText:/Level 9.*Partial/}).waitFor();
+  console.log('CHECK mobile signed',await phone.evaluate(()=>document.documentElement.scrollWidth));
+  await main.getByRole('button',{name:'Refresh',exact:true}).first().click();
+  await main.getByRole('button',{name:/Postings/}).click();
+  await main.getByText('W3 · Elbow').waitFor();
+  console.log('CHECK posting');
+  await open('Inventory');await main.getByText('New order',{exact:true}).waitFor();
+  await open('Drawings & Documents');await main.getByText('Upload specifications').click();
+  const modal=main.locator('form').filter({hasText:'Select files'}).first();
+  await modal.locator('input[type=file]').setInputFiles(['Valve','Duct'].map(n=>({name:n+'.txt',mimeType:'text/plain',buffer:Buffer.from('test '+n)})));
+  await modal.getByText('Upload 2 files').click();
+  await modal.waitFor({state:'hidden'});
+  const docs=await request('documents?project_id='+id,admin);
+  assert.equal(docs.filter(d=>d.category==='Specification'&&d.status==='Draft'&&d.visibility==='Internal').length,2);
+  console.log('CHECK draft specifications');
+  assert.deepEqual(faults,[]);
+}finally{await browser.close();}
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
