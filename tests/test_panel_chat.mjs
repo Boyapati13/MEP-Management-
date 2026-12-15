@@ -166,6 +166,37 @@ try {
   assert.equal((await request('warehouse',admin)).items[0].current_stock,30);
   assert.equal((await request('warehouse',manager)).items.length,0);
   console.log('PASS warehouse imports, job postings, reservations, signed partial receipts and access');
+
+  await uploadList(stock,'sku,min_stock_level\nW1,35');
+  const restock='warehouse/restocks', ids=[incoming.id];
+  await assert.rejects(request(restock,mobile,{ids}));
+  assert.equal((await request(restock,manager,{ids})).count,0);
+  assert.equal((await request(restock,admin,{ids:[...ids,...ids]})).count,1);
+  assert.equal((await request(restock,admin,{ids})).count,0);
+  const readBack=async()=> (await request('warehouse',admin)).restocks[0];
+  const draft=await readBack(), url=restock+'/'+draft.id+'/';
+  assert.equal(draft.quantity,5);
+  await request(url+'quote',admin,{supplier:'Alpha',price:7,version:1});
+  await assert.rejects(request(url+'quote',admin,{supplier:'Beta',price:6,version:1}));
+  await request(url+'quote',admin,{supplier:'Beta',price:6,version:2});
+  const bid=(await readBack()).quotes[1].id;
+  await assert.rejects(request(url+'approve',manager,{version:3,quote:bid}));
+  await request(url+'approve',admin,{version:3,quote:bid});
+  const delivery={quantity:2,reference:'GRN-03',version:4};
+  await request(url+'receive',admin,delivery);
+  await assert.rejects(request(url+'receive',admin,{...delivery,version:5}));
+  await assert.rejects(request(url+'receive',admin,{quantity:4,reference:'GRN-04',version:5}));
+  await request(url+'receive',admin,{quantity:3,reference:'GRN-04',version:5});
+  assert.equal((await readBack()).state,'Received');
+  const move={id:incoming.id,previous:'',destination:'Rack B'};
+  await request('warehouse/move',admin,move);
+  await assert.rejects(request('warehouse/move',admin,move));
+  const finalBook=await request('warehouse',admin);
+  assert.equal(finalBook.items[0].current_stock,35);
+  assert.equal(finalBook.items[0].storage_location,'Rack B');
+  assert.equal(finalBook.items[0].unit_cost,5.142857);
+  assert.equal(finalBook.moves[0].destination,'Rack B');
+  console.log('PASS restock, supplier comparison, approvals, partial receipts, average cost and bin transfers');
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
