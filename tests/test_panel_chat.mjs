@@ -245,6 +245,53 @@ try {
   assert.equal(stored.visibility,'Internal');
   await assert.rejects(request('punchlist/batch',admin,{project_id:id,items:[{item:'Reject invalid',attachment_data:'bad'}]}));
   console.log('PASS tender register, stock precision and stale snapshot');
+
+  await uploadList(stock,'sku,min_stock_level\nW1,38');
+  await request('users',admin,{username:'siteadmin',name:'Site Admin',role:'Admin',password,project_ids:[id]});
+  const siteToken=await login('siteadmin');
+  const {chromium}=await import('./qa/node_modules/playwright-core/index.mjs');
+  const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
+  const page=await browser.newPage({viewport:{width:1440,height:950}});
+  page.setDefaultTimeout(7500);
+  const faults=[];
+  page.on('pageerror',err=>faults.push(String(err).slice(0,160)));
+  page.on('dialog',d=>d.accept());
+  const main=page.locator('main');
+  const open=async label=>{
+    await page.keyboard.press('Control+k');
+    await page.locator('[aria-label="Module Command Palette"]').getByText(label,{exact:true}).first().click();
+    await page.locator('[aria-label=Breadcrumb]').getByText(label,{exact:true}).waitFor();await delay(400);
+  };
+  try{
+    await page.addInitScript(token=>localStorage.setItem('mep_token',token),siteToken);
+    await page.goto(base.replace('/api/','/'));
+    await page.locator('#sidebar-project-select').selectOption(id);
+    await delay(350);
+    await open('Warehouse');
+    await main.getByRole('button',{name:/^Postings ·/}).click();
+    await main.getByRole('button',{name:/View receipt/}).first().click();
+    const [proof]=await Promise.all([page.waitForEvent('popup'),main.getByText('Receipt PDF',{exact:true}).filter({visible:true}).first().click()]);
+    await proof.locator('svg[aria-label="Signed delivery"] polyline').first().waitFor({state:'attached'});
+    assert.ok((await proof.locator('body').innerText()).includes('Cable'));
+    assert.ok((await proof.pdf({format:'A4'})).length>2000);await proof.close();
+    console.log('CHECK Signed receipt PDF');
+    await open('Snags');
+    await main.getByRole('button',{name:'Create Record'}).click();
+    const form=page.locator('form').filter({hasText:'Save Record'});
+    await form.locator('input[required]').first().fill('Loose valve');
+    await form.getByLabel('Location').fill('Level 2');
+    const photo=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=100;c.height=100;c.getContext('2d').fillRect(5,5,20,20);return c.toDataURL()});
+    await form.locator('input[accept="image/*"]').first().setInputFiles({name:'valve.png',mimeType:'image/png',buffer:Buffer.from(photo.split(',')[1],'base64')});
+    await form.getByAltText('Site evidence').waitFor();
+    await form.getByText('Save Record').click();
+    await main.getByText('Loose valve',{exact:true}).first().waitFor();
+    const [pdf]=await Promise.all([page.waitForEvent('popup'),main.getByText('Export Formal PDF',{exact:true}).click()]);
+    await pdf.getByText('Loose valve',{exact:true}).waitFor();
+    assert.ok(await pdf.locator('img').first().evaluate(img=>img.naturalWidth>0));
+    console.log('CHECK Snag register photo PDF');
+    assert.deepEqual(faults,[]);
+  }catch(err){console.log('ERROR',String(err).slice(0,260),(await page.locator('body').innerText()).replaceAll('\n',' ').slice(-680),faults);throw err}
+  finally{await browser.close()}
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
