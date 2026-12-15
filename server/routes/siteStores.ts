@@ -1,7 +1,7 @@
 import type { Express, Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db/connection';
-import { authRequired, hasProjectAccess } from '../middleware/auth';
+import { authRequired, canEdit, hasProjectAccess } from '../middleware/auth';
 import { writeAudit } from '../services/auditService';
 
 export class InputError extends Error {
@@ -195,6 +195,44 @@ export function registerStores(app:Express) {
     res.json({ok:true});
   });
   db.exec('CREATE TABLE IF NOT EXISTS issue_cost_codes (posting TEXT PRIMARY KEY, boq TEXT, actor TEXT, updated TEXT)');
+  const crew='/api/projects/:pid/crew-load';
+  function roster(req:Request){
+    const pid=project(req),u=req.user!,org=owner(req),date=String(req.query.date||'');
+    check(['Admin','ProjectManager'].includes(u.role)&&canEdit(u,'tasks'),'Schedule access required',403);
+    check(/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date,'Choose a date');
+    const people=db.prepare(`SELECT w.id,w.name,w.trade,w.employee_id,
+      EXISTS(SELECT 1 FROM leave_requests l WHERE l.project_id=w.project_id AND l.status='Approved'
+        AND (l.worker_id=w.id OR (w.user_id<>'' AND l.user_id=w.user_id)) AND ? BETWEEN l.start_date AND l.end_date) away,
+      (SELECT COUNT(*) FROM tasks t WHERE t.project_id=w.project_id AND t.assigned_worker_id=w.id
+        AND COALESCE(t.progress,0)<100 AND LOWER(COALESCE(t.status,'')) NOT IN ('completed','done','closed','cancelled','canceled')
+        AND ? BETWEEN SUBSTR(t.start,1,10) AND SUBSTR(t.end,1,10)) jobs
+      FROM workers w WHERE w.project_id=? AND w.status='Active' AND (?='' OR w.company_id=?)
+      AND (NOT EXISTS(SELECT 1 FROM worker_assignments a WHERE a.worker_id=w.id AND a.project_id=w.project_id) OR
+        EXISTS(SELECT 1 FROM worker_assignments a WHERE a.worker_id=w.id AND a.project_id=w.project_id AND a.status='Active'
+        AND COALESCE(NULLIF(a.start_date,''),'0000')<=? AND COALESCE(NULLIF(a.end_date,''),'9999')>=?))
+      ORDER BY away,jobs,w.name`).all(date,date,pid,org,org,date,date);
+    return {pid,people,date};
+  }
+  app.get(crew,authRequired,(req,res)=>res.json(roster(req)));
+  app.post(crew,authRequired,(req,res)=>{
+    const {worker,ids}=req.body||{};
+    check(typeof worker==='string' && Array.isArray(ids) && ids.length>0 && ids.length<=100 && ids.every(id=>typeof id==='string'),'Choose 1–100 tasks');
+    transaction(()=>{
+      const {people,pid,date}=roster(req);
+      const person=people.find(p=>p.id===worker);
+      check(person&&!person.away,'Employee unavailable',409);
+      const assign=db.prepare(`UPDATE tasks SET assigned_worker_id=?,assignee=? WHERE project_id=? AND id=?
+        AND COALESCE(assigned_worker_id,'')='' AND TRIM(COALESCE(assignee,''))='' AND COALESCE(is_summary,0)=0
+        AND COALESCE(progress,0)<100 AND LOWER(COALESCE(status,'')) NOT IN ('completed','done','closed','cancelled','canceled')
+        AND ? BETWEEN SUBSTR(start,1,10) AND SUBSTR(end,1,10)
+        AND NOT EXISTS(SELECT 1 FROM leave_requests l JOIN workers w ON w.id=?
+          WHERE l.project_id=tasks.project_id AND l.status='Approved' AND (l.worker_id=w.id OR (w.user_id<>'' AND l.user_id=w.user_id))
+          AND l.start_date<=SUBSTR(tasks.end,1,10) AND l.end_date>=SUBSTR(tasks.start,1,10))`);
+      for(const id of ids)check(assign.run(worker,person.name,pid,id,date,worker).changes===1,'Task changed or leave overlaps. Refresh schedule.',409);
+    });
+    writeAudit(req.user!.user_id,'tasks',ids[0],req.params.pid,'crew_assignment',null,{worker,ids});
+    res.json({count:ids.length});
+  });
   const costs='/api/projects/:pid/material-costs';
   app.get(costs,authRequired,(req,res)=>{
     const {pid,u,org}=scope(req);

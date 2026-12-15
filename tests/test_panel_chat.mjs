@@ -207,6 +207,31 @@ try {
   assert.equal(finalBook.items[0].unit_cost,5.142857);
   assert.equal(finalBook.moves[0].destination,'Rack B');
   console.log('PASS restock, supplier comparison, approvals, partial receipts, average cost and bin transfers');
+
+  const replacement=await request(drawing+'/new-version',admin,{new_revision:'Rev Z',change_summary:'Update'});
+  assert.equal(replacement.document.visibility,'Internal');
+  assert.equal(replacement.document.status,'Submitted');
+  await assert.rejects(request(drawing+'/new-version',admin,{new_revision:'Rev Z'}));
+  await assert.rejects(request(drawing,admin,{expected_revision:'Rev X',status:'Approved'},'PUT'));
+  await assert.rejects(request(drawing,admin,{visibility:'Client'},'PUT'));
+  await request(drawing,admin,{expected_revision:'Rev Z',status:'Approved'},'PUT');
+  assert.equal((await request(drawing+'/revisions',admin)).document.status,'Approved');
+  console.log('PASS revision review and stale decision protection');
+  const createJob=title=>request('tasks',admin,{title,project_id:id,trade:'Plumbing',start:'2026-03-10',end:'2026-03-16',status:'Not Started',progress:0});
+  const first=await createJob('Pipe A'),second=await createJob('Pipe B');
+  const crewRoute=project+'/crew-load?date=2026-03-11';
+  await assert.rejects(request(crewRoute,mobile));
+  assert.ok((await request(crewRoute,admin)).people.some(p=>p.id===person.id));
+  await assert.rejects(request(crewRoute,admin,{worker:person.id,ids:[first.id,'bad']}));
+  await request(crewRoute,admin,{worker:person.id,ids:[first.id,second.id]});
+  assert.equal((await request(crewRoute,admin)).people.find(p=>p.id===person.id).jobs,2);
+  await assert.rejects(request(crewRoute,admin,{worker:person.id,ids:[second.id]}));
+  await request('dependencies',admin,{project_id:id,predecessor_id:first.id,successor_id:second.id,dependency_type:'Finish-to-Start'});
+  await request(project+'/recalculate-schedule',admin,{});
+  const before=await request('tasks/'+first.id,admin),after=await request('tasks/'+second.id,admin);
+  assert.ok(after.start>before.end);
+  assert.equal((await request(project+'/recalculate-schedule',admin,{})).updated_count,0);
+  console.log('PASS schedule links, atomic crew assignments and repeat calculation');
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));

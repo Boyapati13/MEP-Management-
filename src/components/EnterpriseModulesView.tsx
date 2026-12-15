@@ -2485,7 +2485,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               category: docForm.category || 'Drawing',
               discipline: bf.discipline || docForm.discipline || 'Electrical',
               revision: docForm.version || 'Rev A',
-              status: docForm.status || 'Approved',
+              status: docForm.status || 'Draft',
               attachment_name: bf.attachment_name,
               attachment_data: bf.attachment_data,
             }))
@@ -2782,7 +2782,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     setVersionForm({
       new_revision: computeNextRevision(doc.revision || doc.version || 'Rev 0'),
       change_summary: '',
-      status: doc.status || 'Approved',
+      status: 'Submitted',
       carry_over_markings: true,
       attachment_name: '',
       attachment_data: '',
@@ -2809,7 +2809,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     setUploadingVersion(true);
     try {
       const res = await api.post<any>(`/api/documents/${versionTargetDoc.id}/new-version`, {
-        new_revision: versionForm.new_revision,
+        new_revision: versionForm.new_revision,previous_revision:versionTargetDoc.revision||'',
         change_summary: versionForm.change_summary,
         status: versionForm.status,
         carry_over_markings: versionForm.carry_over_markings,
@@ -3151,8 +3151,15 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                     <td className="py-3.5 px-4 font-mono text-slate-700 font-bold">{doc.revision || doc.version || 'Rev A'}</td>
                     <td className="py-3.5 px-4">
                       <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${WORKFLOW_COLORS[doc.status] || WORKFLOW_COLORS.Draft}`}>
-                        {doc.status || 'Approved'}
+                        {doc.status || 'Unspecified'}
                       </span>
+                      {canManage&&['Draft','Submitted','Under Review'].includes(doc.status)&&<div className="flex gap-2 mt-2">
+                        {['Approved','Rejected'].map(status=><button key={status} className="underline" onClick={async()=>{
+                          if(!confirm((status==='Approved'?'Approve ':'Reject ')+doc.name+' '+(doc.revision||'')+'?'))return;
+                          try{await api.put('/api/documents/'+doc.id,{status,expected_revision:doc.revision||'',visibility:'Internal'});await loadDocs()}
+                          catch(err:any){setDocNotice(err.message)}
+                        }}>{status==='Approved'?'Approve':'Reject'}</button>)}
+                      </div>}
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -3186,6 +3193,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                     <td className="py-3.5 px-4">
                       {canManage ? (
                         <button
+                          disabled={!isClientVisible&&['Draft','Submitted','Under Review','Rejected'].includes(doc.status)}
                           onClick={() => toggleClientVisibility(doc)}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
                             isClientVisible
@@ -3228,7 +3236,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                     <span className="text-amber-400">{selectedDrawing.discipline || 'Engineering'}</span>
                     <span>•</span>
                     <span className="text-emerald-400 font-mono font-bold">
-                      {selectedDrawing.revision || 'Rev 0'} ({selectedDrawing.status || 'Approved for Construction'})
+                      {selectedDrawing.revision || 'Rev 0'} ({selectedDrawing.status || 'Unspecified'})
                     </span>
                   </p>
                 </div>
@@ -3972,7 +3980,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Drawing Metadata</span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                      {selectedDrawing.status || 'Approved'}
+                      {selectedDrawing.status || 'Unspecified'}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
@@ -4169,7 +4177,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                         <span className="font-mono font-bold text-emerald-400">
                           {selectedDrawing.revision || 'Rev 0'} (CURRENT ACTIVE)
                         </span>
-                        <span className="text-[10px] text-emerald-300 font-semibold">{selectedDrawing.status || 'Approved'}</span>
+                        <span className="text-[10px] text-emerald-300 font-semibold">{selectedDrawing.status || 'Unspecified'}</span>
                       </div>
                       <p className="text-[11px] text-slate-300 mt-0.5">
                         Active construction drawing sheet synced with AI Copilot &amp; Site Markings.
@@ -4307,8 +4315,8 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   onChange={e => setVersionForm(s => ({ ...s, status: e.target.value }))}
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
                 >
-                  <option value="Approved">Approved for Construction (AFC)</option>
-                  <option value="As-Built">As-Built Verified</option>
+                  {canManage&&<><option value="Approved">Approved for Construction (AFC)</option>
+                  <option value="As-Built">As-Built Verified</option></>}
                   <option value="Submitted">Submitted for Approval</option>
                 </select>
               </div>
@@ -4485,7 +4493,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   onChange={e => setDocForm(s => ({ ...s, status: e.target.value,client_visible:0 }))}
                   className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-xl"
                 >
-                  <option value="Approved">Approved (AFC)</option>
+                  {canManage&&<option value="Approved">Approved (AFC)</option>}
                   <option value="Submitted">Submitted</option>
                   <option value="Draft">Draft / WIP</option>
                 </select>
