@@ -166,6 +166,72 @@ try {
   assert.equal((await request('warehouse',admin)).items[0].current_stock,30);
   assert.equal((await request('warehouse',manager)).items.length,0);
   console.log('PASS warehouse imports, job postings, reservations, signed partial receipts and access');
+
+const {chromium}=await import('./qa/node_modules/playwright-core/index.mjs');
+const browser=await chromium.launch({channel:'chrome'});
+const faults=[];
+try{
+  const today=new Date().toISOString().slice(0,10);
+  const old='2026-01-03';
+  for(const [title,end,status] of [['Late pipe test',old,'In Progress'],['Check pressure',today,'Not Started'],['Old finished',old,'Completed']]){
+    await request('tasks',admin,{project_id:id,title,trade:'Plumbing',start:'2026-01-01',end,status,progress:status==='Completed'?100:0});
+  }
+  await uploadList(stock,'sku,min_stock_level\nW1,27');
+  const reserve=await request(route,mobile,{...order,lines:[lines[0]]});
+  await request(route+'/'+reserve.id+'/accept',admin,{version:1});
+  async function walk(role){
+    const username='tester'+role;
+    await request('users',admin,{username,name:role+' Tester',role,password,project_ids:[id]});
+    const token=await login(username);
+    await request('me/password',token,{current_password:password,new_password:'Next!'+crypto.randomUUID()},'PUT');
+    const page=await browser.newPage({viewport:{width:1440,height:950}});
+    page.setDefaultTimeout(5500);
+    page.on('pageerror',err=>{console.log('ERROR',err.message);faults.push(err.message)});
+    page.on('response',r=>{if(r.status()>=400 && r.url().startsWith(base))console.log('HTTP',role,r.status(),new URL(r.url()).pathname)});
+    await page.addInitScript(tok=>localStorage.setItem('mep_token',tok),token);
+    await page.goto(base.slice(0,-4));
+    await page.locator('#sidebar-project-select').selectOption(id);
+    const main=page.locator('main').last();
+    const open=async label=>{
+      await page.locator('[title="Jump to module (Ctrl+K)"]').click();
+      await page.locator('[aria-label="Module Command Palette"]').getByText(label,{exact:true}).first().click();
+      await page.locator('[aria-label=Breadcrumb]').getByText(label,{exact:true}).waitFor();await delay(400);
+    };
+    try{
+      const daily=main.getByRole('group',{name:'Daily work'});
+      await daily.getByRole('button',{name:'Overdue · 1',exact:true}).click();
+      await main.getByText('Late pipe test',{exact:true}).first().waitFor();
+      assert.equal(await main.getByText('Old finished',{exact:true}).count(),0);
+      await main.getByRole('button',{name:'Due today · 1',exact:true}).click();
+      await main.getByText('Check pressure',{exact:true}).first().waitFor();
+      await page.setViewportSize({width:390,height:844});await delay(120);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+      await page.setViewportSize({width:1440,height:950});
+      console.log('CHECK',role,'Overdue, due today and mobile');
+      await open('Home');
+      await main.getByRole('button',{name:'View Task',exact:true}).first().click();
+      await main.getByLabel('Task title',{exact:true}).waitFor();
+      assert.equal(await main.getByLabel('Task title',{exact:true}).inputValue(),'Late pipe test');
+      await main.getByLabel('Close task').click();await main.getByTitle('Refresh',{exact:true}).first().click();await delay(400);
+      assert.equal(await main.getByLabel('Task title',{exact:true}).count(),0);
+      console.log('CHECK',role,'exact task and refresh');
+      if(role==='Admin'){
+        await open('Warehouse');
+        await main.getByText('Below minimum · 1').click();
+        const row=main.getByRole('row').filter({hasText:'Cable'});await row.waitFor();
+        console.log('CHECK shortage',await row.innerText());
+        const download=page.waitForEvent('download');await main.getByText('Export shortages').click();
+        const file=await download;
+        const {readFileSync}=await import('node:fs');
+        const csv=readFileSync(await file.path(),'utf8');
+        assert.ok(csv.includes('"30","6","24","27","3","5","EUR","15"'));
+        assert.ok(!csv.includes('Valve'));console.log('CHECK filtered export');
+      }
+    }catch(error){console.log('ERROR',role,String(error).slice(0,270),(await main.innerText()).replaceAll('\n',' ').slice(0,600));throw error}
+  }
+  const done=await Promise.allSettled(['Admin','ProjectManager','SiteEngineer'].map(walk));for(const result of done)if(result.status==='rejected')throw result.reason;
+  assert.deepEqual(faults,[]);
+}finally{await browser.close();}
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
