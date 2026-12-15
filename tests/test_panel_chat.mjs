@@ -164,6 +164,91 @@ try {
   assert.equal((await request('warehouse',admin)).items[0].current_stock,30);
   assert.equal((await request('warehouse',manager)).items.length,0);
   console.log('PASS warehouse imports, job postings, reservations, signed partial receipts and access');
+
+const {chromium}=await import('./qa/node_modules/playwright-core/index.mjs');
+const browser=await chromium.launch({channel:'chrome'});
+const faults=[];
+try{
+  await request('users',admin,{username:'teststores',name:'Warehouse Tester',role:'Admin',password,project_ids:[id]});
+  const token=await login('teststores');
+  await request('me/password',token,{current_password:password,new_password:'Next!'+crypto.randomUUID()},'PUT');
+  const start=async(tok,width)=>{
+    const page=await browser.newPage({viewport:{width,height:900}});
+    page.setDefaultTimeout(7500);
+    page.on('pageerror',err=>{console.log('ERROR',err.message);faults.push(err.message)});
+    page.on('response',r=>{if(r.status()>=400 && r.url().startsWith(base))console.log('HTTP',r.status(),new URL(r.url()).pathname)});
+    await page.addInitScript(tok=>localStorage.setItem('mep_token',tok),tok);
+    await page.goto(base.slice(0,-4));
+    return page;
+  };
+  const page=await start(token,1440);
+  await page.locator('#sidebar-project-select').selectOption(id);
+  const main=page.locator('main').last();
+  const open=async label=>{
+    await page.locator('[title="Jump to module (Ctrl+K)"]').click();
+    await page.locator('[aria-label="Module Command Palette"]').getByText(label,{exact:true}).first().click();
+    await page.locator('[aria-label=Breadcrumb]').getByText(label,{exact:true}).waitFor();await delay(400);
+    console.log('CHECK',label,(await main.innerText()).replaceAll('\n',' ').slice(0,170));
+  };
+  const uploadUI=async (name,csv)=>{
+    await main.getByText(/Bulk upload/).first().click();
+    await main.locator('input[accept=".xlsx,.csv,.tsv"]').setInputFiles({name,mimeType:'text/csv',buffer:Buffer.from(csv)});
+    await main.getByText('Apply changes').click();
+    await main.getByText('1 records saved').waitFor();
+  };
+  await open('Employees');await uploadUI('staff.csv','employee_id,name,trade\nEMP2,Extra Employee,Pipework');
+  await open('Warehouse');await uploadUI('stock.csv','sku,material,unit,current_stock,unit_cost\nW3,Elbow,ea,12,2');
+  await main.getByRole('button',{name:/Job orders/}).click();
+  await main.getByText('New order',{exact:true}).click();
+  await main.getByPlaceholder('Site / floor / zone').fill('Level 9');
+  await main.getByLabel('Receiving employee').selectOption({index:1});
+  await main.getByLabel('Request W3').fill('4');
+  await main.getByText(/Send to warehouse/).click();
+  await main.locator('summary').filter({hasText:'Level 9'}).click();
+  await main.getByText('Accept & reserve').click();
+  await main.locator('summary').filter({hasText:/Level 9.*Accepted/}).waitFor();
+  console.log('CHECK warehouse accepted');
+  const phone=await start(mobile,390);
+  await phone.locator('summary').filter({hasText:/Level 9.*Accepted/}).click();
+  await phone.getByLabel('Delivered W3').fill('3');
+  await phone.getByLabel('Confirm W3').check();
+  const pad=phone.locator('details[open] > svg.signature').first();await pad.scrollIntoViewIfNeeded();
+  const b=await pad.boundingBox();await phone.mouse.move(b.x+12,b.y+30);await phone.mouse.down();
+  await phone.mouse.move(b.x+65,b.y+56,{steps:10});await phone.mouse.move(b.x+115,b.y+18,{steps:10});await phone.mouse.up();
+  await phone.getByText('Sign & confirm delivery').click();
+  await phone.locator('summary').filter({hasText:/Level 9.*Partial/}).waitFor();
+  console.log('CHECK mobile signed',await phone.evaluate(()=>document.documentElement.scrollWidth));
+  await main.getByRole('button',{name:'Refresh',exact:true}).first().click();
+  await main.getByRole('button',{name:/Postings/}).click();
+  await main.getByRole('row').filter({hasText:'W3 · Elbow'}).filter({hasText:'EUR -6.00'}).waitFor();
+  await main.getByText('Issued · EUR 78.00').waitFor();
+  const issued=(await request('warehouse',admin)).journal.find(row=>row.sku==='W3' && row.project_id===id);
+  assert.equal(issued.quantity,-3);assert.equal(issued.unit_cost,2);assert.ok(issued.receipt_id);
+  const download=page.waitForEvent('download');await main.getByText('Export postings').click();assert.equal((await download).suggestedFilename(),'warehouse-postings.csv');
+  console.log('CHECK posting');
+  await open('Inventory');await main.getByText('New order',{exact:true}).waitFor();
+  await open('Drawings & Documents');await main.getByText('Upload specifications').click();
+  const modal=main.locator('form').filter({hasText:'Select files'}).first();
+  await modal.locator('input[type=file]').setInputFiles(['Valve','Duct'].map(n=>({name:n+'.txt',mimeType:'text/plain',buffer:Buffer.from('test '+n)})));
+  await modal.getByText('Upload 2 files').click();
+  await modal.waitFor({state:'hidden'});
+  const docs=await request('documents?project_id='+id,admin);
+  console.log('CHECK file metadata',docs.map(d=>[d.category,d.status,d.visibility]));
+  assert.equal(docs.filter(d=>d.category==='Specification'&&d.status==='Draft'&&d.visibility==='Internal').length,2);
+  for(const d of docs.filter(d=>d.category==='Specification')){
+    assert.equal(Buffer.from(d.attachment_data.split(',')[1],'base64').toString(),'test '+d.name);
+  }
+  assert.equal((await request('documents?project_id='+id,client)).filter(d=>d.category==='Specification').length,0);
+  console.log('CHECK draft specifications');
+  await open('BOQ & Costs');
+  const boqs=main.locator('input[type=file][multiple]').first();
+  await boqs.waitFor({state:'attached'});
+  page.once('dialog',d=>d.accept());
+  await boqs.setInputFiles(['M','P'].map(n=>({name:n+'-job.csv',mimeType:'text/csv',buffer:Buffer.from('Item No,Description,Unit,Quantity,Rate,Amount\\n'+n+'001,Install '+n+' conduit,m,10,5,50')})));
+  await main.getByText(/M-job.csv.*P-job.csv/).first().waitFor({timeout:20000});
+  console.log('CHECK BOQ batch',(await main.innerText()).replaceAll('\\n',' ').slice(0,470));
+  assert.deepEqual(faults,[]);
+}finally{await browser.close();}
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));
