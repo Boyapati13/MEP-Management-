@@ -1294,6 +1294,10 @@ export function registerCommercialController(app: Express): void {
       const now = new Date().toISOString();
       const today = now.slice(0, 10);
 
+      if(typeof newRevisionCode!=='string'||!newRevisionCode.trim()||
+        newRevisionCode.trim().toLowerCase()===String(doc.revision||'Rev 0').trim().toLowerCase()||
+        db.prepare("SELECT id FROM document_revisions WHERE document_id=? AND LOWER(TRIM(revision_code))=LOWER(TRIM(?))").get(doc.id,newRevisionCode))
+        return res.status(409).json({error:'Choose an unused revision'});
       // Archive previous version
       const revId = crypto.randomUUID();
       db.prepare(`
@@ -1315,7 +1319,8 @@ export function registerCommercialController(app: Express): void {
       // Update current document record
       db.prepare(`
         UPDATE documents
-        SET revision=?, date_added=?, attachment_name=?, attachment_data=?, status='Approved'
+        SET revision=?, date_added=?, attachment_name=?, attachment_data=?, status='Submitted',
+            visibility='Internal',published_at=NULL,published_by=NULL
         WHERE id=?
       `).run(
         newRevisionCode,

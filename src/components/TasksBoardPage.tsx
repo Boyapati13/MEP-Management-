@@ -1,3 +1,5 @@
+import {exportSheet} from '../utils/sheets';
+import {exportFormalDocumentPdf} from '../utils/printDocument';
 import {WorkFilters,useWorkDay} from './WorkFilters';
 import {taskListParam,inList,complete,deadline} from '../workPriorities';
 /**
@@ -21,6 +23,44 @@ import { CalendarProgrammeView } from './CalendarProgrammeView';
 // ─── Types ────────────────────────────────────────────────────────────────────
 type TaskStatus = 'Not Started' | 'In Progress' | 'Completed' | 'Blocked';
 type ViewMode = 'gantt' | 'kanban' | 'list' | 'calendar';
+
+function CrewLoad({project,today,tasks,reload}:{project:string;today:string;tasks:Task[];reload:()=>Promise<void>}){
+  const [date,setDate]=useState(today),[people,setPeople]=useState<any[]>([]),[worker,setWorker]=useState('');
+  const [ids,setIds]=useState<string[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [open,setOpen]=useState(false),[revision,setRevision]=useState(0);
+  const path='/api/projects/'+project+'/crew-load?date='+date;
+  useEffect(()=>{
+    let current=true;
+    setWorker('');setPeople([]);setIds([]);setError('');
+    if(open&&date)api.get<any>(path).then(data=>{if(current)setPeople(data.people)}).catch(e=>{if(current)setError(e.message)});
+    return ()=>{current=false};
+  },[open,path,revision]);
+  const free=tasks.filter((t:any)=>inList(t,'Open',{},today)&&!t.assigned_worker_id&&!t.assignee?.trim()&&t.start?.slice(0,10)<=date&&deadline(t)>=date);
+  const chosen=free.filter(t=>ids.includes(t.id));
+  async function save(){
+    if(!confirm('Assign '+chosen.length+' tasks to '+people.find(p=>p.id===worker)?.name+'?'))return;
+    setBusy(true);setError('');
+    try{await api.post(path,{worker,ids:chosen.map(t=>t.id)});await reload();setRevision(n=>n+1)}
+    catch(e:any){setError(e.message)}finally{setBusy(false)}
+  }
+  return <details className="store-box" onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer">Crew availability</summary>
+    <div className="store-row my-2">
+      <input type="date" disabled={busy} aria-label="Crew date" value={date} onChange={e=>setDate(e.target.value)}/>
+      <select aria-label="Crew member" className="max-w-full" value={worker} disabled={busy} onChange={e=>setWorker(e.target.value)}>
+        <option value="">Choose employee · {people.length}</option>
+        {people.map(p=><option key={p.id} disabled={!!p.away} value={p.id}>{p.name} {p.employee_id} · {p.trade} · {p.away?'On leave':p.jobs+' scheduled'}</option>)}
+      </select>
+      <button className="store-btn" disabled={busy||!worker||!chosen.length||chosen.length>100} onClick={save}>Assign · {chosen.length}</button>
+    </div>
+    {error&&<p role="alert">{error}</p>}
+    <div className="max-h-56 overflow-auto">
+      {!free.length&&<p>No unallocated tasks for this date</p>}
+      {free.map(t=><label key={t.id} className="flex items-center gap-2 py-1"><input type="checkbox" disabled={busy} checked={ids.includes(t.id)}
+        onChange={e=>setIds(e.target.checked?[...ids,t.id]:ids.filter(id=>id!==t.id))}/>{t.title} · {t.start} – {t.end}</label>)}
+    </div>
+  </details>
+}
 
 interface Task {
   id: string;
@@ -698,6 +738,21 @@ export function TasksBoardPage({
     return () => window.removeEventListener('mep-realtime-event', onRealtime as EventListener);
   }, [selectedProject, loadTasks]);
 
+  const favoriteKey=JSON.stringify(['schedule',user?.company_id,user?.user_id||user?.id||user?.username,selectedProject]);
+  const [favorite,setFavorite]=useState('');
+  useEffect(()=>{try{setFavorite(localStorage.getItem(favoriteKey)||'')}catch{setFavorite('')}},[favoriteKey]);
+  function saveFavorite(value:string){
+    try{
+      if(value)localStorage.setItem(favoriteKey,value);else localStorage.removeItem(favoriteKey);
+      setFavorite(value);
+    }catch{addToast('error','Browser storage unavailable')}
+  }
+  function applyFavorite(){
+    try{
+      const data=JSON.parse(favorite);
+      setSearch(String(data.search||''));setTradeFilter(String(data.trade||'All'));setList(taskListParam('list:'+data.list));
+    }catch{saveFavorite('')}
+  }
   const [groupByPackage, setGroupByPackage] = useState(false);
   const [collapsedPackages, setCollapsedPackages] = useState<Record<string, boolean>>({});
 
@@ -863,6 +918,20 @@ export function TasksBoardPage({
         <WorkFilters user={user} today={today} tasks={matching} selected={list} onSelect={setList}/>}
 
 
+      <div className="flex flex-wrap gap-2 text-sm">
+        <button className="ops-tab" disabled={!filtered.length} onClick={()=>exportSheet([['WBS','Task','Trade','Start','Finish','Supervisor','Employee','Status','Progress %','BOQ'],
+          ...filtered.map(r=>[r.wbs_code,r.title,r.trade,r.start,r.end,r.supervisor_name,r.worker_name,r.status,r.progress,r.boq_item_number])],'schedule').catch(e=>addToast('error',e.message))}>Excel</button>
+        <button className="ops-tab" disabled={!filtered.length} onClick={()=>exportFormalDocumentPdf({
+          documentType:'Schedule',referenceCode:today,title:projects.find(p=>p.id===selectedProject)?.name||'Schedule',status:list,
+          columns:[{key:'wbs_code',label:'WBS'},{key:'title',label:'Task'},{key:'start',label:'Start'},{key:'end',label:'Finish'},
+            {key:'worker_name',label:'Assigned'},{key:'status',label:'Status'},{key:'progress',label:'%'},
+            ...(filtered.some((r:any)=>r.evidence_url?.startsWith('data:image/'))?[{key:'photo',label:'Photo'}]:[])],
+          rows:filtered.map((r:any)=>({...r,worker_name:r.worker_name||r.assignee||r.supervisor_name,photo:r.evidence_url})),signatures:[]})}>PDF</button>
+        {favorite&&<><button className="ops-tab" onClick={applyFavorite}>★ My view</button><button className="underline" onClick={()=>saveFavorite('')}>Remove favourite</button></>}
+        <button className="ops-tab" onClick={()=>saveFavorite(JSON.stringify({list,trade:tradeFilter,search}))}>{favorite?'Update favourite':'Save filters'}</button>
+      </div>
+      {selectedProject&&selectedProject!=='all'&&['Admin','ProjectManager'].includes(user?.role)&&
+        <CrewLoad key={selectedProject} project={selectedProject} tasks={tasks} today={today} reload={loadTasks}/>}
       {/* ── Toolbar ─────────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-white/70 dark:bg-slate-900/80 p-2 sm:p-2.5 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-xs">
         <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">

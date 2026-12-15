@@ -29,7 +29,7 @@ try {
   }
   const login = async username => (await request('login', null, { username, password })).token;
   const admin = await login('admin');
-  const { id } = await request('projects', admin, { name: 'Panel test', client: 'Client', status: 'Active',
+  const { id } = await request('projects', admin, { name: 'Panel test', currency:'EUR', client: 'Client', status: 'Active',
     start_date: '2026-01-01', end_date: '2026-12-31', budget: 1200 });
   await request('users', admin, { username: 'reviewer', name: 'Reviewer', role: 'Client', password, project_ids: [id] });
   const client = await login('reviewer');
@@ -166,6 +166,85 @@ try {
   assert.equal((await request('warehouse',admin)).items[0].current_stock,30);
   assert.equal((await request('warehouse',manager)).items.length,0);
   console.log('PASS warehouse imports, job postings, reservations, signed partial receipts and access');
+
+  await uploadList(stock,'sku,min_stock_level\nW1,35');
+  const costPath=project+'/material-costs';
+  const issues=await request(costPath,admin);
+  assert.equal(issues.length,4);
+  await assert.rejects(request(costPath,mobile));
+  const line=await request('boq',admin,{project_id:id,item_number:'B10',description:'Electrical',tender_amount:100});
+  const mapping={id:issues[0].id,previous:'',boq:line.id};
+  await assert.rejects(request(costPath,admin,{...mapping,boq:'unknown'}));
+  await request(costPath,admin,mapping);
+  await assert.rejects(request(costPath,admin,mapping));
+  assert.ok((await request(costPath,admin)).some(i=>i.item_number==='B10'));
+  const restock='warehouse/restocks', ids=[incoming.id];
+  await assert.rejects(request(restock,mobile,{ids}));
+  assert.equal((await request(restock,manager,{ids})).count,0);
+  assert.equal((await request(restock,admin,{ids:[...ids,...ids]})).count,1);
+  assert.equal((await request(restock,admin,{ids})).count,0);
+  const readBack=async()=> (await request('warehouse',admin)).restocks[0];
+  const draft=await readBack(), url=restock+'/'+draft.id+'/';
+  assert.equal(draft.quantity,5);
+  await request(url+'quote',admin,{supplier:'Alpha',price:7,version:1});
+  await assert.rejects(request(url+'quote',admin,{supplier:'Beta',price:6,version:1}));
+  await request(url+'quote',admin,{supplier:'Beta',price:6,version:2});
+  const bid=(await readBack()).quotes[1].id;
+  await assert.rejects(request(url+'approve',manager,{version:3,quote:bid}));
+  await request(url+'approve',admin,{version:3,quote:bid});
+  const delivery={quantity:2,reference:'GRN-03',version:4};
+  await request(url+'receive',admin,delivery);
+  await assert.rejects(request(url+'receive',admin,{...delivery,version:5}));
+  await assert.rejects(request(url+'receive',admin,{quantity:4,reference:'GRN-04',version:5}));
+  await request(url+'receive',admin,{quantity:3,reference:'GRN-04',version:5});
+  assert.equal((await readBack()).state,'Received');
+  const move={id:incoming.id,previous:'',destination:'Rack B'};
+  await request('warehouse/move',admin,move);
+  await assert.rejects(request('warehouse/move',admin,move));
+  const finalBook=await request('warehouse',admin);
+  assert.equal(finalBook.items[0].current_stock,35);
+  assert.equal(finalBook.items[0].storage_location,'Rack B');
+  assert.equal(finalBook.items[0].unit_cost,5.142857);
+  assert.equal(finalBook.moves[0].destination,'Rack B');
+  console.log('PASS restock, supplier comparison, approvals, partial receipts, average cost and bin transfers');
+
+  const replacement=await request(drawing+'/new-version',admin,{new_revision:'Rev Z',change_summary:'Update'});
+  assert.equal(replacement.document.visibility,'Internal');
+  assert.equal(replacement.document.status,'Submitted');
+  await assert.rejects(request(drawing+'/new-version',admin,{new_revision:'Rev Z'}));
+  await assert.rejects(request(drawing,admin,{expected_revision:'Rev X',status:'Approved'},'PUT'));
+  await assert.rejects(request(drawing,admin,{visibility:'Client'},'PUT'));
+  await request(drawing,admin,{expected_revision:'Rev Z',status:'Approved'},'PUT');
+  assert.equal((await request(drawing+'/revisions',admin)).document.status,'Approved');
+  console.log('PASS revision review and stale decision protection');
+  const createJob=title=>request('tasks',admin,{title,project_id:id,trade:'Plumbing',start:'2026-03-10',end:'2026-03-16',status:'Not Started',progress:0});
+  const first=await createJob('Pipe A'),second=await createJob('Pipe B');
+  const crewRoute=project+'/crew-load?date=2026-03-11';
+  await assert.rejects(request(crewRoute,mobile));
+  assert.ok((await request(crewRoute,admin)).people.some(p=>p.id===person.id));
+  await assert.rejects(request(crewRoute,admin,{worker:person.id,ids:[first.id,'bad']}));
+  await request(crewRoute,admin,{worker:person.id,ids:[first.id,second.id]});
+  assert.equal((await request(crewRoute,admin)).people.find(p=>p.id===person.id).jobs,2);
+  await assert.rejects(request(crewRoute,admin,{worker:person.id,ids:[second.id]}));
+  await request('dependencies',admin,{project_id:id,predecessor_id:first.id,successor_id:second.id,dependency_type:'Finish-to-Start'});
+  await request(project+'/recalculate-schedule',admin,{});
+  const before=await request('tasks/'+first.id,admin),after=await request('tasks/'+second.id,admin);
+  assert.ok(after.start>before.end);
+  assert.equal((await request(project+'/recalculate-schedule',admin,{})).updated_count,0);
+  console.log('PASS schedule links, atomic crew assignments and repeat calculation');
+
+  const excelRows='sku,material,unit,current_stock,min_stock_level,unit_cost,currency,original_stock\nW1,Cable,m,35,35,5.142857,EUR,35';
+  assert.equal((await uploadList(stock,excelRows)).count,0);
+  await assert.rejects(postList(stock,excelRows.replace('EUR,35','EUR,34')));
+  const spec=await request('documents',admin,{project_id:id,name:'Pipe details',category:'Material data sheet',tender_package:'T-8',
+    material_type:'Pipe',manufacturer:'Sample',model_ref:'PX3',approval_ref:'A-1',status:'Approved',attachment_data:data,attachment_name:'Pipe.pdf'});
+  const stored=await request('documents/'+spec.id,admin);
+  assert.equal(stored.model_ref,'PX3');
+  assert.equal(stored.approval_ref,'A-1');
+  assert.equal(stored.tender_package,'T-8');
+  assert.equal(stored.visibility,'Internal');
+  await assert.rejects(request('punchlist/batch',admin,{project_id:id,items:[{item:'Reject invalid',attachment_data:'bad'}]}));
+  console.log('PASS tender register, stock precision and stale snapshot');
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));

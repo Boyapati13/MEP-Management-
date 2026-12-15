@@ -1727,11 +1727,36 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
       const changeSummary = String(req.body?.change_summary || req.body?.notes || `Updated to ${newRevision}`).trim();
       const newAttachmentData = req.body?.attachment_data || existing.attachment_data;
       const newAttachmentName = req.body?.attachment_name || existing.attachment_name;
-      const newStatus = req.body?.status || existing.status || "Approved";
+      const newStatus = req.body?.status || "Submitted";
+      if(!['Admin','ProjectManager'].includes(req.user!.role)&&!['Draft','Submitted','Under Review'].includes(newStatus))
+        return res.status(403).json({error:'Manager approval required'});
       const carryOverMarkings = req.body?.carry_over_markings !== false;
       const nowIso = new Date().toISOString();
       const actorName = req.user?.name || req.user?.user_id || "Project Engineer";
 
+      // 2. Extract text if a new file was uploaded, and append revision note to extracted_text for AI Copilot
+      let updatedExtractedText = existing.extracted_text || "";
+      if (req.body?.attachment_data && req.body.attachment_data !== existing.attachment_data) {
+        try {
+          const parsed = await extractDocumentText(req.body.attachment_data, newAttachmentName || existing.name || "drawing");
+          if (parsed.kind === "text" && parsed.text.trim().length > 20) {
+            updatedExtractedText = parsed.text.slice(0, 50000);
+          }
+        } catch {}
+      }
+      const revNote = `\n[Revision Update ${newRevision} on ${nowIso.slice(0, 10)} by ${actorName}]: ${changeSummary}`;
+      updatedExtractedText = `${updatedExtractedText}${revNote}`.trim();
+
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const current=db.prepare("SELECT revision,visibility,status FROM documents WHERE id=?").get(docId);
+        if(!current||current.revision!==existing.revision||current.status!==existing.status||current.visibility!==existing.visibility||
+          (req.body?.previous_revision!==undefined && req.body.previous_revision!==(current.revision||''))||
+          !newRevision||newRevision.toLowerCase()===String(current.revision||'Rev 0').trim().toLowerCase()||
+          db.prepare("SELECT id FROM document_revisions WHERE document_id=? AND LOWER(TRIM(revision_code))=LOWER(?)").get(docId,newRevision)){
+          db.exec("ROLLBACK");
+          return res.status(409).json({error:'Revision used or document changed. Refresh and choose a new revision.'});
+        }
       // 1. Archive the previous revision into document_revisions
       const revId = `rev-${crypto.randomUUID().slice(0, 8)}`;
       db.prepare(`
@@ -1752,23 +1777,11 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         nowIso
       );
 
-      // 2. Extract text if a new file was uploaded, and append revision note to extracted_text for AI Copilot
-      let updatedExtractedText = existing.extracted_text || "";
-      if (req.body?.attachment_data && req.body.attachment_data !== existing.attachment_data) {
-        try {
-          const parsed = await extractDocumentText(req.body.attachment_data, newAttachmentName || existing.name || "drawing");
-          if (parsed.kind === "text" && parsed.text.trim().length > 20) {
-            updatedExtractedText = parsed.text.slice(0, 50000);
-          }
-        } catch {}
-      }
-      const revNote = `\n[Revision Update ${newRevision} on ${nowIso.slice(0, 10)} by ${actorName}]: ${changeSummary}`;
-      updatedExtractedText = `${updatedExtractedText}${revNote}`.trim();
 
       // 3. Update the main document record to the new version
       db.prepare(`
         UPDATE documents
-        SET revision = ?,
+        SET revision = ?,visibility='Internal',published_at=NULL,published_by=NULL,
             status = ?,
             date_added = ?,
             attachment_name = ?,
@@ -1794,6 +1807,8 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         );
       }
 
+      db.exec("COMMIT");
+      }catch(error){db.exec("ROLLBACK");throw error}
       // 5. Log a project update so the site timeline shows the new drawing version
       try {
         db.prepare(`

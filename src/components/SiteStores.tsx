@@ -1,3 +1,5 @@
+import {exportFormalDocumentPdf} from '../utils/printDocument';
+import {exportSheet,stockSheet} from '../utils/sheets';
 import {stockGap} from '../workPriorities';
 import React,{useEffect,useRef,useState,useCallback} from 'react';
 import {api} from '../api';
@@ -78,6 +80,14 @@ function Ticket({order,approve,send,busy,target}:{order:any;approve:boolean;send
       <summary>Receipt {ref(r.id)} · {r.signer} · {new Date(r.signed_at).toLocaleString()}</summary>
       {r.quantities.map((q:number,i:number)=><p key={i}>{order.lines[i].material} · {q} {order.lines[i].unit}</p>)}
       <p>{r.note}</p><Signature strokes={r.signature}/>
+      <button className="store-btn" onClick={()=>exportFormalDocumentPdf({
+        documentType:'Signed delivery',referenceCode:r.id,projectCode:order.job_ref,title:order.destination,
+        issueDate:new Date(r.signed_at).toLocaleString(),notes:r.note,
+        metadata:[{label:'Order',value:order.id},{label:'Requested by',value:order.requested_by},{label:'Warehouse',value:order.warehouse_name}],
+        columns:[{key:'sku',label:'SKU'},{key:'material',label:'Material'},{key:'unit',label:'Unit'},{key:'requested',label:'Ordered'},{key:'delivered',label:'This delivery'}],
+        rows:order.lines.map((l:any,i:number)=>({...l,delivered:r.quantities[i]})),
+        signatures:[{role:'Received by',party:r.signer,name:r.signer,date:new Date(r.signed_at).toLocaleDateString(),strokes:r.signature}]
+      })}>Receipt PDF</button>
     </details>)}
     {(receive || (approve && (active || order.state==='Requested'))) &&
       <input className="w-full mb-3" placeholder="Note or reason" value={note} onChange={e=>setNote(e.target.value)}/>}
@@ -195,6 +205,48 @@ export function JobOrders({pid,job,changed,target,clearTarget}:{pid:string;job?:
   </div>;
 }
 
+function RestockPanel({book,send,busy,query}:{book:any;send:(path:string,body:any)=>Promise<void>;busy:boolean;query:string}){
+  const [history,setHistory]=useState(false);
+  const items=book.restocks.filter((r:any)=>history!==['Requested','Approved'].includes(r.state) &&
+    [r.sku,r.material,r.requested_by,...r.quotes.map((q:any)=>q.supplier)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  return <>
+    <div className="store-row">{['Open','History'].map((name,i)=><button key={name} className="ops-tab" aria-pressed={history===!!i} onClick={()=>setHistory(!!i)}>{name}</button>)}</div>
+    {!items.length&&<p>No matching requests</p>}
+    {items.map((r:any)=>{
+      const action=(name:string,data:any={})=>send('restocks/'+r.id+'/'+name,{version:r.version,...data});
+      const due=num(r.quantity-r.received);
+      const late=r.state==='Requested' && Date.now()-Date.parse(r.created)>=86400000;
+      return <details className="store-box" key={r.id}>
+        <summary className="cursor-pointer">{r.sku} · {r.material} · {r.received}/{r.quantity} {r.unit} · <b>{r.state}</b> {late&&<strong className="text-amber-700">Review overdue</strong>}</summary>
+        <p className="py-2">{ref(r.id)} · {r.requested_by} · {new Date(r.created).toLocaleDateString()} {r.approved_by&&' · Approved by '+r.approved_by}</p>
+        {[...r.quotes].sort((a,b)=>a.price-b.price).map((q,i)=><div className="store-row py-2" key={q.id}>
+          <b>{q.supplier}</b><span>{r.currency} {q.price}/{r.unit} · {r.currency} {(q.price*r.quantity).toFixed(2)}</span>
+          {i===0&&r.quotes.length>1&&<span>Lowest</span>}
+          {r.chosen===q.id?<b>Selected</b>:r.state==='Requested'&&book.canApprove&&<button className="store-btn" disabled={busy} onClick={()=>{
+            if(confirm('Approve '+q.supplier+' for '+r.currency+' '+(q.price*r.quantity).toFixed(2)+'?'))action('approve',{quote:q.id});
+          }}>Approve</button>}
+        </div>)}
+        {r.state==='Requested'&&<form key={r.version} className="store-row py-2" onSubmit={e=>{
+          e.preventDefault();const f=new FormData(e.currentTarget);action('quote',{supplier:f.get('supplier'),price:Number(f.get('price'))});
+        }}>
+          <input required name="supplier" placeholder="Supplier" maxLength={200}/>
+          <input required name="price" type="number" step=".001" min=".001" placeholder={r.currency+' per '+r.unit}/>
+          <button disabled={busy} className="store-btn">Add quote</button>
+        </form>}
+        {r.state==='Approved'&&<form key={r.version} className="store-row py-2" onSubmit={e=>{
+          e.preventDefault();const f=new FormData(e.currentTarget);action('receive',{reference:f.get('reference'),quantity:Number(f.get('quantity'))});
+        }}>
+          <input name="reference" required placeholder="Delivery reference" maxLength={200}/>
+          <input name="quantity" aria-label="Received quantity" type="number" min=".001" step=".001" max={due} defaultValue={due} required/>
+          <button disabled={busy} className="store-btn">Receive stock</button>
+        </form>}
+        {book.journal.filter((j:any)=>!j.project_id&&j.receipt_id===r.id).map((j:any)=><p key={j.id}>{j.job_ref} · {j.quantity} {r.unit} · {j.actor_name} · {new Date(j.posted).toLocaleString()}</p>)}
+        {!history&&!r.received&&(r.state==='Requested'||book.canApprove)&&<button disabled={busy} className="underline" onClick={()=>{if(confirm('Cancel request for '+r.material+'?'))action('cancel')}}>Cancel request</button>}
+      </details>
+    })}
+  </>;
+}
+
 export function Warehouse({projects,selected}:{projects:any[];selected:string}){
   const [book,setBook]=useState<any>(),[tab,setTab]=useState('Stock'),[error,setError]=useState('');
   const [query,setQuery]=useState(''),[job,setJob]=useState(selected),[low,setLow]=useState(false);
@@ -219,6 +271,39 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
     .map((i:any)=>({...i,...stockGap(i)}));
   const shortages=stock.filter((i:any)=>i.shortfall>0);
   const visibleStock=low?shortages:stock;
+  const [notice,setNotice]=useState(''),[moving,setMoving]=useState('');
+  const pendingStock=(book?.restocks||[]).filter((r:any)=>['Requested','Approved'].includes(r.state));
+  const pendingIds=new Set(pendingStock.map((r:any)=>r.item_id));
+  const needed=shortages.filter((i:any)=>!pendingIds.has(i.id)).slice(0,500);
+  async function submit(path:string,body:any){
+    setBusy(true);setNotice('');setError('');
+    try{
+      const result=await api.post<any>('/api/warehouse/'+path,body);
+      setMoving('');
+      if(path==='restocks'){setTab('Replenishment');setQuery('');setNotice(result.count+' requests created')}
+      else setNotice(result.state||'Bin updated');
+      await load();
+    }catch(err:any){setError(err.message)}finally{setBusy(false)}
+  }
+  async function scan(){
+    try{
+      const Scanner=(window as any).BarcodeDetector;
+      const detector=new Scanner();
+      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+      const dialog=document.createElement('dialog'),video=document.createElement('video'),stop=document.createElement('button');
+      const finish=()=>{stream.getTracks().forEach(t=>t.stop());dialog.remove()};
+      try{
+        video.srcObject=stream;video.playsInline=true;video.muted=true;video.style.width='min(85vw,540px)';
+        stop.textContent='Close scanner';stop.className='store-btn';stop.onclick=()=>dialog.close();
+        dialog.append(video,stop);document.body.append(dialog);dialog.showModal();await video.play();
+        while(dialog.open){
+          const [code]=await detector.detect(video);
+          if(code?.rawValue&&dialog.open){setQuery(code.rawValue);setLow(false);dialog.close();break}
+          await new Promise(resolve=>setTimeout(resolve,200));
+        }
+      }finally{finish()}
+    }catch{setError('Camera unavailable. Enter or scan the SKU in search.')}
+  }
   function download(sheet:any[][],filename:string){
     const cell=(value:any)=>{
       const raw=String(value??'');
@@ -229,11 +314,11 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
     const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=filename;
     link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   }
-  function exportRows(){
+  function exportRows(excel=false){
     const sheet=[['Posted','Project code','Job','Reference','SKU','Material','Unit','Stock change','Unit cost','Currency','Stock value change','Posted by','Order','Receipt'],
       ...rows.map((r:any)=>[r.posted,r.code,r.job,r.job_ref,r.sku,r.material,r.unit,r.quantity,r.unit_cost,r.currency,
         Number((r.quantity*r.unit_cost).toFixed(2)),r.actor_name,r.order_id,r.receipt_id])];
-    download(sheet,'warehouse-postings.csv');
+    if(excel)exportSheet(sheet,'warehouse-postings').catch(e=>setError(e.message));else download(sheet,'warehouse-postings.csv');
   }
   function exportShortages(){
     download([['SKU','Material','Bin','Unit','On hand','Reserved','Available','Minimum','Shortfall','Unit cost','Currency','Estimated cost'],
@@ -247,17 +332,46 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
     {error && <p role="alert">{error}</p>}
     {book && <>
       <div className="store-row">
-        {['Stock','Job orders','Postings'].map((name,i)=><button key={name} className="ops-tab" aria-pressed={tab===name}
-          onClick={()=>{setTab(name);setTarget(undefined);setQuery('');if(i===2)setJob('');else if(i===1)setJob(selected)}}>{name} · {[book.items.length,book.queue.length,book.journal.length][i]}</button>)}
+        {['Stock','Job orders','Postings','Replenishment'].map((name,i)=><button key={name} className="ops-tab" aria-pressed={tab===name}
+          onClick={()=>{setNotice('');setTab(name);setTarget(undefined);setQuery('');if(i===2)setJob('');else if(i===1)setJob(selected)}}>{name} · {[book.items.length,book.queue.length,book.journal.length,pendingStock.length][i]}</button>)}
       </div>
+      {notice&&<p role="status">{notice}</p>}
+      {tab==='Replenishment'&&<>
+        <input aria-label="Search requests" placeholder="Material, SKU or supplier" className="w-full" value={query} onChange={e=>setQuery(e.target.value)}/>
+        <RestockPanel book={book} busy={busy} query={query} send={submit}/>
+      </>}
       {tab==='Stock' && <>
         <ListUpload onDone={load}/>
+        <div className="store-row">
+          {Array.from({length:Math.max(1,Math.ceil(book.items.length/2000))},(_,i)=>
+            <React.Fragment key={i}>
+              <b>{book.items.length?'Export stock':'Stock template'} {book.items.length>2000?'· Part '+(i+1):''}</b>
+              {['Excel','CSV'].map(format=><button key={format} className="ops-tab" onClick={()=>exportSheet(stockSheet(book.items.slice(i*2000,i*2000+2000)),'warehouse-stock-'+(i+1),format==='Excel').catch(e=>setError(e.message))}>{format}</button>)}
+            </React.Fragment>)}
+        </div>
         <section className="store-box space-y-3">
           <div className="store-row">
-            <input type="search" className="flex-1" placeholder="SKU, material or bin" value={query} onChange={e=>setQuery(e.target.value)}/>
+            <input type="search" className="flex-1" placeholder="SKU, material or bin" aria-label="Scan or enter SKU" value={query} onChange={e=>setQuery(e.target.value)}/>
+            {'BarcodeDetector' in window&&<button className="store-btn" onClick={scan}>Scan</button>}
             <button className="ops-tab" aria-pressed={low} onClick={()=>setLow(!low)}>Below minimum · {shortages.length}</button>
+            <button className="ops-tab" disabled={!visibleStock.length} onClick={()=>exportFormalDocumentPdf({
+              documentType:'Warehouse',title:low?'Shortages':'Stock',referenceCode:new Date().toLocaleDateString(),
+              columns:[{key:'sku',label:'SKU'},{key:'material',label:'Material'},{key:'unit',label:'Unit'},{key:'storage_location',label:'Bin'},
+                {key:'current_stock',label:'Stock'},{key:'reserved',label:'Reserved'},{key:'available',label:'Available'},{key:'shortfall',label:'Short'}],
+              rows:visibleStock,signatures:[]})}>PDF</button>
             <button className="store-btn" disabled={!shortages.length} onClick={exportShortages}>Export shortages</button>
           </div>
+          {low&&needed.length>0&&<button className="store-btn" disabled={busy} onClick={()=>{
+            if(confirm('Request replenishment for '+needed.length+' matching materials?'))submit('restocks',{ids:needed.map((i:any)=>i.id)})
+          }}>Request stock · {needed.length}</button>}
+          {moving&&<form key={moving} className="store-row" onSubmit={e=>{
+            e.preventDefault();const record=stock.find((i:any)=>i.id===moving);
+            if(record)submit('move',{id:moving,previous:record.storage_location||'',destination:new FormData(e.currentTarget).get('bin')});
+          }}>
+            <b>Move all · {book.items.find((i:any)=>i.id===moving)?.sku}</b>
+            <input name="bin" required placeholder="Destination bin" maxLength={200}/>
+            <button disabled={busy} className="store-btn">Move stock</button><button type="button" onClick={()=>setMoving('')}>Cancel</button>
+          </form>}
           {item && <form key={item} className="store-row" onSubmit={async e=>{
             e.preventDefault();const data=new FormData(e.currentTarget);setBusy(true);
             try{await api.post('/api/warehouse/receive',{id:item,quantity:Number(data.get('quantity')),reference:data.get('reference')});setItem('');await load();}
@@ -271,14 +385,15 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
           </form>}
           <div className="overflow-auto"><table><thead><tr>{['SKU','Material','Bin','On hand','Reserved','Available','Minimum','Shortfall','Unit cost',''].map(h=><th key={h}>{h}</th>)}</tr></thead>
           <tbody>{visibleStock.map((i:any)=>
-            <tr key={i.id}><td>{i.sku}</td><td>{i.material}</td><td>{i.storage_location}</td><td>{i.current_stock} {i.unit}</td><td>{i.reserved}</td>
+            <tr key={i.id}><td>{i.sku}</td><td>{i.material}</td><td><button className="underline" onClick={()=>{setMoving(i.id);setItem('')}}>{i.storage_location||'Set bin'}</button></td><td>{i.current_stock} {i.unit}</td><td>{i.reserved}</td>
               <td>{i.available} {i.unit}</td><td>{i.min_stock_level} {i.unit}</td>
               <td className={i.shortfall?'text-rose-600 font-bold':''}>{i.shortfall?i.shortfall+' '+i.unit:'—'}</td>
-              <td>{i.currency} {i.unit_cost}</td><td><button className="underline" onClick={()=>setItem(i.id)}>Receive</button></td></tr>)}</tbody></table></div>
+              <td>{i.currency} {i.unit_cost}</td><td>{pendingIds.has(i.id)?<button className="underline" onClick={()=>{setQuery(i.sku);setTab('Replenishment')}}>View request</button>:<button className="underline" onClick={()=>{setMoving('');setItem(i.id)}}>Receive</button>}</td></tr>)}</tbody></table></div>
           {!visibleStock.length && <p>{!book.items.length?'Upload stock to start.':low?'No matching shortages':'No matching materials'}</p>}
         </section>
       </>}
-      {tab!=='Stock' && <section className="store-box space-y-3">
+      {tab==='Stock'&&book.moves.length>0&&<details className="store-box"><summary>Recent bin moves</summary>{book.moves.map((m:any)=><p key={m.id}>{m.sku} · {m.previous||'—'} → {m.destination} · {m.name} · {new Date(m.posted).toLocaleString()}</p>)}</details>}
+      {(tab==='Job orders'||tab==='Postings') && <section className="store-box space-y-3">
         <select className="w-full" aria-label="Job" value={job} onChange={e=>{setJob(e.target.value);setTarget(undefined);setQuery('')}}>
           <option value="">{tab==='Postings'?'All jobs and stock movements':'All jobs · open orders'}</option>
           {projects.map(p=><option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
@@ -293,7 +408,8 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
         </>}
         {tab==='Postings' && <>
           <input type="search" placeholder="Job, order, SKU or employee" className="w-full" value={query} onChange={e=>setQuery(e.target.value)}/>
-          <button className="store-btn" disabled={!rows.length} onClick={exportRows}>Export postings</button>
+          <button className="store-btn" disabled={!rows.length} onClick={()=>exportRows()}>Export postings</button>
+          <button className="ops-tab" disabled={!rows.length} onClick={()=>exportRows(true)}>Excel</button>
           {Array.from(totals,([currency,total])=><b className="block" key={currency}>Issued · {currency} {total.toFixed(2)}</b>)}
           <div className="overflow-auto"><table><thead><tr>{['Date','Job','Reference','Material','Quantity','Unit cost','Value','Employee','Order'].map(h=><th key={h}>{h}</th>)}</tr></thead>
             <tbody>{rows.map((r:any)=><tr key={r.id}><td>{new Date(r.posted).toLocaleString()}</td><td>{r.job||'Warehouse'}</td>

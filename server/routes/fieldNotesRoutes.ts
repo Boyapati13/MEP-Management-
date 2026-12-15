@@ -218,9 +218,12 @@ export function registerFieldNotesRoutes(
       const createdIds: string[] = [];
       const linkedNoteIds: string[] = [];
 
+      if(items.some((row:any)=>row?.attachment_data && (typeof row.attachment_data!=='string'||
+        row.attachment_data.length>3000000||!/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/.test(row.attachment_data))))
+        return res.status(400).json({error:'Invalid snag photo'});
       const insertPunch = db.prepare(`
-        INSERT INTO punchlist (id, project_id, item, trade, location, priority, date_raised, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO punchlist (id, project_id, item, trade, location, priority, date_raised, status, attachment_data)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       const updateNote = db.prepare(`
         UPDATE field_notes SET status = 'Converted to Snag', linked_punch_id = ?, updated_at = ? WHERE id = ? AND project_id = ?
@@ -240,7 +243,7 @@ export function registerFieldNotesRoutes(
             raw.location || "Site Wide",
             raw.priority || "Medium",
             raw.date_raised || today,
-            raw.status || "Open"
+            raw.status || "Open",raw.attachment_data||null
           );
           createdIds.push(pid);
           if (raw.note_id) {

@@ -1,3 +1,5 @@
+import {EvidencePhoto} from './EvidencePhoto';
+import {exportSheet} from '../utils/sheets';
 import { JobOrders } from './SiteStores';
 /**
  * MEP FieldHub v1.5.0 — Unified React Domain Modules
@@ -113,7 +115,7 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
   switch (page) {
     case 'boq':
       return (
-        <BoqAndJobCostingWorkspace key={selectedProject}
+        <BoqAndJobCostingWorkspace key={selectedProject} showIssues={['Admin','CommercialManager','ProjectManager'].includes(user?.role)}
           selectedProject={selectedProject}
           activeProject={activeProject}
           onProjectUpdated={onProjectUpdated}
@@ -171,11 +173,59 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
 /* ============================================================================
  * 1. BOQ & 6-COLUMN JOB COSTING WORKSPACE
  * ========================================================================== */
+function MaterialCosts({project,items,currency}:{project:string;items:any[];currency:string}){
+  const [rows,setRows]=useState<any[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [open,setOpen]=useState(false),[filter,setFilter]=useState('');
+  const path='/api/projects/'+project+'/material-costs';
+  async function refresh(){
+    setBusy(true);setError('');
+    try{setRows(await api.get<any[]>(path))}
+    catch(e:any){setError(e.message)}finally{setBusy(false)}
+  }
+  async function assign(row:any,boq:string){
+    setBusy(true);setError('');
+    try{
+      await api.post(path,{id:row.id,previous:row.boq||'',boq});
+      setRows(rows.map(r=>r.id===row.id?{...r,boq}:r));
+    }catch(e:any){setError(e.message)}finally{setBusy(false)}
+  }
+  const lookup=new Map(items.map(item=>[item.id,item]));
+  const totals=new Map<string,number>();
+  for(const row of rows)if(lookup.has(row.boq)&&row.currency===currency)
+    totals.set(row.boq,(totals.get(row.boq)||0)-row.quantity*row.unit_cost);
+  return <details className="store-box" onToggle={e=>{setOpen(e.currentTarget.open);if(e.currentTarget.open)refresh()}}>
+    <summary className="cursor-pointer font-semibold">Signed material costs</summary>
+    {open&&<>
+      <div className="store-row my-3"><button className="store-btn" disabled={busy} onClick={refresh}>Refresh</button>
+        <input type="search" placeholder="Job, SKU or material" value={filter} onChange={e=>setFilter(e.target.value)}/>
+        {busy?'Loading…':rows.filter(r=>!lookup.has(r.boq)).length+' unallocated'}
+      </div>
+      {error&&<p role="alert">{error}</p>}
+      {totals.size>0&&<div className="overflow-auto"><table><thead><tr><th>BOQ line</th><th>Tender · {currency}</th><th>Materials issued</th><th>Tender less materials</th></tr></thead>
+        <tbody>{Array.from(totals,([id,total])=>{
+          const b=lookup.get(id),amount=Number(b.tender_amount||b.tender_rate*b.tender_quantity||0);
+          return <tr key={id}><td>{b.item_number} {b.description}</td><td>{amount.toFixed(2)}</td><td>{total.toFixed(2)}</td>
+            <td className={total>amount?'text-rose-600':''}>{(amount-total).toFixed(2)}</td></tr>
+        })}</tbody></table></div>}
+      {rows.filter(r=>[r.job_ref,r.sku,r.material].join(' ').toLowerCase().includes(filter.toLowerCase())).map(r=>
+        <div className="store-row py-2" key={r.id}>
+          <span>{new Date(r.posted).toLocaleDateString()} · {r.job_ref} · {r.sku} {r.material} · {-r.quantity} {r.unit} · {r.currency} {(-r.quantity*r.unit_cost).toFixed(2)}</span>
+          {r.currency!==currency&&<strong>Currency excluded from totals</strong>}
+          <select className="max-w-full sm:max-w-xs" aria-label={'BOQ for '+r.sku} disabled={busy} value={lookup.has(r.boq)?r.boq:''} onChange={e=>assign(r,e.target.value)}>
+            <option value="">Unallocated</option>{items.map(b=><option key={b.id} value={b.id}>{b.item_number} {b.description}</option>)}
+          </select>
+        </div>)}
+      {!rows.length&&!busy&&!error&&<p>No signed material issues</p>}
+    </>}
+  </details>
+}
+
 const BoqAndJobCostingWorkspace: React.FC<{
+  showIssues:boolean;
   selectedProject: string;
   activeProject: any;
   onProjectUpdated?: () => void;
-}> = ({ selectedProject, activeProject, onProjectUpdated }) => {
+}> = ({ selectedProject, activeProject, onProjectUpdated, showIssues }) => {
   const currency = String(activeProject?.currency || '').toUpperCase();
   const curr = currency ? currency + ' ' : '';
   const [items, setItems] = useState<any[]>([]);
@@ -538,7 +588,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {showIssues&&<MaterialCosts items={items} project={selectedProject} currency={currency}/>}
       <div className="ops-tools">
         <h1>BOQ &amp; Costs</h1>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -2213,8 +2263,14 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
   }, [initialCategory]);
   const [linkedTasks, setLinkedTasks] = useState<any[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(false);
+  const [reviewState,setReviewState]=useState('');
   const [docSearch, setDocSearch] = useState('');
   const [docNotice,setDocNotice]=useState('');
+  const tenderKinds=['Tender submission','Tender drawing','Tender BOQ','Tender specification','Clarification','Addendum','Quotation','Material data sheet','Material approval','Compliance statement','Test certificate','Other tender file'];
+  const fields={tender_package:'Tender / package reference',material_type:'Material type',manufacturer:'Manufacturer',model_ref:'Model / SKU',approval_ref:'Approval reference'};
+  const [packing,setPacking]=useState(false);
+  const [details,setDetails]=useState<Record<string,string>>({});
+  const [perFile,setPerFile]=useState<Record<number,Record<string,string>>>({});
   const [docForm, setDocForm] = useState({
     name: '',
     document_number: '',
@@ -2368,6 +2424,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     if (!files.length) return;
     setDocNotice('');
 
+    setPerFile({});
     const readOne = (f: File) =>
       new Promise<{
         name: string;
@@ -2430,19 +2487,20 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     try {
       const itemsToCreate =
         batchFiles.length > 0
-          ? batchFiles.map(bf => ({
+          ? batchFiles.map((bf,i) => ({
+              ...details,...perFile[i],
               name: bf.name,
               document_number: bf.document_number,
-              category: docForm.category || 'Drawing',
+              category: perFile[i]?.category || docForm.category || 'Drawing',
               discipline: bf.discipline || docForm.discipline || 'Electrical',
               revision: docForm.version || 'Rev A',
-              status: docForm.status || 'Approved',
+              status: perFile[i]?.status||docForm.status || 'Draft',
               attachment_name: bf.attachment_name,
               attachment_data: bf.attachment_data,
             }))
           : [
               {
-                name: docForm.name,
+                ...details,name: docForm.name,
                 document_number: docForm.document_number || undefined,
                 category: docForm.category,
                 discipline: docForm.discipline,
@@ -2469,7 +2527,8 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
         }catch(error:any){failures.push(item.name+' · '+error.message);}
       }
       if(failures.length){setDocNotice(saved+' saved. '+failures.join(' | '));await loadDocs();return;}
-      setActiveCategoryFilter(docForm.category==='Specification'?'Specifications':docForm.category==='BOQ'?'BOQ':'All');
+      setReviewState('');setDetails({});setPerFile({});
+      setActiveCategoryFilter(tenderKinds.includes(docForm.category)?'Tender':docForm.category==='Specification'?'Specifications':docForm.category==='BOQ'?'BOQ':'All');
       setDocSearch('');
 
       setShowUploadDoc(false);
@@ -2733,7 +2792,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     setVersionForm({
       new_revision: computeNextRevision(doc.revision || doc.version || 'Rev 0'),
       change_summary: '',
-      status: doc.status || 'Approved',
+      status: 'Submitted',
       carry_over_markings: true,
       attachment_name: '',
       attachment_data: '',
@@ -2760,7 +2819,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     setUploadingVersion(true);
     try {
       const res = await api.post<any>(`/api/documents/${versionTargetDoc.id}/new-version`, {
-        new_revision: versionForm.new_revision,
+        new_revision: versionForm.new_revision,previous_revision:versionTargetDoc.revision||'',
         change_summary: versionForm.change_summary,
         status: versionForm.status,
         carry_over_markings: versionForm.carry_over_markings,
@@ -2849,6 +2908,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
   );
 
   const displayedDocs = docs.filter((d: any) => {
+    if(reviewState && (d.status||'Unspecified')!==reviewState)return false;
     const isDrawing =
       d.category === 'Plan' ||
       d.category === 'Schematic' ||
@@ -2858,13 +2918,16 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
       d.attachment_name?.endsWith('.png') ||
       d.attachment_name?.endsWith('.svg');
 
+    if(activeCategoryFilter==='Tender'&&!tenderKinds.includes(d.category)&&!d.tender_package)return false;
+    if(activeCategoryFilter==='Data sheets'&&d.category!=='Material data sheet')return false;
     if (activeCategoryFilter === 'Drawings' && !isDrawing) return false;
     if (activeCategoryFilter === 'Contracts' && d.category !== 'Contract' && d.category !== 'BOQ' && d.category !== 'Programme') return false;
     if (activeCategoryFilter === 'Specifications' && d.category !== 'Specification') return false;
     if (activeCategoryFilter === 'BOQ' && d.category !== 'BOQ') return false;
 
     if (docSearch) {
-      const q = docSearch.toLowerCase();
+      const q = docSearch.trim().toLowerCase();
+      if([d.revision,d.version,d.status,d.attachment_name,...Object.keys(fields).map(k=>d[k])].some(v=>v&&String(v).toLowerCase().includes(q)))return true;
       const match =
         (d.name && d.name.toLowerCase().includes(q)) ||
         (d.document_number && d.document_number.toLowerCase().includes(q)) ||
@@ -2888,7 +2951,8 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
     <div className="space-y-6">
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">Controlled Documents &amp; Engineering Drawings</h1>
+          <h1 className="text-2xl font-bold text-slate-900 mt-1">Drawings &amp; Documents</h1>
+          {!showUploadDoc&&docNotice&&<p role="alert">{docNotice}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {canManage && (
@@ -2909,11 +2973,11 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               </button>
             </>
           )}
-          {canManage && ['Specification','BOQ','Drawing'].map(category=><button key={category} className="ops-tab" onClick={()=>{
-            setBatchFiles([]);setDocNotice('');
+          {canManage && ['Tender submission','Material data sheet','Specification','BOQ','Drawing'].map(category=><button key={category} className="ops-tab" onClick={()=>{
+            setBatchFiles([]);setDocNotice('');setDetails({});setPerFile({});
             setDocForm({category,name:'',document_number:'',discipline:'Multi-Discipline MEP',version:'Rev A',status:'Draft',client_visible:0,attachment_name:'',attachment_data:''});
             setShowUploadDoc(true);
-          }}>{category==='Specification'?'Upload specifications':category==='BOQ'?'Upload BOQ files':'Upload drawings / docs'}</button>)}
+          }}>{category==='Tender submission'?'Upload tender':category==='Material data sheet'?'Upload data sheets':category==='Specification'?'Upload specifications':category==='BOQ'?'Upload BOQ files':'Upload drawings / docs'}</button>)}
         </div>
       </div>
 
@@ -2954,16 +3018,44 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
           >
             Contracts &amp; Tender Schedule
           </button>
-          {['Specifications','BOQ'].map(label=><button key={label} className="ops-tab" aria-pressed={activeCategoryFilter===label} onClick={()=>setActiveCategoryFilter(label)}>{label}</button>)}
+          {['Tender','Data sheets','Specifications','BOQ'].map(label=><button key={label} className="ops-tab" aria-pressed={activeCategoryFilter===label} onClick={()=>setActiveCategoryFilter(label)}>{label}</button>)}
         </div>
 
+        <button className="ops-tab" onClick={()=>exportSheet([['Document','File','Number','Category','Discipline','Revision','Status',...Object.values(fields)],
+          ...displayedDocs.map((d:any)=>[d.name,d.attachment_name,d.document_number,d.category,d.discipline,d.revision,d.status,...Object.keys(fields).map(k=>d[k])])],'documents')
+          .catch(e=>setDocNotice(e.message))}>Excel register</button>
+        <button className="ops-tab" onClick={()=>exportFormalDocumentPdf({documentType:'Document register',referenceCode:activeCategoryFilter,title:activeProject?.name||'Project',
+          columns:[{key:'name',label:'Document'},{key:'category',label:'Type'},{key:'material',label:'Material / model'},{key:'revision',label:'Rev'},{key:'status',label:'Status'},{key:'approval_ref',label:'Approval'}],
+          rows:displayedDocs.map((d:any)=>({...d,material:[d.material_type,d.manufacturer,d.model_ref].filter(Boolean).join(' · ')}))})}>PDF register</button>
+        {['Tender','Data sheets'].includes(activeCategoryFilter)&&<button className="ops-tab" disabled={packing||!displayedDocs.length} onClick={async()=>{
+          setPacking(true);setDocNotice('');
+          try{
+            const {default:Zip}=await import('jszip'),zip=new Zip();
+            const {workbook}=await import('../utils/sheets');
+            const register=[['File','Document','Category','Revision','Status',...Object.values(fields)]];
+            for(const [index,d] of displayedDocs.entries()){
+              const file=String(d.attachment_name||d.name||'document').replace(/[^a-zA-Z0-9._ -]/g,'_');
+              const name=(index+1)+'-'+file;
+              if(!/^data:[^,]*;base64,/i.test(d.attachment_data||''))throw Error('Missing file for '+d.name);
+              zip.file(name,d.attachment_data.split(',')[1],{base64:true});
+              register.push([name,d.document_number,d.category,d.revision,d.status,...Object.keys(fields).map(k=>d[k])]);
+            }
+            zip.file('register.xlsx',await workbook(register));
+            const link=document.createElement('a');link.download='project-package.zip';
+            link.href=URL.createObjectURL(await zip.generateAsync({type:'blob'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+          }catch(err:any){setDocNotice(err.message)}finally{setPacking(false)}
+        }}>{packing?'Preparing…':'Download files · '+displayedDocs.length}</button>}
+        <select className="ops-tab" aria-label="Document status" value={reviewState} onChange={e=>setReviewState(e.target.value)}>
+          <option value="">All statuses</option>
+          {Array.from(new Set<string>(docs.map((d:any)=>d.status||'Unspecified'))).map(s=><option key={s}>{s}</option>)}
+        </select>
         <div className="relative min-w-[220px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={docSearch}
             onChange={e => setDocSearch(e.target.value)}
-            placeholder="Search drawings or docs..."
+            placeholder="Document or revision"
             className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-xl bg-slate-50"
           />
         </div>
@@ -3075,6 +3167,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                       </div>
                       <div>
                         <p className="font-bold text-slate-900">{doc.name || doc.title}</p>
+                        <small className="block text-slate-600">{Object.keys(fields).map(key=>doc[key]).filter(Boolean).join(' · ')}</small>
                         <div className="flex items-center gap-2 mt-0.5">
                           {doc.document_number && (
                             <span className="text-[10px] text-blue-700 font-mono font-bold bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
@@ -3096,8 +3189,15 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                     <td className="py-3.5 px-4 font-mono text-slate-700 font-bold">{doc.revision || doc.version || 'Rev A'}</td>
                     <td className="py-3.5 px-4">
                       <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${WORKFLOW_COLORS[doc.status] || WORKFLOW_COLORS.Draft}`}>
-                        {doc.status || 'Approved'}
+                        {doc.status || 'Unspecified'}
                       </span>
+                      {canManage&&['Draft','Submitted','Under Review'].includes(doc.status)&&<div className="flex gap-2 mt-2">
+                        {['Approved','Rejected'].map(status=><button key={status} className="underline" onClick={async()=>{
+                          if(!confirm((status==='Approved'?'Approve ':'Reject ')+doc.name+' '+(doc.revision||'')+'?'))return;
+                          try{await api.put('/api/documents/'+doc.id,{status,expected_revision:doc.revision||'',visibility:'Internal'});await loadDocs()}
+                          catch(err:any){setDocNotice(err.message)}
+                        }}>{status==='Approved'?'Approve':'Reject'}</button>)}
+                      </div>}
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -3131,6 +3231,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                     <td className="py-3.5 px-4">
                       {canManage ? (
                         <button
+                          disabled={!isClientVisible&&['Draft','Submitted','Under Review','Rejected'].includes(doc.status)}
                           onClick={() => toggleClientVisibility(doc)}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
                             isClientVisible
@@ -3173,7 +3274,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                     <span className="text-amber-400">{selectedDrawing.discipline || 'Engineering'}</span>
                     <span>•</span>
                     <span className="text-emerald-400 font-mono font-bold">
-                      {selectedDrawing.revision || 'Rev 0'} ({selectedDrawing.status || 'Approved for Construction'})
+                      {selectedDrawing.revision || 'Rev 0'} ({selectedDrawing.status || 'Unspecified'})
                     </span>
                   </p>
                 </div>
@@ -3917,7 +4018,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Drawing Metadata</span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                      {selectedDrawing.status || 'Approved'}
+                      {selectedDrawing.status || 'Unspecified'}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
@@ -4114,7 +4215,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                         <span className="font-mono font-bold text-emerald-400">
                           {selectedDrawing.revision || 'Rev 0'} (CURRENT ACTIVE)
                         </span>
-                        <span className="text-[10px] text-emerald-300 font-semibold">{selectedDrawing.status || 'Approved'}</span>
+                        <span className="text-[10px] text-emerald-300 font-semibold">{selectedDrawing.status || 'Unspecified'}</span>
                       </div>
                       <p className="text-[11px] text-slate-300 mt-0.5">
                         Active construction drawing sheet synced with AI Copilot &amp; Site Markings.
@@ -4252,8 +4353,8 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   onChange={e => setVersionForm(s => ({ ...s, status: e.target.value }))}
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
                 >
-                  <option value="Approved">Approved for Construction (AFC)</option>
-                  <option value="As-Built">As-Built Verified</option>
+                  {canManage&&<><option value="Approved">Approved for Construction (AFC)</option>
+                  <option value="As-Built">As-Built Verified</option></>}
                   <option value="Submitted">Submitted for Approval</option>
                 </select>
               </div>
@@ -4312,7 +4413,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                 disabled={uploadingVersion}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
               >
-                {uploadingVersion ? 'Publishing Revision...' : `Publish ${versionForm.new_revision}`}
+                {uploadingVersion ? 'Saving revision…' : `Save ${versionForm.new_revision}`}
               </button>
             </div>
           </form>
@@ -4339,12 +4440,16 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
               <input
                 type="file"
                 multiple
-                accept=".png,.jpg,.jpeg,.pdf,.svg,.webp,.docx,.xlsx,.csv,.txt"
+                accept=".png,.jpg,.jpeg,.pdf,.svg,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt,.dwg,.dxf,.ifc,.rvt,.zip,.eml,.msg,.ppt,.pptx,.mpp"
                 onChange={handleFileInput}
                 className="w-full text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
               />
             </div>
 
+            {tenderKinds.includes(docForm.category)&&<div className="grid gap-2 sm:grid-cols-2">
+              {Object.entries(fields).map(([key,label])=><input key={key} className="border rounded p-2 text-sm min-w-0" aria-label={label} placeholder={label} maxLength={150}
+                value={details[key]||''} onChange={e=>setDetails({...details,[key]:e.target.value})}/>)}
+            </div>}
             {batchFiles.length > 1 ? (
               <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 space-y-1.5 max-h-40 overflow-y-auto">
                 <p className="text-[11px] font-bold text-blue-900">
@@ -4354,7 +4459,15 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   <div key={idx} className="flex items-center justify-between text-[11px] bg-white px-2.5 py-1.5 rounded-lg border border-blue-100">
                     <span className="font-mono font-bold text-blue-700">{bf.document_number}</span>
                     <span className="text-slate-700 truncate max-w-[200px]">{bf.name}</span>
-                    <span className="text-[10px] font-semibold text-amber-700">{bf.discipline}</span>
+                    {tenderKinds.includes(docForm.category)?<details className="max-w-[52%]"><summary className="cursor-pointer">Edit file</summary>
+                      <select className="w-full" aria-label={'Type '+bf.name} value={perFile[idx]?.category||docForm.category}
+                        onChange={e=>setPerFile({...perFile,[idx]:{...perFile[idx],category:e.target.value}})}>{tenderKinds.map(k=><option key={k}>{k}</option>)}</select>
+                      <select className="w-full" aria-label={'Status '+bf.name} value={perFile[idx]?.status||docForm.status}
+                        onChange={e=>setPerFile({...perFile,[idx]:{...perFile[idx],status:e.target.value}})}>
+                        {['Draft','Submitted',...(canManage?['Approved']:[])].map(k=><option key={k}>{k}</option>)}</select>
+                      {Object.entries(fields).map(([key,label])=><input key={key} className="border w-full" aria-label={label+' '+bf.name} placeholder={label}
+                        value={perFile[idx]?.[key]??details[key]??''} onChange={e=>setPerFile({...perFile,[idx]:{...perFile[idx],[key]:e.target.value}})}/>)}
+                    </details>:<span className="text-[10px] font-semibold text-amber-700">{bf.discipline}</span>}
                   </div>
                 ))}
               </div>
@@ -4390,6 +4503,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   onChange={e => setDocForm(s => ({ ...s, category: e.target.value }))}
                   className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-xl"
                 >
+                  {tenderKinds.map(k=><option key={k}>{k}</option>)}
                   <option value="Drawing">Drawing / Layout</option>
                   <option value="Schematic">Schematic</option>
                   <option value="Schedule">DB Schedule</option>
@@ -4430,7 +4544,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                   onChange={e => setDocForm(s => ({ ...s, status: e.target.value,client_visible:0 }))}
                   className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-xl"
                 >
-                  <option value="Approved">Approved (AFC)</option>
+                  {canManage&&<option value="Approved">Approved (AFC)</option>}
                   <option value="Submitted">Submitted</option>
                   <option value="Draft">Draft / WIP</option>
                 </select>
@@ -4759,6 +4873,8 @@ const WorkflowRegisterWorkspace: React.FC<{
   const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [answerModalRec, setAnswerModalRec] = useState<any | null>(null);
   const [answerText, setAnswerText] = useState('');
+  const [photos,setPhotos]=useState(0);
+  const titleOf=(r:any)=>r[meta.primaryField]||r.item||r.title||r.question||r.description||r.subject||r.name||'—';
   const [form, setForm] = useState<Record<string, any>>({
     title: '',
     question: '',
@@ -4809,6 +4925,7 @@ const WorkflowRegisterWorkspace: React.FC<{
       await api.post(`/api/${moduleKey}`, {
         project_id: targetProject,
         ...form,
+        ...(moduleKey==='punchlist'?{status:'Open'}:{}),
         item: form.title,
         name: form.title,
         equipment: form.title,
@@ -4870,8 +4987,10 @@ const WorkflowRegisterWorkspace: React.FC<{
           <h1 className="text-2xl font-bold text-slate-900">{meta.title}</h1>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
+          <button className="ops-tab" onClick={()=>exportSheet([['Ref','Description','Trade','Location','Date','Priority','Status'],
+            ...filtered.map(r=>[r.number||r.id,titleOf(r),r.discipline||r.trade,r.location,r.date_raised||r.date,r.priority,r.status])],moduleKey)
+            .catch(e=>setActionNotice({type:'error',text:e.message}))}>Excel</button>
+          <button type="button"
             onClick={() =>
               exportFormalDocumentPdf({
                 documentType: `${meta.badge} Register`,
@@ -4882,14 +5001,16 @@ const WorkflowRegisterWorkspace: React.FC<{
                 status: `${filtered.length} RECORDS`,
                 columns: [
                   { key: 'ref', label: 'Ref / ID' },
-                  { key: 'title', label: 'Title / Subject / Description' },
+                  { key: 'title', label: 'Description' },
+                  ...(moduleKey==='punchlist'?[{key:'location',label:'Location'},{key:'date',label:'Raised'},{key:'priority',label:'Priority'}]:[]),
+                  ...(filtered.some(r=>r.attachment_data?.startsWith('data:image/'))?[{key:'photo',label:'Photo'}]:[]),
                   { key: 'discipline', label: 'Discipline' },
                   ...(moduleKey === 'change_orders' ? [{ key: 'amount', label: `Amount${currency ? " (" + currency + ")" : ""}`, align: 'right' as const }] : []),
                   { key: 'status', label: 'Workflow Status', align: 'center' },
                 ],
                 rows: filtered.map((r: any) => ({
                   ref: r.number || r.code || r.id?.slice(0, 8),
-                  title: r.title || r.question || r.description || 'Untitled Record',
+                  title:titleOf(r),priority:r.priority,photo:r.attachment_data,location:r.location||r.floor,date:r.date_raised||r.date,
                   discipline: r.discipline || r.trade || 'MEP',
                   amount: `${currency} ${Number(r.amount || r.cost_impact || 0).toLocaleString()}`,
                   status: r.status || 'Draft',
@@ -4976,7 +5097,9 @@ const WorkflowRegisterWorkspace: React.FC<{
                 <tr key={rec.id} className="hover:bg-slate-50/80">
                   <td className="py-3.5 px-4 font-mono font-semibold text-slate-600">{rec.number || rec.code || rec.id?.slice(0, 8)}</td>
                   <td className="py-3.5 px-4 font-semibold text-slate-900">
-                    {rec.title || rec.question || rec.description || 'Untitled Record'}
+                    {titleOf(rec)}
+                    {rec.location&&<small className="block">{rec.location}</small>}
+                    {rec.attachment_data?.startsWith('data:image/')&&<img className="mt-1 h-20 rounded" alt="Site evidence" src={rec.attachment_data}/>}
                   </td>
                   <td className="py-3.5 px-4 text-slate-600">{rec.discipline || rec.trade || 'MEP'}</td>
                   {moduleKey === 'change_orders' && (
@@ -5217,7 +5340,7 @@ const WorkflowRegisterWorkspace: React.FC<{
 
       {showAdd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
+          <form onSubmit={handleCreate} className="max-h-[90vh] overflow-auto bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
             <h3 className="font-bold text-slate-900 text-base">New {meta.title} Entry</h3>
             <div>
               <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Subject / Question</label>
@@ -5255,9 +5378,14 @@ const WorkflowRegisterWorkspace: React.FC<{
                 </div>
               )}
             </div>
+            {moduleKey==='punchlist'&&<div className="store-row">
+              <input aria-label="Location" placeholder="Location" required value={form.location} onChange={e=>setForm(s=>({...s,location:e.target.value}))}/>
+              <select aria-label="Priority" value={form.priority} onChange={e=>setForm(s=>({...s,priority:e.target.value}))}>{['Low','Medium','High','Critical'].map(v=><option key={v}>{v}</option>)}</select>
+            </div>}
+            <EvidencePhoto value={form.attachment_data} pending={d=>setPhotos(n=>n+d)} change={value=>setForm(s=>({...s,attachment_data:value}))}/>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 text-xs font-semibold text-slate-600">Cancel</button>
-              <button type="submit" className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold">Save Record</button>
+              <button type="button" onClick={() => {setShowAdd(false);setForm(s=>({...s,attachment_data:undefined}))}} disabled={photos>0} className="px-4 py-2 text-xs font-semibold text-slate-600">Cancel</button>
+              <button type="submit" disabled={photos>0} className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold">Save Record</button>
             </div>
           </form>
         </div>

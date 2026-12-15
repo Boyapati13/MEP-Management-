@@ -484,6 +484,7 @@ export function registerCrudController(app: Express): void {
         if (!data.status) data.status = "Open";
       } else if (table === "documents" || table === "drawings") {
         if (table === "drawings" && !data.category) data.category = "Drawing";
+        if(!['Admin','ProjectManager'].includes(req.user!.role)&&/^(Approved|As-Built)/i.test(data.status||''))data.status='Submitted';
         if (!isClientDocumentSubmission) data.visibility = "Internal";
         if (!data.revision && data.version) data.revision = String(data.version);
         if (!data.date_added) data.date_added = new Date().toISOString().slice(0, 10);
@@ -748,6 +749,13 @@ export function registerCrudController(app: Express): void {
         }
       }
 
+      if(actualTable==="documents"){
+        if(data.expected_revision!==undefined&&data.expected_revision!==(existing.revision||''))return res.status(409).json({error:'Revision changed. Refresh first.'});
+        delete data.expected_revision;
+        if(!['Admin','ProjectManager'].includes(req.user!.role)&&/^(Approved|As-Built)/i.test(data.status||''))return res.status(403).json({error:'Manager approval required'});
+        if(['Client','All'].includes(data.visibility)&&['Draft','Submitted','Under Review','Rejected'].includes(data.status||existing.status))
+          return res.status(409).json({error:'Approve this document before publishing'});
+      }
       if (actualTable === "documents" && data.visibility === undefined && data.client_visible !== undefined) {
         data.visibility = Number(data.client_visible) === 1 || data.client_visible === true ? "Client" : "Internal";
       }
