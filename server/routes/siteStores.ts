@@ -118,7 +118,8 @@ export function registerStores(app:Express) {
       COALESCE((SELECT SUM(quantity) FROM site_reservations WHERE item_id=i.id),0),3) available
       FROM warehouse_stock i WHERE owner=? ORDER BY material`).all(org);
     const receipts=db.prepare('SELECT * FROM site_receipts WHERE order_id=? ORDER BY signed_at');
-    res.json({items,people,warehouse:warehouse(u.role),orders:orders.map(o=>({...o,lines:JSON.parse(o.lines),
+    const job=db.prepare('SELECT code,name FROM projects WHERE id=?').get(pid);
+    res.json({items,people,job:job?.code||job?.name,warehouse:warehouse(u.role),orders:orders.map(o=>({...o,lines:JSON.parse(o.lines),
       canSign:o.receiver===u.user_id,receipts:receipts.all(o.id).map((r:any)=>({...r,
         quantities:JSON.parse(r.quantities),signature:JSON.parse(r.signature)}))}))});
   });

@@ -21,29 +21,59 @@ function Signature({strokes,change}:{strokes:Stroke[];change?:(value:Stroke[])=>
   </svg>;
 }
 
-function Ticket({order,approve,send,busy}:{order:any;approve:boolean;send:Submit;busy:boolean}){
+type Selection={order:string;receipt?:string};
+const awaiting=(o:any)=>o.state==='Accepted'||o.state==='Partial';
+const pending=(o:any)=>o.state==='Requested'||awaiting(o);
+function Ticket({order,approve,send,busy,target}:{order:any;approve:boolean;send:Submit;busy:boolean;target?:Selection}){
   const [signature,sign]=useState<Stroke[]>([]),[note,setNote]=useState('');
   const [rows,setRows]=useState<{id:string;quantity:string;checked:boolean}[]>(()=>order.lines.map((l:any)=>({
     id:l.id,quantity:String(num(l.requested-l.received)),checked:l.requested===l.received
   })));
-  const active=['Accepted','Partial'].includes(order.state), receive=active && order.canSign;
+  const active=awaiting(order), receive=active && order.canSign;
+  const remaining=order.lines.map((l:any)=>num(l.requested-l.received));
+  const invalid=rows.map((r,i)=>{
+    const qty=Number(r.quantity);
+    return !r.quantity.trim()||!Number.isFinite(qty)||qty<0||qty>remaining[i]||num(qty)!==qty;
+  });
+  const ready=rows.every((r,i)=>r.checked&&!invalid[i]) && rows.some(r=>Number(r.quantity)>0);
+  const partial=rows.some((r,i)=>Number(r.quantity)<remaining[i]);
+  const signed=signature.some(line=>line.length>=3&&line.some(p=>Math.hypot(p[0]-line[0][0],p[1]-line[0][1])>10));
+  const ticket=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    if(!target||!ticket.current)return;
+    const element=ticket.current;
+    element.open=true;
+    const receipt=Array.from(element.querySelectorAll('details')).find(r=>r.dataset.receipt===target.receipt);
+    if(receipt)receipt.open=true;
+    (receipt||element).scrollIntoView({block:'start'});
+  },[target,order.version]);
   const act=(action:string)=>send(order.id+'/'+action,{version:order.version,note,...(receive?{signature,
     quantities:rows.map(r=>({...r,quantity:Number(r.quantity)}))}:{})});
   function edit(i:number,patch:any){setRows(rows.map((r,j)=>i===j?{...r,...patch}:r));sign([]);}
-  return <details className="store-box">
-    <summary>{ref(order.id)} · {order.destination} · {order.state} · {order.recipient}</summary>
+  return <details ref={ticket} className="store-box store-ticket">
+    <summary><span className="store-state" data-state={order.state}>{order.state}</span> {ref(order.id)} · {order.destination} · {order.recipient}</summary>
     <p className="my-2">{order.job_ref} · {order.requested_by} · {new Date(order.created_at).toLocaleString()}</p>
     {order.warehouse_name && <p>Warehouse · {order.warehouse_name} · {new Date(order.accepted_at).toLocaleString()}</p>}
     {order.reason && <p>{order.reason}</p>}
     {order.lines.map((l:any,i:number)=><div key={l.id} className="store-row border-t py-3">
-      <div className="flex-1 min-w-32"><b>{l.sku} · {l.material}</b><p>{l.received} / {l.requested} {l.unit} received</p></div>
-      {receive && l.received<l.requested && <label className="store-row">
-        <input aria-label={'Delivered '+l.sku} className="w-24" type="number" step=".001" min="0" max={num(l.requested-l.received)}
-          value={rows[i].quantity} onChange={e=>edit(i,{quantity:e.target.value,checked:false})}/>
-        <input aria-label={'Confirm '+l.sku} type="checkbox" checked={rows[i].checked} onChange={e=>edit(i,{checked:e.target.checked})}/>
-      </label>}
+      <div className="flex-1 min-w-32"><b>{l.sku} · {l.material}</b>
+        <p>{l.received} / {l.requested} {l.unit} received</p>
+        {active && <p>{remaining[i]} {l.unit} outstanding</p>}
+      </div>
+      {receive && remaining[i]>0 && <div>
+        <div className="store-row">
+          <input aria-label={'Delivered '+l.sku} aria-invalid={invalid[i]} className="w-24" type="number" step=".001" min="0" max={remaining[i]}
+            inputMode="decimal" value={rows[i].quantity} onChange={e=>edit(i,{quantity:e.target.value,checked:false})}/>
+          <label className="store-row min-h-11 cursor-pointer">
+            <input aria-label={'Confirm '+l.sku} type="checkbox" disabled={invalid[i]} checked={rows[i].checked} onChange={e=>edit(i,{checked:e.target.checked})}/>
+            Checked
+          </label>
+        </div>
+        {invalid[i] ? <p role="alert">Enter 0–{remaining[i]} {l.unit}, up to three decimals.</p> :
+          Number(rows[i].quantity)<remaining[i] && <p>{num(remaining[i]-Number(rows[i].quantity))} {l.unit} left after signing</p>}
+      </div>}
     </div>)}
-    {order.receipts.map((r:any)=><details key={r.id} className="border-t py-3">
+    {order.receipts.map((r:any)=><details key={r.id} data-receipt={r.id} className="border-t py-3">
       <summary>Receipt {ref(r.id)} · {r.signer} · {new Date(r.signed_at).toLocaleString()}</summary>
       {r.quantities.map((q:number,i:number)=><p key={i}>{order.lines[i].material} · {q} {order.lines[i].unit}</p>)}
       <p>{r.note}</p><Signature strokes={r.signature}/>
@@ -56,22 +86,26 @@ function Ticket({order,approve,send,busy}:{order:any;approve:boolean;send:Submit
     </div>}
     {approve && active && <button disabled={busy||!note.trim()} onClick={()=>{if(window.confirm('Close the undelivered balance and release reserved stock?'))act('close')}}>Close balance with reason</button>}
     {receive && <>
-      <p>Tick each quantity received today. Enter 0 for missing items.</p>
+      {!ready && <p role="status">{rows.every(r=>r.checked)?'Enter a positive quantity on at least one line.':'Check each quantity. Enter 0 for missing items.'}</p>}
+      {ready && <><b>{partial?'Partial delivery':'Full delivery'} · Sign below</b>
       <Signature strokes={signature} change={sign}/>
+      {!!signature.length && !signed && <p role="status">Draw a longer signature.</p>}
       <div className="store-row">
-        <button className="store-btn" disabled={busy||!signature.length||rows.some(r=>!r.checked||!r.quantity)}
+        <button className="store-btn" disabled={busy||!signed}
           onClick={()=>act('receive')}>Sign &amp; confirm delivery</button>
         <button onClick={()=>sign([])}>Clear signature</button>
-      </div>
+      </div></>}
     </>}
   </details>;
 }
 
-export function JobOrders({pid,job,changed}:{pid:string;job?:string;changed?:()=>void}){
+export function JobOrders({pid,job,changed,target,clearTarget}:{pid:string;job?:string;changed?:()=>void;target?:Selection;clearTarget?:()=>void}){
   const path='/api/projects/'+pid+'/store-orders';
   const [data,setData]=useState<any>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [destination,setDestination]=useState(''),[receiver,setReceiver]=useState(''),[query,setQuery]=useState('');
-  const [cart,setCart]=useState<Record<string,string>>({}),[code,setCode]=useState(job||'');
+  const [cart,setCart]=useState<Record<string,string>>({}),[code,setCode]=useState<string|undefined>(job);
+  const [view,setView]=useState('Open'),[term,setTerm]=useState('');
+  const [more,setMore]=useState(false);
   const [open,setOpen]=useState(false);
   const [picked,setPicked]=useState(false);
   const seq=useRef(0);
@@ -90,26 +124,52 @@ export function JobOrders({pid,job,changed}:{pid:string;job?:string;changed?:()=
     setBusy(true);setError('');setNotice('');
     try{
       const result=await api.post<any>(path+(action?'/'+action:''),body);
-      if(!action){setCart({});setOpen(false);setQuery('');setPicked(false);}
+      if(!action){setCart({});setOpen(false);setQuery('');setPicked(false);setView('Open');setTerm('');clearTarget?.();}
       await refresh();changed?.();setNotice(ref(result.id)+' · '+(result.state||'Requested'));
     }catch(e:any){setError(e.message);}
     finally{setBusy(false);}
   };
   const lines=Object.entries(cart).filter(([,v])=>Number(v)>0).map(([id,v])=>({id,quantity:Number(v)}));
+  const orders:any[]=data?.orders||[];
+  const filters:Record<string,(o:any)=>boolean>={
+    Open:pending,
+    ...(data?.warehouse?{'To accept':(o:any)=>o.state==='Requested'}:{'To sign':(o:any)=>o.canSign&&awaiting(o)}),
+    Partial:(o:any)=>o.state==='Partial',
+    History:(o:any)=>!pending(o)
+  };
+  const priority=(o:any)=>((data?.warehouse&&o.state==='Requested')||(o.canSign&&awaiting(o)))?0:1;
+  const matches=orders.filter(o=>target?o.id===target.order:
+    (filters[view]||pending)(o)&&[o.id,o.destination,o.recipient,o.job_ref,o.requested_by,...o.lines.map((l:any)=>l.sku+' '+l.material)].join(' ').toLowerCase().includes(term.trim().toLowerCase()))
+    .sort((a,b)=>priority(a)-priority(b));
+  const limit=data?.warehouse?15:3;
+  const recipient=receiver||(data?.people.length===1?data.people[0].user_id:'');
+  const jobRef=code??data?.job??'';
+  const unavailable=data && lines.some(l=>l.quantity>(data.items.find((i:any)=>i.id===l.id)?.available??0));
+  const catalogue=(data?.items||[]).filter((i:any)=>picked?Number(cart[i.id])>0:
+    [i.sku,i.material,i.storage_location].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   return <div className="space-y-3">
     <section className="store-box">
       <div className="store-row">
-        <b className="mr-auto">Job orders {data && '· '+data.orders.length}</b>
+        <b className="mr-auto">Job orders {data && '· '+orders.filter(pending).length+' open'}</b>
         <button disabled={busy} onClick={refresh}>Refresh</button>
         <button className="store-btn" disabled={!data||busy} onClick={()=>setOpen(!open)}>{open?'Hide order':'New order'}</button>
       </div>
       {notice && <p role="status">{notice}</p>}
-      {open && data && <form className="space-y-3 mt-4" onSubmit={e=>{e.preventDefault();send('',{receiver,destination,job_ref:code,lines})}}>
+      {data && !open && !target && orders.length>0 && <div className="store-row mt-3">
+        {Object.keys(filters).filter(label=>label==='Open'||label==='History'||label===view||orders.some(filters[label])).map(label=>
+          <button key={label} className="ops-tab" aria-pressed={view===label} onClick={()=>{setView(label);setMore(false);}}>
+            {label} · {orders.filter(filters[label]).length}
+          </button>)}
+        <input type="search" aria-label="Find order" placeholder="Order, employee, SKU or location" className="flex-1 basis-52"
+          value={term} onChange={e=>{setTerm(e.target.value);setMore(false)}}/>
+      </div>}
+      {target && <button className="ops-tab mt-3" onClick={clearTarget}>All job orders</button>}
+      {open && data && <form className="space-y-3 mt-4" onSubmit={e=>{e.preventDefault();send('',{receiver:recipient,destination,job_ref:jobRef,lines})}}>
         <div className="store-row">
-          <input required className="flex-1" placeholder="Job reference" value={code} onChange={e=>setCode(e.target.value)}/>
-          <input required className="flex-1" placeholder="Site / floor / zone" value={destination} onChange={e=>setDestination(e.target.value)}/>
+          <input required className="w-full" aria-label="Job reference" placeholder="Job reference" value={jobRef} onChange={e=>setCode(e.target.value)}/>
+          <input required className="w-full" aria-label="Delivery location" placeholder="Site / floor / zone" value={destination} onChange={e=>setDestination(e.target.value)}/>
         </div>
-        <select required aria-label="Receiving employee" className="w-full" value={receiver} onChange={e=>setReceiver(e.target.value)}>
+        <select required aria-label="Receiving employee" className="w-full" value={recipient} onChange={e=>setReceiver(e.target.value)}>
           <option value="">Receiving employee</option>
           {data.people.map((w:any)=><option key={w.user_id} value={w.user_id}>{w.name} {w.employee_id}</option>)}
         </select>
@@ -117,17 +177,20 @@ export function JobOrders({pid,job,changed}:{pid:string;job?:string;changed?:()=
         <input type="search" className="w-full" placeholder="Search warehouse stock" value={query} onChange={e=>{setQuery(e.target.value);setPicked(false)}}/>
         <button type="button" className="ops-tab" aria-pressed={picked} onClick={()=>setPicked(!picked)}>{picked?'Show catalogue':'Review items · '+lines.length}</button>
         <div className="max-h-72 overflow-auto">
-          {!data.items.length && <p>No warehouse stock listed</p>}
-          {data.items.filter((i:any)=>picked?Number(cart[i.id])>0:[i.sku,i.material].join(' ').toLowerCase().includes(query.toLowerCase())).map((i:any)=>
+          {!catalogue.length && <p>{data.items.length?'No matching materials':'No warehouse stock listed'}</p>}
+          {catalogue.map((i:any)=>
             <label key={i.id} className="store-row border-t py-2"><span className="flex-1">{i.material} · {i.sku}<br/>{i.available} {i.unit} available</span>
               <input aria-label={'Request '+i.sku} className="w-24" type="number" min="0" step=".001" placeholder="Qty"
                 value={cart[i.id]||''} onChange={e=>setCart({...cart,[i.id]:e.target.value})}/></label>)}
         </div>
-        <button className="store-btn" disabled={busy||!lines.length}>Send to warehouse · {lines.length}</button>
+        {unavailable && <p role="status">Some quantities exceed available stock. The warehouse must restock before acceptance.</p>}
+        <button className="store-btn" disabled={busy||!lines.length||!data.people.length}>Send to warehouse · {lines.length}</button>
       </form>}
     </section>
     {error && <p className="store-box" role="alert">{error}</p>}
-    {data?.orders.map((order:any)=><Ticket key={order.id+':'+order.version} order={order} approve={data.warehouse} send={send} busy={busy}/>)}
+    {data && !open && !matches.length && (orders.length>0||target) && <p className="store-box">{target?'Order unavailable':'No matching orders'}</p>}
+    {matches.slice(0,more?undefined:limit).map(order=><Ticket key={order.id+':'+order.version} target={target} order={order} approve={data.warehouse} send={send} busy={busy}/>)}
+    {matches.length>limit && <button className="ops-tab" onClick={()=>setMore(!more)}>{more?'Show fewer':'Show all '+matches.length}</button>}
   </div>;
 }
 
@@ -135,6 +198,11 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
   const [book,setBook]=useState<any>(),[tab,setTab]=useState('Stock'),[error,setError]=useState('');
   const [query,setQuery]=useState(''),[job,setJob]=useState(selected),[low,setLow]=useState(false);
   const [item,setItem]=useState(''),[busy,setBusy]=useState(false);
+  const [target,setTarget]=useState<Selection>();
+  function showOrder(row:any){
+    setJob(row.project_id);setTab('Job orders');setQuery('');
+    setTarget({order:row.order_id||row.id,receipt:row.receipt_id});
+  }
   const version=useRef(0);
   const load=useCallback(async()=>{
     const n=++version.current;
@@ -142,7 +210,7 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
     catch(e:any){if(n===version.current)setError(e.message);}
   },[]);
   useEffect(()=>{load();const timer=setInterval(()=>{if(!document.hidden)load()},30000);return ()=>clearInterval(timer)},[load]);
-  useEffect(()=>setJob(selected),[selected]);
+  useEffect(()=>{setJob(selected);setTarget(undefined)},[selected]);
   const active=projects.find(p=>p.id===job);
   const match=(...v:any[])=>v.join(' ').toLowerCase().includes(query.trim().toLowerCase());
   const rows=book?.journal.filter((r:any)=>(!job||r.project_id===job)&&match(r.job_ref,r.job,r.code,r.sku,r.material,r.actor_name,r.order_id))||[];
@@ -166,7 +234,7 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
     {book && <>
       <div className="store-row">
         {['Stock','Job orders','Postings'].map((name,i)=><button key={name} className="ops-tab" aria-pressed={tab===name}
-          onClick={()=>{setTab(name);setQuery('');if(i===2)setJob('')}}>{name} · {[book.items.length,book.queue.length,book.journal.length][i]}</button>)}
+          onClick={()=>{setTab(name);setTarget(undefined);setQuery('');if(i===2)setJob('');else if(i===1)setJob(selected)}}>{name} · {[book.items.length,book.queue.length,book.journal.length][i]}</button>)}
       </div>
       {tab==='Stock' && <>
         <ListUpload onDone={load}/>
@@ -195,12 +263,18 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
         </section>
       </>}
       {tab!=='Stock' && <section className="store-box space-y-3">
-        <select className="w-full" aria-label="Job" value={job} onChange={e=>setJob(e.target.value)}>
-          <option value="">{tab==='Postings'?'All jobs and stock movements':'Select job'}</option>
+        <select className="w-full" aria-label="Job" value={job} onChange={e=>{setJob(e.target.value);setTarget(undefined);setQuery('')}}>
+          <option value="">{tab==='Postings'?'All jobs and stock movements':'All jobs · open orders'}</option>
           {projects.map(p=><option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
         </select>
-        {tab==='Job orders' && book.queue.map((o:any)=><button key={o.id} className="text-left block underline"
-          onClick={()=>setJob(o.project_id)}>{ref(o.id)} · {o.job} · {o.destination} · {o.state}</button>)}
+        {tab==='Job orders' && !job && <>
+          <input type="search" aria-label="Find across jobs" className="w-full" placeholder="Job, order, employee or location" value={query} onChange={e=>setQuery(e.target.value)}/>
+          {book.queue.filter((o:any)=>match(o.id,o.job,o.code,o.destination,o.recipient,o.job_ref,o.state)).map((o:any)=>
+            <button key={o.id} className="store-queue" onClick={()=>showOrder(o)}>
+              <span className="store-state" data-state={o.state}>{o.state}</span> {ref(o.id)} · {o.job} · {o.destination} · {o.recipient}
+            </button>)}
+          {!book.queue.length && <p>No open orders</p>}
+        </>}
         {tab==='Postings' && <>
           <input type="search" placeholder="Job, order, SKU or employee" className="w-full" value={query} onChange={e=>setQuery(e.target.value)}/>
           <button className="store-btn" disabled={!rows.length} onClick={exportRows}>Export postings</button>
@@ -209,11 +283,11 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
             <tbody>{rows.map((r:any)=><tr key={r.id}><td>{new Date(r.posted).toLocaleString()}</td><td>{r.job||'Warehouse'}</td>
               <td>{r.job_ref}</td><td>{r.sku} · {r.material}</td><td>{r.quantity} {r.unit}</td><td>{r.unit_cost}</td>
               <td>{r.currency} {(r.quantity*r.unit_cost).toFixed(2)}</td><td>{r.actor_name}</td><td>{r.order_id &&
-                <button className="underline" onClick={()=>{setJob(r.project_id);setTab('Job orders')}}>{ref(r.order_id)}</button>}</td></tr>)}</tbody>
+                <button className="underline" aria-label={'View receipt '+ref(r.receipt_id)+' for '+ref(r.order_id)} onClick={()=>showOrder(r)}>{ref(r.order_id)} / {ref(r.receipt_id)}</button>}</td></tr>)}</tbody>
           </table></div>
         </>}
       </section>}
-      {tab==='Job orders' && active && <JobOrders key={job} pid={job} job={active.code||active.name} changed={load}/>}
+      {tab==='Job orders' && active && <JobOrders key={job} pid={job} job={active.code||active.name} changed={load} target={target} clearTarget={()=>setTarget(undefined)}/>} 
     </>}
   </div>;
 }
