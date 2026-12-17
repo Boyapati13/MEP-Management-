@@ -1,0 +1,23 @@
+{
+    "name": "Orbit workspace bridge",
+    "version": "20.0.1.0.0",
+    "author": "Orbit",
+    "license": "LGPL-3",
+    "depends": [
+        "web",
+        "auth_totp",
+        "auth_oauth",
+        "sale_crm",
+        "sale_management",
+        "sale_stock",
+        "purchase_stock",
+        "l10n_mt",
+        "project",
+        "hr_timesheet",
+        "hr_holidays",
+        "hr_attendance",
+        "hr_expense",
+        "mrp",
+    ],
+    "installable": True,
+}

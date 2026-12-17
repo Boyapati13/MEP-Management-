@@ -1,3 +1,4 @@
+import {registerErp} from './erp';
 import {registerDrawingLinks} from './drawingLinks';
 import { registerAccounts } from './accounts';
 import { registerLists } from './listUpload';
@@ -21,6 +22,7 @@ import { authRequired, hasProjectAccess } from "../middleware/auth";
 import { writeAudit } from "../services/auditService";
 
 export function registerAllServerRoutes(app: Express): void {
+  registerErp(app);
   registerAuthController(app);
   registerUserController(app);
   registerOperationsController(app);

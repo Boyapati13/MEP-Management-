@@ -87,11 +87,12 @@ try {
   const drawing = 'documents/' + doc.id;
   await request(drawing + '/markup-shapes', admin, { shapes: [] }, 'PUT');
   assert.equal((await request(drawing + '/revisions', admin)).document.id, doc.id);
-  await request(drawing, admin, { visibility: 'Client' }, 'PUT');
+  await request(drawing, admin, { visibility: 'Client', status: 'Approved' }, 'PUT');
   assert.equal((await request(project + '/client-summary', client)).published_documents[0].has_file, 1);
   assert.equal((await request(project + '/client-documents/' + doc.id, client)).attachment_data, data);
   const sharing=project+'/drawing-links';
-  const createLink=()=>request(sharing,admin,{id:doc.id,action:'share',revision:String(doc.revision||'')});
+  const currentDrawing=(await request(drawing+'/revisions',admin)).document;
+  const createLink=()=>request(sharing,admin,{id:doc.id,action:'share',revision:String(currentDrawing.revision||'')});
   const firstUrl=base+'shared-drawing/'+(await createLink()).token;
   assert.equal(await (await fetch(firstUrl)).text(),'%PDF-');
   await request(sharing,admin,{id:doc.id,action:'revoke'});

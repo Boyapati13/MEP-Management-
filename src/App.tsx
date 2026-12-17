@@ -1,3 +1,4 @@
+import ErpWorkspace from './erp/ErpWorkspace';
 import {exportSheet} from './utils/sheets';
 import {WeeklyUpdate} from './components/WeeklyUpdate';
 import { ListUpload } from './components/ListUpload';
@@ -479,7 +480,7 @@ function NavGroup({ icon: Icon, label, children, defaultOpen }: { icon: any; lab
 
 // ─── Main App Shell ───────────────────────────────────────────────────────────
 type Page =
-  | 'warehouse' | 'inventory' | 'dashboard' | 'projects' | 'project-detail' | 'tasks' | 'messages' | 'updates'
+  | 'erp' | 'warehouse' | 'inventory' | 'dashboard' | 'projects' | 'project-detail' | 'tasks' | 'messages' | 'updates'
   | 'actions' | 'decisions' | 'octo-inbox'
   | 'rfis' | 'submittals' | 'documents'
   | 'ncrs' | 'inspections' | 'commissioning' | 'handover' | 'progress'
@@ -619,6 +620,7 @@ function AppShell() {
       case 'sites': return <SitesPage navigate={navigate} />;
       case 'site-detail': return <SiteDetailPage siteId={pageParam} navigate={navigate} />;
       case 'site-control': return <SiteControlPage siteId={pageParam} navigate={navigate} />;
+      case 'erp': return role === 'Admin' ? <ErpWorkspace project={projects.find(p=>p.id===selectedProject)}/> : null;
       case 'warehouse': return ['Admin','ProjectManager','CommercialManager'].includes(role) ? <Warehouse projects={projects} selected={selectedProject}/> : null;
       case 'workers': return <WorkersPage key={selectedProject} navigate={navigate} />;
       case 'worker-profile': return <WorkerProfilePage workerId={pageParam} navigate={navigate} />;

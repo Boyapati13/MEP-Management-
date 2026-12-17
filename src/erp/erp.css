@@ -1,0 +1,472 @@
+.fh-erp {
+  --bg: #f4f6fa;
+  --card: white;
+  --ink: #17243b;
+  --muted: #596b81;
+  --border: #dee5ee;
+  --accent: #2655cf;
+  --tint: #e6eeff;
+  --hover: #f1f5fb;
+  color: var(--ink);
+  background: var(--bg);
+  font:
+    14px/1.5 Inter,
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.fh-erp.night {
+  color-scheme: dark;
+  --bg: #101624;
+  --card: #182233;
+  --ink: #eff5ff;
+  --muted: #a9b8cb;
+  --border: #314159;
+  --tint: #1d365b;
+  --accent: #93bcff;
+  --hover: #243149;
+}
+.fh-erp {
+  button,
+  summary,
+  select {
+    cursor: pointer;
+  }
+  button,
+  summary,
+  .line,
+  .tools,
+  header,
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  button {
+    transition:
+      background 0.16s,
+      color 0.16s;
+  }
+  button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  summary:focus-visible {
+    outline: 3px solid #6c93ff;
+    outline-offset: 2px;
+  }
+  dialog {
+    width: min(420px, 94vw);
+    padding: 30px;
+    border-radius: 20px;
+    background: var(--card);
+    color: var(--ink);
+    box-shadow: 0 24px 80px #06112930;
+  }
+  form label {
+    display: grid;
+    font-size: 13px;
+    font-weight: 550;
+    gap: 6px;
+    margin: 17px 0;
+  }
+  input,
+  select,
+  .tools button,
+  summary {
+    border: 1px solid var(--border);
+    background: var(--card);
+    border-radius: 8px;
+    min-width: 0;
+    padding: 9px 12px;
+    color: var(--ink);
+  }
+  button[data-slot] {
+    background: #2957d7;
+    color: white;
+    height: 39px;
+    padding: 0 16px;
+    border-radius: 9px;
+    font-weight: 600;
+  }
+  button[data-slot]:hover {
+    background: #1d45bd;
+  }
+  form button[data-slot] {
+    width: 100%;
+    margin-top: 16px;
+  }
+  h1 {
+    font-size: 29px;
+    font-weight: 680;
+    letter-spacing: -1px;
+  }
+  h2 {
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.35px;
+  }
+  small,
+  footer,
+  p {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  small {
+    display: block;
+  }
+  footer {
+    margin-top: 28px;
+  }
+  header {
+    height: 68px;
+    padding: 0 3vw;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    gap: 18px;
+  }
+  header select {
+    font-weight: 600;
+    border: 0;
+    max-width: 28vw;
+  }
+  header .find {
+    margin-left: auto;
+    color: var(--muted);
+    padding: 7px 10px;
+    background: var(--bg);
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  kbd {
+    margin-left: 36px;
+    font-size: 11px;
+  }
+  .avatar {
+    background: var(--tint);
+    color: var(--accent);
+    border-radius: 50%;
+    padding: 7px 12px;
+  }
+  article {
+    max-width: 1480px;
+    padding: 32px 3.3vw;
+    margin: auto;
+  }
+  .line,
+  .recent {
+    justify-content: space-between;
+  }
+  .line {
+    flex-wrap: wrap;
+  }
+  article > .line {
+    margin-bottom: 24px;
+  }
+  .stats,
+  .grid2,
+  .board {
+    display: grid;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .stats {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  }
+  .grid2 {
+    grid-template-columns: 1.25fr 1fr;
+  }
+  .panel,
+  .table {
+    background: var(--card);
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    min-width: 0;
+    box-shadow: 0 2px 4px #11284a04;
+    overflow-wrap: anywhere;
+  }
+  .stats button {
+    display: block;
+    text-align: left;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .stats b {
+    font-size: 24px;
+    display: block;
+    margin-top: 8px;
+    color: var(--ink);
+    letter-spacing: -0.8px;
+  }
+  .stats button:hover,
+  .tools button:hover,
+  .recent:hover {
+    background: var(--hover);
+  }
+  .bar {
+    width: 100%;
+    display: block;
+    padding: 10px 0;
+    margin-top: 10px;
+  }
+  .bar i,
+  .bar em {
+    display: block;
+    height: 10px;
+    border-radius: 8px;
+    background: var(--tint);
+    margin-top: 7px;
+  }
+  .bar em {
+    background: #4876ed;
+  }
+  .bar:nth-of-type(even) em {
+    background: #13a995;
+  }
+  .bar:hover {
+    color: var(--accent);
+  }
+  .recent {
+    width: 100%;
+    padding: 13px 2px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  .recent:last-child {
+    border: 0;
+  }
+  .tools {
+    margin: 14px 0;
+    flex-wrap: wrap;
+  }
+  .tools input[type="search"] {
+    flex: 1;
+  }
+  .tools button,
+  summary {
+    font-size: 13px;
+    font-weight: 530;
+  }
+  details {
+    position: relative;
+  }
+  .pop {
+    position: absolute;
+    right: 0;
+    top: 44px;
+    background: var(--card);
+    padding: 15px;
+    z-index: 3;
+    box-shadow: 0 12px 40px #08163022;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    min-width: 180px;
+  }
+  .pop label {
+    display: flex;
+    gap: 10px;
+    padding: 6px;
+  }
+  .table {
+    overflow: auto;
+    padding: 0;
+  }
+  table {
+    width: 100%;
+    text-align: left;
+    white-space: nowrap;
+  }
+  td,
+  th {
+    padding: 15px 19px;
+    font-size: 13px;
+    border-bottom: 1px solid var(--border);
+  }
+  th {
+    background: var(--hover);
+    color: var(--muted);
+  }
+  td:first-child {
+    font-weight: 600;
+  }
+  tbody tr:hover {
+    background: var(--hover);
+  }
+  .tag {
+    color: var(--accent);
+    background: var(--tint);
+    border-radius: 6px;
+    padding: 4px 8px;
+    text-transform: capitalize;
+  }
+  .board {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(230px, 1fr);
+    overflow: auto;
+  }
+  .board section {
+    border-top: 3px solid #6489ea;
+    padding: 12px 0;
+    min-height: 300px;
+  }
+  .board section:last-child {
+    border-color: #14ae99;
+  }
+  .board .panel {
+    margin-top: 14px;
+    cursor: grab;
+    padding: 16px;
+  }
+  .board strong {
+    display: block;
+    margin: 20px 0 6px;
+  }
+  .board select {
+    margin-top: 10px;
+    width: 100%;
+    font-size: 12px;
+  }
+  dialog {
+    margin: auto;
+    max-height: 90dvh;
+    overflow: auto;
+  }
+  dialog[open] {
+    animation: fh-erp-enter 0.14s ease-out;
+  }
+  dialog::backdrop,
+  .shade {
+    background: #05132b66;
+    backdrop-filter: blur(3px);
+  }
+  dialog > input {
+    width: 100%;
+    margin-top: 16px;
+  }
+  [role="alert"] {
+    padding: 12px;
+    background: #ffeae8;
+    color: #8f2f28;
+    border-radius: 8px;
+    margin: 10px 0;
+  }
+  [role="status"] {
+    color: var(--accent);
+    padding-bottom: 10px;
+  }
+  @keyframes fh-erp-enter {
+    from {
+      transform: translateY(6px);
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+  @media (max-width: 800px) {
+    .grid2 {
+      grid-template-columns: 1fr;
+    }
+    header {
+      gap: 12px;
+      height: 60px;
+    }
+    header select {
+      padding: 3px;
+      max-width: 36vw;
+    }
+    header span,
+    kbd,
+    .avatar {
+      display: none;
+    }
+    .stats {
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+    }
+    .stats b {
+      font-size: 18px;
+    }
+    .panel {
+      padding: 14px;
+    }
+    article {
+      padding: 22px 15px;
+    }
+    .tools input[type="search"] {
+      min-width: 125px;
+    }
+    h1 {
+      font-size: 24px;
+    }
+    .pop {
+      right: -10px;
+    }
+    input,
+    select {
+      font-size: 16px;
+    }
+  }
+  .calendar-scroll {
+    overflow: auto;
+    margin-top: 16px;
+  }
+  .calendar {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(104px, 1fr));
+    min-width: 730px;
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+  }
+  .calendar section,
+  .calendar small {
+    background: var(--card);
+    padding: 7px;
+  }
+  .calendar section {
+    min-height: 84px;
+  }
+  .calendar .outside {
+    background: var(--bg);
+    color: var(--muted);
+  }
+  .calendar button,
+  .timeline button {
+    display: block;
+    text-align: left;
+    background: var(--tint);
+    border-radius: 5px;
+    font-size: 12px;
+    width: 100%;
+    margin-top: 5px;
+    padding: 5px;
+    overflow-wrap: anywhere;
+  }
+  .calendar button span,
+  .timeline button span {
+    display: block;
+    font-size: 10px;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .timeline > div {
+    display: grid;
+    grid-template-columns: 105px 1fr;
+    align-items: center;
+    margin-top: 8px;
+  }
+
+  header select {
+    max-width: 44vw;
+  }
+}
