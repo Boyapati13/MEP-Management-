@@ -5,7 +5,7 @@ import {
   RotateCcw, Sliders, MessageSquare, Search, Command, ArrowUpRight, Bell, WifiOff
 } from 'lucide-react';
 import {
-  DOMAINS, ROUTE_ITEMS, NavigationDomain
+  DOMAINS, ROUTE_ITEMS as routesCatalog, NavigationDomain
 } from '../app/routes';
 import { AppearanceModal, AppearanceSettings } from '../components/AppearanceModal';
 import { api } from '../api';
@@ -230,6 +230,7 @@ export function InternalLayout({
   }, [activeDomain, activeRoute]);
 
   const role = user?.role || 'Worker';
+  const ROUTE_ITEMS = useMemo(() => routesCatalog.filter(r => r.id !== 'erp' || user?.erp_enabled === true), [user?.erp_enabled]);
   const visibleDomains = DOMAINS.filter(
     (d) => ROUTE_ITEMS.some(r => r.domain === d.id && (!r.allowedRoles || r.allowedRoles.includes(role)))
   );
@@ -243,7 +244,7 @@ export function InternalLayout({
       const dom = DOMAINS.find(d => d.id === r.domain);
       return { ...r, domainLabel: dom?.label || r.domain };
     });
-  }, [role]);
+  }, [role, ROUTE_ITEMS]);
 
   const filteredCommandRoutes = useMemo(() => {
     if (!commandQuery.trim()) return allAccessibleRoutes;

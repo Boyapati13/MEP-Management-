@@ -1,3 +1,4 @@
+import { erpEnabled } from "../routes/erp";
 import { Express } from "express";
 import crypto from "crypto";
 import multer from "multer";
@@ -87,6 +88,7 @@ export function registerAuthController(app: Express): void {
     const userPayload = {
       id: user.id,
       user_id: user.id,
+      erp_enabled: user.role === "Admin" && erpEnabled(user.id, user.company_id),
       username: user.username,
       name: user.name,
       role: user.role,
@@ -255,6 +257,7 @@ export function registerAuthController(app: Express): void {
       res.json({
         token,
         user_id: user.id,
+      erp_enabled: user.role === "Admin" && erpEnabled(user.id, user.company_id),
         name: user.name,
         role: user.role,
         email: user.email || verifiedIdentity.email || "",
@@ -289,6 +292,7 @@ export function registerAuthController(app: Express): void {
       id: user.user_id,
       user_id: user.user_id,
       username: uname,
+      erp_enabled: user.role === "Admin" && erpEnabled(user.user_id, uRow?.company_id),
       name: user.name,
       role: user.role,
       email: uRow?.email || "",

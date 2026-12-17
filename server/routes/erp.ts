@@ -31,6 +31,40 @@ interface Binding {
   key: string;
 }
 
+function erpBinding(uid: string, org?: string) {
+  if (!org || !process.env.ODOO_URL || !process.env.ORBIT_DATABASE) return;
+  try {
+    const users: Binding[] = JSON.parse(process.env.FIELDHUB_ERP_USERS || "[]");
+    const matches = users.filter(
+      (b) => b.user === uid && b.organisation === org,
+    );
+    const binding = matches[0];
+    if (
+      matches.length !== 1 ||
+      !binding.key ||
+      !Number.isInteger(binding.actor) ||
+      binding.actor <= 1 ||
+      !Number.isInteger(binding.company) ||
+      binding.company < 1 ||
+      users.some(
+        (b) =>
+          b !== binding &&
+          (b.actor === binding.actor ||
+            b.key === binding.key ||
+            b.organisation !== org),
+      )
+    )
+      return;
+    return binding;
+  } catch {
+    return;
+  }
+}
+
+export function erpEnabled(uid: string, org?: string) {
+  return Boolean(erpBinding(uid, org));
+}
+
 export function registerErp(app: Express) {
   app.post("/api/erp/work", authRequired, async (req, res) => {
     res.set("Cache-Control", "no-store");
@@ -54,34 +88,14 @@ export function registerErp(app: Express) {
       ORBIT_DATABASE: database,
     } = process.env;
     if (!FIELDHUB_ERP_USERS || !ODOO_URL || !database)
-      return res
-        .status(503)
-        .json({
-          error:
-            "ERP is not connected. Ask your administrator to configure the private ERP service.",
-        });
+      return res.status(503).json({
+        error:
+          "ERP is not connected. Ask your administrator to configure the private ERP service.",
+      });
     try {
       const org = owner(req);
-      const users: Binding[] = JSON.parse(FIELDHUB_ERP_USERS);
-      const matches = users.filter(
-        (b) => b.user === user.user_id && b.organisation === org,
-      );
-      const binding = matches[0];
-      if (
-        matches.length !== 1 ||
-        !binding.key ||
-        !Number.isInteger(binding.actor) ||
-        binding.actor <= 1 ||
-        !Number.isInteger(binding.company) ||
-        binding.company < 1 ||
-        users.some(
-          (b) =>
-            b !== binding &&
-            (b.actor === binding.actor ||
-              b.key === binding.key ||
-              b.organisation !== org),
-        )
-      )
+      const binding = erpBinding(user.user_id, org);
+      if (!binding)
         return res
           .status(403)
           .json({ error: "No unique ERP account for this organisation" });
@@ -131,13 +145,11 @@ export function registerErp(app: Express) {
       const { result, error } = await response.json();
       if (error || !result) {
         const denied = /Access|Unauthorized/.test(error?.data?.name || "");
-        return res
-          .status(denied ? 403 : 422)
-          .json({
-            error: denied
-              ? "ERP access denied. Check account permissions."
-              : "ERP rejected this request. Check the values and current record status.",
-          });
+        return res.status(denied ? 403 : 422).json({
+          error: denied
+            ? "ERP access denied. Check account permissions."
+            : "ERP rejected this request. Check the values and current record status.",
+        });
       }
       if (action !== "read")
         writeAudit(
@@ -151,11 +163,9 @@ export function registerErp(app: Express) {
         );
       return res.json(result);
     } catch {
-      return res
-        .status(502)
-        .json({
-          error: "ERP service unavailable. Refresh before retrying a change.",
-        });
+      return res.status(502).json({
+        error: "ERP service unavailable. Refresh before retrying a change.",
+      });
     }
   });
 }

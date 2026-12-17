@@ -43,6 +43,7 @@ def server(users):
     env = dict(
         os.environ,
         NODE_ENV="production",
+        RAILWAY_SERVICE_ID="test",
         PORT="36339",
         MEP_DB_PATH=db,
         MEP_BOOTSTRAP_ADMIN_PASSWORD=password,
@@ -91,6 +92,7 @@ with tempfile.TemporaryDirectory() as temp:
     binding.update(user=user, organisation=org)
     with server([dict(binding, organisation="other")]) as admin:
         call("erp/work", {"action": "read"}, admin, 403)
+    assert Path(db + ".before-1.6.0").is_file()
     with server([dict(binding, actor=binding["actor"] + 999)]) as admin:
         call("erp/work", {"action": "read"}, admin, 403)
     with server([binding]) as admin:
@@ -199,8 +201,21 @@ with tempfile.TemporaryDirectory() as temp:
                 page.locator("#mep-login-password").press("Enter")
                 page.wait_for_timeout(1300)
 
+                page.locator("#sidebar-project-select").select_option(pid)
                 page.get_by_text("Commercial", exact=True).first.click()
                 page.get_by_text("Business ERP", exact=True).first.click()
+                page.get_by_label("ERP module").select_option("projects")
+                page.get_by_role("button", name="Link FieldHub project").click()
+                page.locator("dialog[open]").get_by_text(
+                    "Valletta HVAC", exact=True
+                ).wait_for()
+                page.locator("dialog[open] select[name=partner]").select_option(
+                    str(partner)
+                )
+                page.get_by_role("button", name="Save", exact=True).click()
+                page.locator("dialog[open]").wait_for(state="hidden")
+                page.get_by_text("Saved in Projects", exact=True).wait_for()
+                print("PASS repeat project link via FieldHub sidebar")
                 page.get_by_label("ERP module").select_option("customers")
                 page.get_by_text("New customer", exact=True).first.click()
                 name = "Dockyard " + secrets.token_hex(4)
@@ -215,6 +230,8 @@ with tempfile.TemporaryDirectory() as temp:
                 page.get_by_label("ERP module").select_option("customers")
                 page.set_viewport_size({"width": 390, "height": 840})
                 page.get_by_text(name, exact=True).first.wait_for()
-                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
                 print("PASS browser")
                 browser.close()
