@@ -26,6 +26,7 @@ const bundleRes = spawnSync(
     'server.ts',
     '--bundle',
     '--platform=node',
+    '--define:import.meta.url=__filename',
     '--format=cjs',
     '--external:fsevents',
     '--external:vite',
@@ -38,8 +39,7 @@ const bundleRes = spawnSync(
 );
 
 if (bundleRes.status !== 0) {
-  console.warn('Warning: Standalone bundle fallback to dist/server.cjs');
-  fs.copyFileSync(path.join(distDir, 'server.cjs'), path.join(distDir, 'server-standalone.cjs'));
+  throw new Error('Standalone server build failed');
 }
 
 // Create a single compressed archive (dist/app-bundle.json.gz) containing dist/ files needed at runtime
@@ -59,10 +59,35 @@ function collectFiles(dir, base = '') {
   return entries;
 }
 
+// PDF.js resolves canvas at runtime with createRequire. Ship both packages
+// beside the extracted server so local mode does not need an npm install.
+const nativeCanvas = process.platform === 'win32' ? 'canvas-win32-x64-msvc' : 'canvas-linux-x64-gnu';
+const canvasFiles = {};
+for (const name of ['canvas', nativeCanvas]) {
+  const relative = 'node_modules/@napi-rs/' + name;
+  Object.assign(canvasFiles, collectFiles(path.join(rootDir, relative), relative));
+}
 const payloadMap = {
+  ...canvasFiles,
   ...collectFiles(distDir, 'dist'),
   ...collectFiles(path.join(rootDir, 'migrations'), 'migrations'),
 };
+// Check the extracted payload outside the checkout's node_modules.
+const testDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'fieldhub-desktop-'));
+try {
+  for (const [file, value] of Object.entries(payloadMap)) {
+    const dest = path.join(testDir, file);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, Buffer.from(value, 'base64'));
+  }
+  const test = spawnSync(process.execPath, [path.join(rootDir, 'tests', 'test_panel_chat.mjs')], {
+    cwd: testDir, stdio: 'inherit', timeout: 120000,
+    env: { ...process.env, FIELDHUB_DESKTOP_LOCAL: '1', MEP_TEST_SERVER_ARTIFACT: 'dist/server-standalone.cjs' },
+  });
+  if (test.status !== 0) throw new Error('Extracted desktop server failed checks');
+} finally {
+  fs.rmSync(testDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+}
 const payloadJson = JSON.stringify({
   version,
   buildTime: new Date().toISOString(),
@@ -71,6 +96,7 @@ const payloadJson = JSON.stringify({
 const payloadGzPath = path.join(distDir, 'app-bundle.gz');
 fs.writeFileSync(payloadGzPath, zlib.gzipSync(Buffer.from(payloadJson, 'utf-8')));
 
+if (process.argv.includes('--bundle-only')) process.exit(0);
 console.log('3. Compiling native Windows Desktop executable (MEP-FieldHub-Windows.exe)...');
 const csSourcePath = path.join(distDir, 'MepFieldHubLauncher.cs');
 const csCode = `
@@ -144,18 +170,32 @@ namespace MepFieldHub
                     psi.CreateNoWindow = true;
                     psi.EnvironmentVariables["NODE_ENV"] = "production";
                     psi.EnvironmentVariables["PORT"] = "3000";
+                    psi.EnvironmentVariables["FIELDHUB_DESKTOP_LOCAL"] = "1";
+                    if (!File.Exists(Path.Combine(workDir, "mep_pm.db")) &&
+                        String.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEP_DB_PATH")) &&
+                        (Environment.GetEnvironmentVariable("MEP_BOOTSTRAP_ADMIN_PASSWORD") ?? "").Length < 12)
+                    {
+                        MessageBox.Show("First local start requires MEP_BOOTSTRAP_ADMIN_PASSWORD (at least 12 characters). The local database is separate from your hosted company.", "MEP FieldHub");
+                        return;
+                    }
                     serverProc = Process.Start(psi);
 
                     for (int i = 0; i < 25; i++)
                     {
                         if (IsServerHealthy(appUrl + "/api/health")) break;
+                        if (serverProc.HasExited) break;
                         Thread.Sleep(400);
+                    }
+                    if (!IsServerHealthy(appUrl + "/api/health"))
+                    {
+                        MessageBox.Show("The local server did not start. Check your Node.js installation and local data folder.", "MEP FieldHub");
+                        return;
                     }
                 }
                 catch (Exception ex)
                 {
                     MessageBox.Show(
-                        "Failed to start MEP FieldHub background server. Ensure Node.js 22+ is installed and on PATH.\\n\\nDetails: " + ex.Message,
+                        "Failed to start MEP FieldHub background server. Ensure 64-bit Node.js 22.16+ is installed and on PATH.\\n\\nDetails: " + ex.Message,
                         "MEP FieldHub Enterprise ERP",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Error
