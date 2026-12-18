@@ -1,3 +1,4 @@
+import {MaterialReturns} from './MaterialReturns';
 import {exportFormalDocumentPdf} from '../utils/printDocument';
 import {exportSheet,stockSheet} from '../utils/sheets';
 import {stockGap} from '../workPriorities';
@@ -256,7 +257,7 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
   const [transfer,setTransfer]=useState('');
   function showOrder(row:any){
     setTransfer('');setJob(row.project_id);setTab('Job orders');setQuery('');
-    setTarget({order:row.order_id||row.id,receipt:row.receipt_id});
+    setTarget({order:row.order_id||row.id,receipt:row.receipt_id?.startsWith("RTN-")?undefined:row.receipt_id});
   }
   const version=useRef(0);
   const load=useCallback(async()=>{
@@ -336,7 +337,9 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
       <div className="store-row">
         {['Stock','Job orders','Postings','Replenishment'].map((name,i)=><button key={name} className="ops-tab" aria-pressed={tab===name}
           onClick={()=>{setTransfer('');setNotice('');setTab(name);setTarget(undefined);setQuery('');if(i===2)setJob('');else if(i===1)setJob(selected)}}>{name} · {[book.items.length,book.queue.length,book.journal.length,pendingStock.length][i]}</button>)}
+        <button className="ops-tab" aria-pressed={tab==='Returns'} onClick={()=>{setTab('Returns');setTarget(undefined);setTransfer('');setNotice('')}}>Returns</button>
       </div>
+      {tab==='Returns'&&<MaterialReturns changed={load}/>}
       {notice&&<p role="status">{notice}</p>}
       {tab==='Replenishment'&&<>
         <input aria-label="Search requests" placeholder="Material, SKU or supplier" className="w-full" value={query} onChange={e=>setQuery(e.target.value)}/>

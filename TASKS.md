@@ -46,3 +46,10 @@ See [installation and API notes](erp/README.md) and [real service tests](tests/e
 - [x] Warehouse acceptance reserves available units. Only quantities signed for by the assigned employee move into the selected project. Partial deliveries retain the same order number and separate receipt IDs.
 - [x] Record each issue and project receipt atomically. Match the project SKU, material and unit, preserve existing bin locations and average the cost. Block ambiguous SKUs and currency mismatches. No automatic currency conversion.
 - [x] Test partial receipts, rollback, duplicate rejection and a browser assignment. Existing historical receipts are not replayed. Reconcile past physical counts before considering historical imports.
+
+## Project returns to the main warehouse
+
+- [x] Inventory → Return to warehouse lets the project team choose a signed delivery, quantity and reason. A numbered RTN record and outbound movement remove that amount from site stock. The separate Return to site action continues to receive unused materials back from field crews.
+- [x] Warehouse → Returns lists transfers in transit. Confirm physical receipt to credit the main warehouse and reduce the originating job cost. Cancel only after confirming the goods are back on site. Cancellation restores site stock.
+- [x] Check access, match quantities to the original receipt and available stock, reject repeat submissions and test both directions in Chromium. Each dispatch covers one item from one receipt. A receipt can be returned in multiple parts.
+- [ ] Reconcile historical or manually imported stock without paired warehouse and site movement IDs before enabling returns for those records. No historical balances have been changed.

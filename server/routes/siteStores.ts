@@ -1,3 +1,4 @@
+import {registerMaterialReturns} from './materialReturns';
 import type { Express, Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db/connection';
@@ -63,7 +64,7 @@ function transferItems(pid:string,line:Line,org:string) {
 
 // Only called inside the signed receipt transaction, after the warehouse debit.
 function creditProject(pid:string,line:Line,qty:number,org:string,destination:string,
-  order:string,receipt:string,recipient:string,now:string) {
+  order:string,receipt:string,recipient:string,now:string,posting:string) {
   const {existing,item}=transferItems(pid,line,org);
   const cost=Number(item.unit_cost);
   const stockId=existing?String(existing.id):randomUUID();
@@ -78,7 +79,7 @@ function creditProject(pid:string,line:Line,qty:number,org:string,destination:st
       VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(stockId,pid,line.sku,line.material,item.category||'MEP Material',line.unit,destination,qty,cost,now,now);
   }
   db.prepare(`INSERT INTO stock_movements (id,project_id,inventory_item_id,movement_type,quantity,unit_cost,reference_no,notes,created_by,created_at)
-    VALUES(?,?,?,'IN_WAREHOUSE',?,?,?,?,?,?)`).run(randomUUID(),pid,stockId,qty,cost,order,
+    VALUES(?,?,?,'IN_WAREHOUSE',?,?,?,?,?,?)`).run(posting,pid,stockId,qty,cost,order,
       'Warehouse delivery · '+destination+' · Receipt '+receipt,recipient,now);
 }
 
@@ -274,11 +275,12 @@ export function registerStores(app:Express) {
     writeAudit(req.user!.user_id,'tasks',ids[0],req.params.pid,'crew_assignment',null,{worker,ids});
     res.json({count:ids.length});
   });
+  registerMaterialReturns(app);
   const costs='/api/projects/:pid/material-costs';
   app.get(costs,authRequired,(req,res)=>{
     const {pid,u,org}=scope(req);
     check(warehouse(u.role),'Commercial access required',403);
-    res.json(db.prepare(`SELECT l.id,l.posted,l.job_ref,l.quantity,l.currency,l.unit_cost,i.sku,i.material,i.unit,
+    res.json(db.prepare(`SELECT l.id,l.posted,l.job_ref,ROUND(l.quantity+COALESCE((SELECT SUM(r.quantity) FROM material_returns r WHERE r.issue=l.id AND r.state='Received'),0),3) quantity,l.currency,l.unit_cost,i.sku,i.material,i.unit,
       c.boq,b.item_number,c.updated FROM warehouse_ledger l JOIN warehouse_stock i ON i.id=l.item_id
       LEFT JOIN issue_cost_codes c ON c.posting=l.id LEFT JOIN boq_items b ON b.id=c.boq AND b.project_id=l.project_id
       WHERE l.project_id=? AND l.owner=? AND l.receipt_id IS NOT NULL AND l.quantity<0 ORDER BY l.posted DESC`).all(pid,org));
@@ -401,10 +403,11 @@ export function registerStores(app:Express) {
         const change=db.prepare(`UPDATE warehouse_stock SET current_stock=ROUND(current_stock-?,9),last_updated=?
           WHERE id=? AND owner=? AND ROUND(current_stock,9)>=?`).run(q.quantity,now,l.id,order.owner,q.quantity);
         check(change.changes===1,'Stock changed. Contact the warehouse.',409);
+        const posting=randomUUID();
         db.prepare(`INSERT INTO warehouse_ledger (id,owner,item_id,project_id,job_ref,order_id,receipt_id,quantity,unit_cost,currency,actor,posted)
           SELECT ?,owner,id,?,?,?,?,?,unit_cost,currency,?,? FROM warehouse_stock WHERE id=?`)
-          .run(randomUUID(),pid,order.job_ref,id,receipt,-q.quantity,u.user_id,now,l.id);
-        creditProject(pid,l,q.quantity,order.owner,order.destination,id,receipt,u.name,now);
+          .run(posting,pid,order.job_ref,id,receipt,-q.quantity,u.user_id,now,l.id);
+        creditProject(pid,l,q.quantity,order.owner,order.destination,id,receipt,u.name,now,posting);
         l.received=round(l.received+q.quantity);
         db.prepare('UPDATE site_reservations SET quantity=? WHERE order_id=? AND item_id=?').run(round(l.requested-l.received),id,l.id);
       });

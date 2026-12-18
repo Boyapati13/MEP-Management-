@@ -377,8 +377,54 @@ with tempfile.TemporaryDirectory() as temp:
                     page.get_by_label("Receiving employee").select_option(worker)
                     page.get_by_role("button", name="Create transfer").click()
                     page.locator("summary").filter(has_text="WH-").first.wait_for()
-                    assert "WH-" in page.locator(".store-ticket summary").first.inner_text()
+                    assert (
+                        "WH-"
+                        in page.locator(".store-ticket summary").first.inner_text()
+                    )
                     print("PASS warehouse assignment and generated transfer number")
+                    with sqlite3.connect(db) as conn:
+                        order, lines = conn.execute(
+                            "SELECT id,lines FROM site_orders WHERE project_id=?",
+                            (pid,),
+                        ).fetchone()
+                    route = "projects/" + pid + "/store-orders/" + order + "/"
+                    call(route + "accept", dict(version=1), admin)
+                    receiver = call(
+                        "login", dict(username="receiver", password=password)
+                    )["token"]
+                    call(
+                        route + "receive",
+                        dict(
+                            version=2,
+                            quantities=[
+                                dict(
+                                    id=json.loads(lines)[0]["id"],
+                                    quantity=1,
+                                    checked=True,
+                                )
+                            ],
+                            signature=[[[1, 1], [43, 120], [100, 30]]],
+                        ),
+                        receiver,
+                    )
+                    page.on("dialog", lambda dialog: dialog.accept())
+                    page.get_by_text("Inventory", exact=True).first.click()
+                    page.get_by_label("Original warehouse delivery").select_option(
+                        index=1
+                    )
+                    page.get_by_label("Return quantity").fill("0.5")
+                    page.get_by_label("Return reason").fill("Surplus, unopened")
+                    page.get_by_role(
+                        "button", name="Send to warehouse", exact=True
+                    ).click()
+                    page.get_by_text("RTN-", exact=False).first.wait_for()
+                    page.get_by_text("Warehouse", exact=True).first.click()
+                    page.get_by_role("button", name="Returns", exact=True).click()
+                    page.get_by_role("button", name="Receive into warehouse").click()
+                    page.get_by_text(
+                        "Received into warehouse", exact=False
+                    ).first.wait_for()
+                    print("PASS project dispatch and warehouse confirmation in browser")
                 page.get_by_text("Business ERP", exact=True).first.click()
                 if native:
                     panel = page.locator(".posting")
