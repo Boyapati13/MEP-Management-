@@ -2150,6 +2150,7 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string; job:strin
                   <div>
                     <div className="font-semibold text-slate-900">{mv.material}</div>
                     <div className="text-[11px] text-slate-500">
+                      {mv.movement_type==='IN_WAREHOUSE' && <strong>{mv.reference_no} · {mv.created_by} · </strong>}
                       {mv.issued_to ? `To: ${mv.issued_to}` : mv.notes || mv.reference_no || mv.created_by}
                     </div>
                   </div>

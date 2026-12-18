@@ -39,3 +39,10 @@ See [installation and API notes](erp/README.md) and [real service tests](tests/e
 - [ ] Manufacturing still needs reusable bills of materials, work centres, routing, scheduling, labour and overhead costing, scrap, lot tracking and work in progress.
 - [ ] Payroll still needs approved time import, statutory Malta calculations and validation, correction runs, payslips, filings, payment controls and independent review. Use Talexio for official payroll.
 - [ ] Complete segregation of duties, restore testing and production approval. Existing ERP documents and warehouse movements are not back-posted. The journal includes only transactions recorded through the new controls.
+
+## Warehouse to project inventory
+
+- [x] Warehouse → Stock → Assign to project starts an order with the selected SKU. Choose a job, delivery location and receiving employee. Verify quantities and submit to get a WH-year-sequence number.
+- [x] Warehouse acceptance reserves available units. Only quantities signed for by the assigned employee move into the selected project. Partial deliveries retain the same order number and separate receipt IDs.
+- [x] Record each issue and project receipt atomically. Match the project SKU, material and unit, preserve existing bin locations and average the cost. Block ambiguous SKUs and currency mismatches. No automatic currency conversion.
+- [x] Test partial receipts, rollback, duplicate rejection and a browser assignment. Existing historical receipts are not replayed. Reconcile past physical counts before considering historical imports.

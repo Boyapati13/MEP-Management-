@@ -42,6 +42,46 @@ const valid=(n:unknown)=>typeof n==='number' && n>=0 && n<=1e9 && n===round(n);
 function clean(value:unknown) { return typeof value==='string'?value.trim().slice(0,200):''; }
 const base='/api/projects/:pid/store-orders';
 
+function transferItems(pid:string,line:Line,org:string) {
+  const item=db.prepare(`SELECT w.unit_cost,w.category,w.currency,p.currency AS project_currency
+    FROM warehouse_stock w JOIN projects p ON p.id=?
+    WHERE w.id=? AND w.owner=? AND w.sku=? AND w.unit=? AND w.material=?`)
+    .get(pid,line.id,org,line.sku,line.unit,line.material);
+  check(item && line.sku.trim(),'Warehouse material changed. Review the order.',409);
+  check(item.currency===item.project_currency,'Warehouse and project currencies must match before transfer',409);
+  const matches=db.prepare(`SELECT id,unit,material,current_stock,unit_cost FROM inventory_items
+    WHERE project_id=? AND trim(sku)=trim(?) COLLATE NOCASE LIMIT 2`).all(pid,line.sku);
+  check(matches.length<=1,'Resolve duplicate project SKU '+line.sku,409);
+  const existing=matches[0];
+  if(existing){
+    const same=(a:unknown,b:string)=>String(a).trim().toLowerCase()===b.trim().toLowerCase();
+    check(same(existing.unit,line.unit)&&same(existing.material,line.material),
+      'Project SKU '+line.sku+' has a different material or unit',409);
+  }
+  return {existing,item};
+}
+
+// Only called inside the signed receipt transaction, after the warehouse debit.
+function creditProject(pid:string,line:Line,qty:number,org:string,destination:string,
+  order:string,receipt:string,recipient:string,now:string) {
+  const {existing,item}=transferItems(pid,line,org);
+  const cost=Number(item.unit_cost);
+  const stockId=existing?String(existing.id):randomUUID();
+  if(existing){
+    const prior=Number(existing.current_stock);
+    check(prior>=0,'Check the project balance for '+line.sku,409);
+    const average=(prior*Number(existing.unit_cost)+qty*cost)/(prior+qty);
+    db.prepare('UPDATE inventory_items SET current_stock=ROUND(current_stock+?,9),unit_cost=?,last_updated=? WHERE project_id=? AND id=?')
+      .run(qty,average,now,pid,stockId);
+  }else{
+    db.prepare(`INSERT INTO inventory_items(id,project_id,sku,material,category,unit,storage_location,current_stock,unit_cost,last_updated,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(stockId,pid,line.sku,line.material,item.category||'MEP Material',line.unit,destination,qty,cost,now,now);
+  }
+  db.prepare(`INSERT INTO stock_movements (id,project_id,inventory_item_id,movement_type,quantity,unit_cost,reference_no,notes,created_by,created_at)
+    VALUES(?,?,?,'IN_WAREHOUSE',?,?,?,?,?,?)`).run(randomUUID(),pid,stockId,qty,cost,order,
+      'Warehouse delivery · '+destination+' · Receipt '+receipt,recipient,now);
+}
+
 export function registerStores(app:Express) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS warehouse_stock (
@@ -56,6 +96,7 @@ export function registerStores(app:Express) {
       actor TEXT NOT NULL, posted TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS ledger_by_company ON warehouse_ledger(owner,posted);
+    CREATE TABLE IF NOT EXISTS warehouse_transfer_numbers (number INTEGER PRIMARY KEY AUTOINCREMENT);
     CREATE TABLE IF NOT EXISTS site_orders (
       owner TEXT NOT NULL, job_ref TEXT NOT NULL,
       id TEXT PRIMARY KEY, project_id TEXT NOT NULL, destination TEXT NOT NULL,
@@ -280,7 +321,7 @@ export function registerStores(app:Express) {
   app.post(base,authRequired,(req,res)=>{
     const {pid,u,staff,org}=scope(req);
     const body=req.body||{};
-    const id=randomUUID(), now=new Date().toISOString();
+    const now=new Date().toISOString();
     const destination=clean(body.destination), receiver=staff?clean(body.receiver):u.user_id;
     check(destination && receiver,'Select a recipient and enter a delivery location');
     const person=db.prepare(`SELECT w.name FROM workers w JOIN users u ON w.user_id=u.id
@@ -296,8 +337,13 @@ export function registerStores(app:Express) {
       check(item,'Material unavailable');
       return {...item,requested:line.quantity,received:0};
     });
-    db.prepare(`INSERT INTO site_orders(owner,job_ref,id,project_id,destination,requester,requested_by,receiver,recipient,state,lines,created_at)
+    const id=transaction(()=>{
+      const seq=db.prepare('INSERT INTO warehouse_transfer_numbers DEFAULT VALUES').run().lastInsertRowid;
+      const id='WH-'+now.slice(0,4)+'-'+String(seq).padStart(6,'0');
+      db.prepare(`INSERT INTO site_orders(owner,job_ref,id,project_id,destination,requester,requested_by,receiver,recipient,state,lines,created_at)
       VALUES (?,?,?,?,?,?,?,?,?,'Requested',?,?)`).run(org,clean(body.job_ref)||pid,id,pid,destination,u.user_id,u.name,receiver,person.name,JSON.stringify(lines),now);
+      return id;
+    });
     writeAudit(u.user_id,'site_orders',id,pid,'requested',null,{receiver});
     res.status(201).json({id});
   });
@@ -315,6 +361,7 @@ export function registerStores(app:Express) {
         check(order.state==='Requested','Order already processed',409);
         const accept=action==='accept';
         if (accept) for (const l of lines) {
+          transferItems(pid,l,org);
           const item=db.prepare(`SELECT ROUND(current_stock-COALESCE((SELECT SUM(quantity) FROM site_reservations
             WHERE item_id=i.id),0),3) available FROM warehouse_stock i WHERE id=? AND owner=? AND unit IS ? AND material=?`)
             .get(l.id,org,l.unit,l.material);
@@ -357,6 +404,7 @@ export function registerStores(app:Express) {
         db.prepare(`INSERT INTO warehouse_ledger (id,owner,item_id,project_id,job_ref,order_id,receipt_id,quantity,unit_cost,currency,actor,posted)
           SELECT ?,owner,id,?,?,?,?,?,unit_cost,currency,?,? FROM warehouse_stock WHERE id=?`)
           .run(randomUUID(),pid,order.job_ref,id,receipt,-q.quantity,u.user_id,now,l.id);
+        creditProject(pid,l,q.quantity,order.owner,order.destination,id,receipt,u.name,now);
         l.received=round(l.received+q.quantity);
         db.prepare('UPDATE site_reservations SET quantity=? WHERE order_id=? AND item_id=?').run(round(l.requested-l.received),id,l.id);
       });

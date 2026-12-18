@@ -352,6 +352,33 @@ with tempfile.TemporaryDirectory() as temp:
 
                 page.locator("#sidebar-project-select").select_option(pid)
                 page.get_by_text("Commercial", exact=True).first.click()
+                if native:
+                    worker = call(
+                        "users",
+                        dict(
+                            username="receiver",
+                            name="Receiver",
+                            role="Worker",
+                            company_id=org,
+                            password=password,
+                            project_ids=[pid],
+                        ),
+                        admin,
+                    )["id"]
+                    with sqlite3.connect(db) as conn:
+                        conn.execute(
+                            "UPDATE workers SET user_id=?,project_id=? WHERE id='w1'",
+                            (worker, pid),
+                        )
+                    page.get_by_text("Warehouse", exact=True).first.click()
+                    page.get_by_role("button", name="Assign to project").first.click()
+                    page.get_by_label("Job", exact=True).select_option(pid)
+                    page.get_by_label("Delivery location").fill("Level 3")
+                    page.get_by_label("Receiving employee").select_option(worker)
+                    page.get_by_role("button", name="Create transfer").click()
+                    page.locator("summary").filter(has_text="WH-").first.wait_for()
+                    assert "WH-" in page.locator(".store-ticket summary").first.inner_text()
+                    print("PASS warehouse assignment and generated transfer number")
                 page.get_by_text("Business ERP", exact=True).first.click()
                 if native:
                     panel = page.locator(".posting")
