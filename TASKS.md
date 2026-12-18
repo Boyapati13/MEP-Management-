@@ -28,3 +28,14 @@ Keep one existing FieldHub shell. Use a private engine behind Express with a sco
 - [ ] Finish the wider SaaS work including onboarding, entitlements, billing, SSO, assistant permissions, remaining ERP modules and security and licence review. No production approval is implied by these tests.
 
 See [installation and API notes](erp/README.md) and [real service tests](tests/erp_integration.py).
+
+## Native finance, manufacturing and payroll development
+
+- [x] Company administrators can post native EUR invoices and bills, record partial or final payments, inspect double-entry lines and export a trial balance.
+- [x] Complete a batch from multiple component quantities, protect reservations, update weighted material cost and create the warehouse and financial entries in one SQLite transaction.
+- [x] Preview monthly pay from hours, rates and manual adjustments, require a matching review before posting, prevent duplicate worker-month postings and export an employee breakdown.
+- [x] Run build, typecheck, FieldHub regression tests, native API tests and Chromium checks using disposable records.
+- [ ] Accounting still needs opening balances, corrections and credit notes, configurable chart, bank reconciliation, statutory reporting, tax review, period locks and multi-currency accounting.
+- [ ] Manufacturing still needs reusable bills of materials, work centres, routing, scheduling, labour and overhead costing, scrap, lot tracking and work in progress.
+- [ ] Payroll still needs approved time import, statutory Malta calculations and validation, correction runs, payslips, filings, payment controls and independent review. Use Talexio for official payroll.
+- [ ] Complete segregation of duties, restore testing and production approval. Existing ERP documents and warehouse movements are not back-posted. The journal includes only transactions recorded through the new controls.

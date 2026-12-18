@@ -247,6 +247,94 @@ with tempfile.TemporaryDirectory() as temp:
         print(
             "PASS opportunity, order, invoice, duplicate rejection, purchasing, CSV and XLSX"
         )
+        if native:
+            import sqlite3
+
+            def entry(action, status=200, token=admin, **fields):
+                return call(
+                    "erp/postings",
+                    dict(action=action, confirmed=True, **fields),
+                    token,
+                    status,
+                )
+
+            entry("read", 403, client)
+            entry("post", 403, other_token, id=str(invoice))
+            entry("post", id=str(invoice))
+            entry("post", 409, id=str(invoice))
+            entry("settle", id=str(invoice), ref="bank1", amount="100.00")
+            entry("settle", 409, id=str(invoice), ref="bank1", amount="100.00")
+            entry("settle", 409, id=str(invoice), ref="bank2", amount="1221.61")
+            entry("settle", id=str(invoice), ref="bank2", amount="1221.60")
+            assert work("read")["views"]["invoices"][0]["state"] == "paid"
+            bill = work("bills", dict(partner=vendor, **line))["id"]
+            entry("post", id=str(bill))
+            with sqlite3.connect(db) as conn:
+                conn.execute(
+                    "INSERT INTO workers(id,name,company_id,status) VALUES('w1','Team member',?,'Active')",
+                    (org,),
+                )
+                for sku, qty, cost in [("IN1", 10, 3), ("IN2", 5, 4), ("OUT", 0, 0)]:
+                    conn.execute(
+                        "INSERT INTO warehouse_stock(id,owner,sku,material,unit,current_stock,unit_cost) VALUES(?,?,?,?,'pc',?,?)",
+                        (sku, org, sku, sku, qty, cost),
+                    )
+            batch = dict(
+                ref="m1",
+                output="OUT",
+                quantity="2",
+                inputs=[dict(id="IN1", quantity="2"), dict(id="IN2", quantity="1")],
+            )
+            entry(
+                "production",
+                409,
+                **dict(
+                    batch, inputs=[batch["inputs"][0], dict(id="IN2", quantity="6")]
+                ),
+            )
+            with sqlite3.connect(db) as conn:
+                conn.execute("INSERT INTO site_reservations VALUES ('site-1','IN2',5)")
+            entry("production", 409, **batch)
+            with sqlite3.connect(db) as conn:
+                conn.execute("DELETE FROM site_reservations WHERE order_id='site-1'")
+            entry("production", **batch)
+            entry("production", 409, **batch)
+            with sqlite3.connect(db) as conn:
+                assert conn.execute(
+                    "SELECT id,current_stock,unit_cost FROM warehouse_stock WHERE owner=? ORDER BY id",
+                    (org,),
+                ).fetchall() == [("IN1", 8, 3), ("IN2", 4, 4), ("OUT", 2, 5)]
+                assert (
+                    conn.execute(
+                        "SELECT count(*) FROM warehouse_ledger WHERE owner=?", (org,)
+                    ).fetchone()[0]
+                    == 3
+                )
+            payroll = dict(
+                worker="w1",
+                period="2026-11",
+                hours="160",
+                rate="10",
+                overtime="4",
+                extraRate="15",
+                bonus="40",
+                tax="150",
+                social="120",
+                employer="130",
+            )
+            pay = entry("preview", **payroll)["pay"]
+            assert pay["gross"] == 170000 and pay["net"] == 143000
+            payroll["review"] = json.dumps(pay, separators=(",", ":"))
+            entry("payroll", 409, **dict(payroll, bonus="90"))
+            entry("payroll", **payroll)
+            entry("payroll", 409, **payroll)
+            ledger = entry("read")
+            assert sum(r["balance"] for r in ledger["trial"]) == 0
+            assert len(ledger["entries"]) == 6
+            assert not entry("read", token=other_token)["entries"]
+            print(
+                "PASS posting, settlement, stock rollback, payroll preview and isolation"
+            )
         if os.getenv("ERP_CHROME"):
             from playwright.sync_api import sync_playwright
 
@@ -266,6 +354,27 @@ with tempfile.TemporaryDirectory() as temp:
                 page.get_by_text("Commercial", exact=True).first.click()
                 page.get_by_text("Business ERP", exact=True).first.click()
                 if native:
+                    panel = page.locator(".posting")
+                    panel.get_by_text("Trial balance · EUR").wait_for()
+                    with page.expect_download() as downloaded:
+                        panel.get_by_text("Export balance to Excel").click()
+                    assert downloaded.value.path().read_bytes().startswith(b"PK")
+                    panel.get_by_text("Payroll", exact=True).click()
+                    panel.locator("select[name=worker]").select_option("w1")
+                    panel.get_by_label("Month").fill("2026-12")
+                    panel.get_by_label("Regular hours").fill("10")
+                    panel.get_by_label("Hourly rate").fill("12")
+                    panel.get_by_text("Review pay").click()
+                    panel.get_by_text("Post payroll", exact=True).wait_for()
+                    panel.get_by_text("Manufacturing", exact=True).click()
+                    panel.get_by_text("Add component").click()
+                    assert panel.locator("select[name=component]").count() == 2
+                    panel.get_by_text("Journal", exact=True).click()
+                    panel.get_by_text("BUILD/M1", exact=False).first.wait_for()
+                    panel.locator("summary").filter(has_text="PAY/2026-11").click()
+                    with page.expect_download() as downloaded:
+                        panel.get_by_text("Export pay breakdown").click()
+                    assert downloaded.value.path().read_bytes().startswith(b"PK")
                     page.get_by_label("ERP module").select_option("invoices")
                     page.get_by_text(
                         "INV-DRAFT-" + str(invoice), exact=True

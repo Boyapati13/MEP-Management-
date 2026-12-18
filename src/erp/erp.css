@@ -470,3 +470,12 @@
     max-width: 44vw;
   }
 }
+.fh-erp .posting {margin-bottom:20px;min-width:0}
+.fh-erp .posting .tools {display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.fh-erp .posting label {margin:6px 0;max-width:100%}
+.fh-erp .posting input,.fh-erp .posting select {width:min(230px,100%);min-width:0}
+.fh-erp .posting [aria-pressed=true] {background:var(--tint);color:var(--accent)}
+.fh-erp .posting h2 {margin:16px 0 8px}
+.fh-erp .posting form,.fh-erp .posting details {padding:12px 0;border-top:1px solid var(--border)}
+.fh-erp .posting-scroll {overflow:auto}
+.fh-erp .posting details {position:static}

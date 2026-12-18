@@ -68,3 +68,14 @@ POST /api/erp/work takes a FieldHub session bearer token and JSON containing act
 Run npm ci, npm run lint, npm run build and node tests/test_panel_chat.mjs from the repository root. To exercise the real bridge against a disposable Malta database with sales manager permissions, export ODOO_URL, ORBIT_DATABASE and ERP_TEST_BINDING (one JSON binding object). Set ERP_CHROME to a Chromium executable for the optional Playwright check. Run python tests/erp_integration.py. This test creates ERP records and confirms a sale. Never target a real tenant.
 
 The engine pins the upstream Community revision in ODOO_REVISION. The bridge is LGPL-3. See legal for upstream notices, licence and requirements. FieldHub dependencies remain in the root lockfile. No Enterprise code or standalone Orbit frontend dependencies are needed.
+
+## Native company posting controls (development)
+
+Open Commercial → Business ERP → Overview with a company-linked administrator. The controls are hidden for personal and external-engine workspaces. Use a disposable company for evaluation. Posting is immediate after confirmation. Corrections and reversals are not yet supported.
+
+- **Accounts** posts draft EUR invoices and bills to a fixed internal journal. Enter a unique bank reference to record a payment already made, including a partial payment. The trial balance covers this journal only. It excludes historical opening balances and other FieldHub ledgers.
+- **Manufacturing** takes a unique batch reference, an existing finished SKU and total quantities of existing component SKUs. The posting consumes available stock and receives the output at component cost. The receipt updates the weighted unit cost. Enter quantities in each SKU’s own unit. Labour and overhead are excluded.
+- **Payroll** accepts regular and overtime hours and rates, other earnings, tax withheld and employee and employer contributions in EUR. Use reviewed Talexio values. Check the preview and post once per employee per calendar month. The posting creates internal liabilities only.
+- **Journal** shows the last 200 postings. Expand a payroll entry to download its confidential Excel breakdown. It is not a statutory payslip.
+
+POST /api/erp/postings accepts an authenticated JSON request with action read, preview, payroll, production, post or settle. Writes require confirmed=true. Payroll also requires the serialized preview. The server derives company and operator from the session. Journal amounts are integer cents. Posting tables are created additively on native startup. Test with python tests/erp_integration.py after building. Set ERP_CHROME to run the browser checks as well.

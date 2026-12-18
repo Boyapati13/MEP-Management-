@@ -1,4 +1,5 @@
 "use client";
+import {Postings} from "./Postings";
 import { Calendar } from "./calendar";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -477,6 +478,7 @@ export default function ErpWorkspace({
           {notice && <p role="status">{notice}</p>}
           {view === "home" ? (
             <>
+              {db.native && !db.personal && <Postings refresh={()=>read()} />}
               <div className="stats">
                 {stats
                   .filter(([k]) => v[k] && !pref.includes(k))

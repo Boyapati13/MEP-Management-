@@ -1,3 +1,4 @@
+import {registerPostings} from './postings';
 import type { Express } from "express";
 import { db } from "../db/connection";
 import { authRequired, hasProjectAccess } from "../middleware/auth";
@@ -75,7 +76,7 @@ export function erpEnabled(uid: string, org?: string) {
 }
 
 export function registerErp(app: Express) {
-  if (nativeMode()) initBusiness();
+  if (nativeMode()) { initBusiness(); registerPostings(app); }
   app.post("/api/erp/work", authRequired, async (req, res) => {
     res.set("Cache-Control", "no-store");
     const user = req.user!;
