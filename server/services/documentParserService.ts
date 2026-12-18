@@ -251,13 +251,19 @@ export async function extractDocumentText(attachmentData: string, attachmentName
     }
     // 2. PDF (.pdf) extraction
     if (mimeType === "application/pdf" || nameLower.endsWith(".pdf")) {
+      // Large mislabeled uploads must not enter PDF recovery or the plain-text fallback.
+      if (buffer.length > 1024 * 1024 && !buffer.subarray(0, 1024).includes("%PDF-")) {
+        return { kind: "unsupported", reason: "Missing PDF header. Check the original file." };
+      }
+      const parser = new PDFParse({ data: buffer });
       try {
-        const parser = new PDFParse({ data: buffer });
         const result = await parser.getText();
         if (result.text && result.text.trim().length > 0) {
           return { kind: "text", text: result.text };
         }
-      } catch {}
+      } catch {} finally {
+        await parser.destroy().catch(() => {});
+      }
       // Fallback for lightweight or text-stream PDFs where raw text operators (Tj / TJ) are present
       const rawPdfStr = buffer.toString("latin1");
       const tjMatches = rawPdfStr.match(/\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj/g) || [];

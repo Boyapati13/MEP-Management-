@@ -1,18 +1,10 @@
-import { Express, Request, Response } from "express";
+import { erpEnabled } from "../routes/erp";
+import { Express } from "express";
 import crypto from "crypto";
 import multer from "multer";
-import { GoogleGenAI } from "@google/genai";
 import { version as appVersion } from "../../package.json";
-import { MEP_REFERENCE_KNOWLEDGE, MEP_DEFECT_PATTERNS, suggestFixFallback } from "../../mep_brain";
-import { db, rowToDict } from "../db/connection";
-import {
-  SESSION_LIFETIME_MS,
-  ROLE_DEFINITIONS,
-  ROLE_PERMS,
-  TABLE_CONFIG,
-  VALID_TRANSITIONS,
-  NOTIFY_WORTHY_STATUSES,
-} from "../config/constants";
+import { db } from "../db/connection";
+import { SESSION_LIFETIME_MS, ROLE_PERMS } from "../config/constants";
 import {
   hashPassword,
   verifyPassword,
@@ -20,68 +12,8 @@ import {
   recordLoginFailure,
   clearLoginFailures,
 } from "../middleware/rateLimit";
-import {
-  AuthenticatedUser,
-  authRequired,
-  getCurrentUser,
-  canAccessProject,
-  hasProjectAccess,
-  canAccessCompany,
-  canAccessWorkPackage,
-  projectScopeSql,
-  canView,
-  canEdit,
-  canDelete,
-  canPerformAction,
-  externalRecordDto,
-  canAccessRecord,
-} from "../middleware/auth";
-import { auditSafeValue, writeAudit, createNotification, broadcastRealtimeEvent } from "../services/auditService";
-import {
-  normaliseHeader,
-  extractDocumentText,
-  parseImportNumber,
-  normaliseProjectDateCandidate,
-  fallbackProjectSetupSuggestions,
-} from "../services/documentParserService";
-import {
-  haversineDistance,
-  geofenceStatus,
-  getWorkerPrincipal,
-  getActiveWorkerAssignment,
-  canAccessWorker,
-  canAccessSite,
-  canAccessAttendance,
-  canAccessSiteInstruction,
-  canAccessPayroll,
-  safeTimeZone,
-  zonedParts,
-  addIsoDays,
-  weekdayNumber,
-  parseWorkingDays,
-  getWorkerShift,
-  resolveWorkDateForPunch,
-  isPublicHoliday,
-  scheduledWorkingDay,
-  attendanceStatusForRecord,
-  recalculateAttendanceRecord,
-  calculateDailyAttendanceStatus,
-  chargeableLeaveDays,
-} from "../services/workforceService";
-import { registerWorkPackageRoutes } from "../routes/workPackageRoutes";
-import { registerProcurementRoutes } from "../routes/procurementRoutes";
-import { registerRiskRoutes } from "../routes/riskRoutes";
-import { registerOctoRoutes } from "../routes/octoRoutes";
-import { registerTaskRoutes } from "../routes/taskRoutes";
-import { registerProgressRoutes } from "../routes/progressRoutes";
-import { getNextSequence } from "../services/referenceSequence";
-import { syncProcurementTaskBlocker } from "../services/blockerService";
-import { calculateRiskScore } from "../services/riskService";
-import {
-  extractContractorDocumentIntelligence,
-  applyContractorIntelligenceAndVerify,
-  normalizeDate,
-} from "../services/contractorDocIntelligence";
+import { authRequired } from "../middleware/auth";
+import { writeAudit, broadcastRealtimeEvent } from "../services/auditService";
 
 export function registerAuthController(app: Express): void {
   app.get("/api-config.js", (_req, res) => {
@@ -156,6 +88,7 @@ export function registerAuthController(app: Express): void {
     const userPayload = {
       id: user.id,
       user_id: user.id,
+      erp_enabled: user.role === "Admin" && erpEnabled(user.id, user.company_id),
       username: user.username,
       name: user.name,
       role: user.role,
@@ -324,6 +257,7 @@ export function registerAuthController(app: Express): void {
       res.json({
         token,
         user_id: user.id,
+      erp_enabled: user.role === "Admin" && erpEnabled(user.id, user.company_id),
         name: user.name,
         role: user.role,
         email: user.email || verifiedIdentity.email || "",
@@ -358,6 +292,7 @@ export function registerAuthController(app: Express): void {
       id: user.user_id,
       user_id: user.user_id,
       username: uname,
+      erp_enabled: user.role === "Admin" && erpEnabled(user.user_id, uRow?.company_id),
       name: user.name,
       role: user.role,
       email: uRow?.email || "",

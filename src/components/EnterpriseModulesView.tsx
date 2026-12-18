@@ -1,5 +1,8 @@
 import {EvidencePhoto} from './EvidencePhoto';
-import {exportSheet} from '../utils/sheets';
+import {DrawingLink} from './DrawingLink';
+import {Accounts} from './Accounts';
+import {ListUpload} from './ListUpload';
+import {stockSheet,exportSheet} from '../utils/sheets';
 import { JobOrders } from './SiteStores';
 /**
  * MEP FieldHub v1.5.0 — Unified React Domain Modules
@@ -124,7 +127,7 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
     case 'procurement':
       return <ProcurementWorkspace key={selectedProject} selectedProject={selectedProject} currency={currency} />;
     case 'inventory':
-      return activeProject ? <InventoryWarehouseWorkspace key={selectedProject} selectedProject={selectedProject} job={activeProject.code||activeProject.name} /> : <p>Select a job for site inventory.</p>;
+      return activeProject ? <InventoryWarehouseWorkspace manage={['Admin','CommercialManager','ProjectManager'].includes(user?.role)} key={selectedProject} selectedProject={selectedProject} job={activeProject.code||activeProject.name} /> : <p>Select a job for site inventory.</p>;
     case 'documents':
     case 'drawings':
       return (
@@ -588,6 +591,7 @@ const BoqAndJobCostingWorkspace: React.FC<{
 
   return (
     <div className="space-y-6">
+      {showIssues&&<Accounts key={selectedProject} project={selectedProject}/>}
       {showIssues&&<MaterialCosts items={items} project={selectedProject} currency={currency}/>}
       <div className="ops-tools">
         <h1>BOQ &amp; Costs</h1>
@@ -1887,7 +1891,7 @@ function setFormDescription(state: any, setter: any, description: string) {
 /* ============================================================================
  * 2B. SITE INVENTORY & WAREHOUSE MANAGEMENT WORKSPACE
  * ========================================================================== */
-const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string; job:string }> = ({ selectedProject,job }) => {
+const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string; job:string; manage:boolean }> = ({ selectedProject,job,manage }) => {
   const [items, setItems] = useState<any[]>([]);
   const [movements, setMovements] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -1993,7 +1997,11 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string; job:strin
 
   return (
     <div className="space-y-6">
+      {manage&&<ListUpload siteStock projectId={selectedProject} onDone={load}/>}
       <div className="ops-tools"><h1>Inventory</h1>
+        {Array.from({length:Math.max(1,Math.ceil(stockRows.length/2000))},(_,i)=>
+          <button key={i} className="ops-tab" onClick={()=>exportSheet(stockSheet(stockRows.slice(i*2000,i*2000+2000),true),'site-stock-'+(i+1)).catch(e=>setNotice({type:'error',text:e.message}))}>
+            {stockRows.length?'Export site stock':'Site template'} · Excel {stockRows.length>2000?i+1:''}</button>)}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -3191,6 +3199,7 @@ const DocumentsAndSetupExtractionWorkspace: React.FC<{
                       <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${WORKFLOW_COLORS[doc.status] || WORKFLOW_COLORS.Draft}`}>
                         {doc.status || 'Unspecified'}
                       </span>
+                      {canManage&&<DrawingLink key={[doc.id,doc.revision,doc.visibility,doc.status].join('/')} doc={{...doc,project_id:selectedProject}}/>}
                       {canManage&&['Draft','Submitted','Under Review'].includes(doc.status)&&<div className="flex gap-2 mt-2">
                         {['Approved','Rejected'].map(status=><button key={status} className="underline" onClick={async()=>{
                           if(!confirm((status==='Approved'?'Approve ':'Reject ')+doc.name+' '+(doc.revision||'')+'?'))return;

@@ -134,6 +134,7 @@ export const ROUTE_ITEMS: RouteItem[] = [
   { id: 'boq', label: 'BOQ & Costs', icon: FileSpreadsheet, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager'] },
   { id: 'selections', label: 'Selections & Allowances', icon: Sliders, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
   { id: 'procurement', label: 'Material Orders', icon: Package, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
+  { id: 'erp', label: 'Business ERP', icon: Layers, domain: 'commercial', allowedRoles: ['Admin'] },
   { id: 'warehouse', label: 'Warehouse', icon: Package, domain: 'commercial', allowedRoles: ['Admin','ProjectManager','CommercialManager'] },
   { id: 'inventory', label: 'Inventory', icon: Layers, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },
   { id: 'procurement-risk', label: 'Delivery Risks', icon: Truck, domain: 'commercial', allowedRoles: ['Admin', 'ProjectManager', 'CommercialManager', 'SiteEngineer'] },

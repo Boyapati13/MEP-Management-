@@ -34,6 +34,34 @@ try {
   await request('users', admin, { username: 'reviewer', name: 'Reviewer', role: 'Client', password, project_ids: [id] });
   const client = await login('reviewer');
   const project = 'projects/' + id;
+  const report=await request('progress_reports/auto-compile',admin,{project_id:id,period_end:'2026-03-01'});
+  assert.equal(report.period_start,'2026-02-23');
+  assert.equal(report.manpower_peak,null);
+  assert.equal(report.planned_progress_percent,null);
+  assert.doesNotMatch(JSON.stringify(report),/on schedule|completed successfully|Zero lost/);
+  await assert.rejects(request('progress_reports/auto-compile',client,{project_id:id}));
+  const books=project+'/accounts';
+  await assert.rejects(request(books,client));
+  const currency=(await request(books,admin)).currency;
+  const invoice={currency,action:'draft',kind:'Subcontractor',supplier:'Site crew',number:'S1',net:'100.10',vat:'18.02',due:'2026-12-01'};
+  const bill=await request(books,admin,invoice);
+  await assert.rejects(request(books,admin,{...invoice,number:'s1'}));
+  const approval={currency,id:bill.id,action:'approve'};
+  const part={...approval,action:'payment',amount:'100',reference:'TX1',paid_on:'2026-12-01',previous:0};
+  await assert.rejects(request(books,admin,part));
+  await request(books,admin,approval);
+  await request(books,admin,part);
+  await assert.rejects(request(books,admin,part));
+  await assert.rejects(request(books,admin,{...part,previous:10000,amount:'18.13',reference:'TX2'}));
+  await request(books,admin,{...part,previous:10000,amount:'18.12',reference:'TX2'});
+  const forecast={currency,action:'forecast',remaining:'50',other:'10',version:0};
+  await request(books,admin,forecast);
+  await assert.rejects(request(books,admin,forecast));
+  const summary=await request(books,admin);
+  assert.equal(summary.bills[0].paid,11812);
+  assert.equal(summary.cost,16010);
+  assert.equal(summary.payments.length,2);
+  console.log('PASS supplier bills, VAT, payment balance, forecast and replay checks');
   const inbox = project + '/messages';
   await request(inbox, admin, { channel: 'team', subject: 'Team', body: 'Internal update' });
   const thread = await request(inbox, admin, { channel: 'client', subject: 'Delivery', body: 'Please confirm' });
@@ -59,9 +87,17 @@ try {
   const drawing = 'documents/' + doc.id;
   await request(drawing + '/markup-shapes', admin, { shapes: [] }, 'PUT');
   assert.equal((await request(drawing + '/revisions', admin)).document.id, doc.id);
-  await request(drawing, admin, { visibility: 'Client' }, 'PUT');
+  await request(drawing, admin, { visibility: 'Client', status: 'Approved' }, 'PUT');
   assert.equal((await request(project + '/client-summary', client)).published_documents[0].has_file, 1);
   assert.equal((await request(project + '/client-documents/' + doc.id, client)).attachment_data, data);
+  const sharing=project+'/drawing-links';
+  const currentDrawing=(await request(drawing+'/revisions',admin)).document;
+  const createLink=()=>request(sharing,admin,{id:doc.id,action:'share',revision:String(currentDrawing.revision||'')});
+  const firstUrl=base+'shared-drawing/'+(await createLink()).token;
+  assert.equal(await (await fetch(firstUrl)).text(),'%PDF-');
+  await request(sharing,admin,{id:doc.id,action:'revoke'});
+  assert.equal((await fetch(firstUrl)).status,404);
+  const oldUrl=base+'shared-drawing/'+(await createLink()).token;
   console.log('PASS revisions, markup, published document download');
   const category = await request(project + '/selections/categories', admin, { name: 'Light', trade: 'Electrical', allowance_amount: 200 });
   const path = 'selections/categories/' + category.id;
@@ -112,6 +148,18 @@ try {
     return postList(path,raw,review.token);
   };
   const people=project+'/employee-list', stock='warehouse/stock-list';
+  const siteList=project+'/site-stock-list';
+  const siteSheet='Item Code,Description,UOM,On Hand\nSITE99,Pump,ea,9';
+  await assert.rejects(postList(siteList,siteSheet,'',client));
+  await assert.rejects(postList(siteList,siteSheet+'\nsite99,Pump,ea,9'));
+  assert.equal((await uploadList(siteList,siteSheet)).count,1);
+  assert.equal((await uploadList(siteList,siteSheet)).count,0);
+  assert.equal((await uploadList(siteList,'sku,current_stock,original_stock\nSITE99,7,9')).count,1);
+  await assert.rejects(postList(siteList,'sku,current_stock,original_stock\nSITE99,1,9'));
+  assert.equal((await request('inventory?project_id='+id,admin)).find(x=>x.sku==='SITE99').current_stock,7);
+  assert.ok(!(await request('warehouse',admin)).items.some(x=>x.sku==='SITE99'));
+  assert.equal((await postList(people,'Employee Code,Full Name,Job Title\nE33,Sample,Engineer')).preview[0].action,'Add');
+  console.log('PASS site inventory isolation, aliases, duplicate and stale count protection');
   const staffCsv='employee_id,name,trade,site\nEMP1,"Demo, Mobile",HVAC,Site';
   assert.equal((await uploadList(people,staffCsv)).count,1);
   assert.equal((await uploadList(people,staffCsv)).count,0);
@@ -209,6 +257,7 @@ try {
   console.log('PASS restock, supplier comparison, approvals, partial receipts, average cost and bin transfers');
 
   const replacement=await request(drawing+'/new-version',admin,{new_revision:'Rev Z',change_summary:'Update'});
+  assert.equal((await fetch(oldUrl)).status,404);
   assert.equal(replacement.document.visibility,'Internal');
   assert.equal(replacement.document.status,'Submitted');
   await assert.rejects(request(drawing+'/new-version',admin,{new_revision:'Rev Z'}));
@@ -243,6 +292,10 @@ try {
   assert.equal(stored.approval_ref,'A-1');
   assert.equal(stored.tender_package,'T-8');
   assert.equal(stored.visibility,'Internal');
+  const links=project+'/drawing-links',share={id:spec.id,action:'share',revision:String(stored.revision||'')};
+  await assert.rejects(request(links,admin,share));
+  await assert.rejects(request(links,client,share));
+  assert.equal((await fetch(base+'shared-drawing/unknown')).status,404);
   await assert.rejects(request('punchlist/batch',admin,{project_id:id,items:[{item:'Reject invalid',attachment_data:'bad'}]}));
   console.log('PASS tender register, stock precision and stale snapshot');
 } finally {
@@ -253,4 +306,3 @@ try {
   }
   rmSync(temp, { recursive: true, force: true });
 }
-

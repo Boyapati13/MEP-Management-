@@ -1,7 +1,8 @@
 type Cell=string|number|null|undefined;
 export const stockColumns=['sku','material','unit','category','storage_location','current_stock','min_stock_level','unit_cost','currency','original_stock'];
-export function stockSheet(items:Record<string,Cell>[]){
-  return [stockColumns,...items.map(item=>stockColumns.map(k=>item[k==='original_stock'?'current_stock':k]))];
+export function stockSheet(items:Record<string,Cell>[],site=false){
+  const columns=site?stockColumns.filter(k=>k!=='currency'):stockColumns;
+  return [columns,...items.map(item=>columns.map(k=>item[k==='original_stock'?'current_stock':k]))];
 }
 const xml=(value:Cell)=>String(value??'').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 export async function workbook(rows:Cell[][]){

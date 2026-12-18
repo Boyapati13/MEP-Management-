@@ -1,0 +1,68 @@
+"""Private service entrypoint. Fail closed if bootstrap has not completed."""
+
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+from pathlib import Path
+import psycopg2
+
+env = os.environ
+database = env["PGDATABASE"]
+if not re.fullmatch("[a-z][a-z0-9_]{2,45}", database):
+    raise ValueError("Unsafe database identifier")
+for _ in range(60):
+    try:
+        conn = psycopg2.connect(connect_timeout=3)
+        break
+    except psycopg2.OperationalError:
+        time.sleep(2)
+else:
+    raise RuntimeError("Database unavailable")
+with conn, conn.cursor() as cur:
+    cur.execute("SELECT to_regclass('public.ir_config_parameter')")
+    exists = bool(cur.fetchone()[0])
+    if exists:
+        cur.execute(
+            "SELECT value FROM ir_config_parameter WHERE key='orbit.initialized'"
+        )
+        ready = cur.fetchone()
+conn.close()
+os.umask(0o077)
+config = Path("/tmp/orbit.conf")
+for name in ["PGHOST", "PGUSER", "PGPASSWORD", "PGPORT"]:
+    if not re.fullmatch(r"[A-Za-z0-9_\.\-]+", env[name]):
+        raise ValueError("Use alphanumeric, dash, period or underscore for " + name)
+config.write_text(f"""[options]
+db_name = {database}
+dbfilter = ^{database}$
+db_host = {env["PGHOST"]}
+db_user = {env["PGUSER"]}
+db_password = {env["PGPASSWORD"]}
+db_port = {env["PGPORT"]}
+admin_passwd = {secrets.token_urlsafe(48)}
+list_db = False
+addons_path = /srv/odoo/addons,/srv/addons
+data_dir = /data
+http_interface = 0.0.0.0
+max_cron_threads = 0
+""")
+env["ODOO_RC"] = str(config)
+base = [sys.executable, "/srv/odoo/odoo-bin"]
+if not exists:
+    subprocess.run(
+        base + ["server", "-i", "orbit_bridge", "--stop-after-init", "--no-http"],
+        check=True,
+    )
+    with open("/srv/scripts/bootstrap.py", "rb") as f:
+        subprocess.run(base + ["shell", "--no-http"], stdin=f, check=True)
+elif not ready:
+    raise RuntimeError("Partial installation. Inspect the database before proceeding.")
+for name in ["ORBIT_ADMIN_PASSWORD", "ORBIT_ADMIN_LOGIN"]:
+    env.pop(name, None)
+args = base + ["server"]
+if sys.argv[1:] == ["upgrade"]:
+    args += ["-u", "orbit_bridge", "--stop-after-init", "--no-http"]
+os.execv(args[0], args)

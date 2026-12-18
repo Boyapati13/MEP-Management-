@@ -1,3 +1,6 @@
+import {registerErp} from './erp';
+import {registerDrawingLinks} from './drawingLinks';
+import { registerAccounts } from './accounts';
 import { registerLists } from './listUpload';
 import { registerStores } from './siteStores';
 import { Express } from "express";
@@ -19,6 +22,7 @@ import { authRequired, hasProjectAccess } from "../middleware/auth";
 import { writeAudit } from "../services/auditService";
 
 export function registerAllServerRoutes(app: Express): void {
+  registerErp(app);
   registerAuthController(app);
   registerUserController(app);
   registerOperationsController(app);
@@ -30,9 +34,10 @@ export function registerAllServerRoutes(app: Express): void {
   registerMessagesController(app);
   registerStores(app);
   registerLists(app);
+  registerAccounts(app);
+  registerDrawingLinks(app);
   registerCrudController(app);
   registerProgressRoutes(app, db, authRequired, hasProjectAccess, writeAudit);
   registerOctoRoutes(app, db, authRequired, hasProjectAccess, writeAudit);
   registerFieldNotesRoutes(app, db, authRequired, hasProjectAccess, writeAudit);
 }
-

@@ -1,87 +1,12 @@
-import { Express, Request, Response } from "express";
+import { Express } from "express";
 import crypto from "crypto";
 import multer from "multer";
-import { GoogleGenAI } from "@google/genai";
-import { MEP_REFERENCE_KNOWLEDGE, MEP_DEFECT_PATTERNS, suggestFixFallback } from "../../mep_brain";
 import { db, rowToDict } from "../db/connection";
-import {
-  SESSION_LIFETIME_MS,
-  ROLE_DEFINITIONS,
-  ROLE_PERMS,
-  TABLE_CONFIG,
-  WORKFLOW_STATUSES,
-  VALID_TRANSITIONS,
-  NOTIFY_WORTHY_STATUSES,
-} from "../config/constants";
-import {
-  hashPassword,
-  verifyPassword,
-  checkLoginRateLimit,
-  recordLoginFailure,
-  clearLoginFailures,
-} from "../middleware/rateLimit";
-import {
-  AuthenticatedUser,
-  authRequired,
-  getCurrentUser,
-  canAccessProject,
-  hasProjectAccess,
-  canAccessCompany,
-  canAccessWorkPackage,
-  projectScopeSql,
-  canView,
-  canEdit,
-  canDelete,
-  canPerformAction,
-  externalRecordDto,
-  canAccessRecord,
-} from "../middleware/auth";
-import { auditSafeValue, writeAudit, createNotification } from "../services/auditService";
-import {
-  normaliseHeader,
-  extractDocumentText,
-  parseImportNumber,
-  normaliseProjectDateCandidate,
-  fallbackProjectSetupSuggestions,
-} from "../services/documentParserService";
-import {
-  haversineDistance,
-  geofenceStatus,
-  getWorkerPrincipal,
-  getActiveWorkerAssignment,
-  canAccessWorker,
-  canAccessSite,
-  canAccessAttendance,
-  canAccessSiteInstruction,
-  canAccessPayroll,
-  safeTimeZone,
-  zonedParts,
-  addIsoDays,
-  weekdayNumber,
-  parseWorkingDays,
-  getWorkerShift,
-  resolveWorkDateForPunch,
-  isPublicHoliday,
-  scheduledWorkingDay,
-  attendanceStatusForRecord,
-  recalculateAttendanceRecord,
-  calculateDailyAttendanceStatus,
-  chargeableLeaveDays,
-} from "../services/workforceService";
-import { registerWorkPackageRoutes } from "../routes/workPackageRoutes";
-import { registerProcurementRoutes } from "../routes/procurementRoutes";
-import { registerRiskRoutes } from "../routes/riskRoutes";
-import { registerOctoRoutes } from "../routes/octoRoutes";
-import { registerTaskRoutes } from "../routes/taskRoutes";
-import { registerProgressRoutes } from "../routes/progressRoutes";
-import { getNextSequence } from "../services/referenceSequence";
-import { syncProcurementTaskBlocker } from "../services/blockerService";
-import { calculateRiskScore } from "../services/riskService";
-import {
-  extractContractorDocumentIntelligence,
-  applyContractorIntelligenceAndVerify,
-  normalizeDate,
-} from "../services/contractorDocIntelligence";
+import { WORKFLOW_STATUSES } from "../config/constants";
+import { hashPassword } from "../middleware/rateLimit";
+import { authRequired, hasProjectAccess, projectScopeSql, canView, canEdit, canDelete } from "../middleware/auth";
+import { writeAudit, createNotification } from "../services/auditService";
+import { haversineDistance, geofenceStatus, getWorkerPrincipal, getActiveWorkerAssignment, canAccessWorker, canAccessSite, canAccessAttendance, canAccessSiteInstruction, canAccessPayroll, zonedParts, parseWorkingDays, getWorkerShift, resolveWorkDateForPunch, recalculateAttendanceRecord, calculateDailyAttendanceStatus, chargeableLeaveDays } from "../services/workforceService";
 
 export function registerWorkforceController(app: Express): void {
   // =====================================================================
