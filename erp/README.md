@@ -79,3 +79,36 @@ Open Commercial → Business ERP → Overview with a company-linked administrato
 - **Journal** shows the last 200 postings. Expand a payroll entry to download its confidential Excel breakdown. It is not a statutory payslip.
 
 POST /api/erp/postings accepts an authenticated JSON request with action read, preview, payroll, production, post or settle. Writes require confirmed=true. Payroll also requires the serialized preview. The server derives company and operator from the session. Journal amounts are integer cents. Posting tables are created additively on native startup. Test with python tests/erp_integration.py after building. Set ERP_CHROME to run the browser checks as well.
+
+## FieldHub Operations on Community 20
+
+The private engine installs the FieldHub Operations add-on and its dependencies on a fresh database. An existing engine requires the explicit upgrade above. The update adds product links and company tags for new surveys and campaigns. Existing untagged campaigns and surveys require manual ownership review before they can appear. Check the pinned version and run the update first on a disposable restore. Installing an add-on does not expose its full interface. Website publication, sending campaigns, charging cards and POS checkout are outside the FieldHub bridge.
+
+### Using the new controls
+
+- In Products choose **Import warehouse products**, filter by SKU or material, select up to 100 and review before confirming. A stock manager with product creation access is required. The server reads the current company’s warehouse records again on confirmation. Conflicts and unsupported units reject the whole batch. A repeated matching link does nothing. Only the name, SKU and unit are copied. Review the initial zero sales price. Quantities, costs, transfers, returns and historic balances remain in FieldHub. Supported unit aliases are listed in the bridge warehouse.py file.
+- In Bills of materials select a stocked finished product and one or more distinct components. Use the products’ own units. Create a Manufacturing draft against the matching recipe, then use **Review order** to check component quantities. Only the manufacturing manager can confirm. Production completion and warehouse reconciliation remain separate.
+- A purchasing manager can review a supplier order and confirm it using the same two-step process. Changing the reviewed details invalidates confirmation. Refresh before retrying. This can create a receipt in Odoo. It does not record physical delivery in FieldHub.
+- Create departments, job positions and employees, then record time against an eligible ERP project in hours. Check the company time unit is hours. Employee and timesheet records here belong to the ERP database. Continue official payroll in Talexio.
+- Register equipment before creating linked maintenance requests. Create work centres or surveys from their respective lists. Making a survey does not publish or distribute it.
+- Read and export permitted records for warehouses, lots, replenishment rules, scrap, landed costs, purchasing agreements, work orders, repairs, fleet and services, candidates, accounting journals and entries, payments, credit notes, POS orders and sessions, stores, websites, online orders, events and campaigns. A blank register means no visible rows. Permissions and installed modules govern navigation. The first 200 rows per register are used for search and exports.
+
+### Additional API operations
+
+Use the existing session and POST /api/erp/work. Only the private engine accepts these additional operations.
+
+| Action | Data |
+| --- | --- |
+| warehouse_catalogue | Send ids, then repeat with the returned digest and confirmed=true. Stale previews return 409. |
+| departments, surveys | name |
+| jobs, people | name, optional department ID, optional email for people |
+| equipment, maintenance | name, optional serial for equipment, required equipment ID for maintenance |
+| timesheets | name, employee ID, project ID, ISO date, hours above zero and up to 24 |
+| centres | name, optional code |
+| boms | code, product ID, qty, components array of product and qty pairs |
+| manufacturing | product ID, qty, bom ID |
+| review_order, approve_order | register of orders or manufacturing and id. Show summary before resubmitting to approve_order with digest and confirmed=true. |
+
+Use FIELDHUB_TEST_OPERATIONS=1 with the integration test above on a **disposable** database with all operations installed and appropriate manager permissions. The test creates and confirms actual orders. For company isolation run the engine shell with standard input from tests/erp_company_isolation.py on the same test stack. The isolation test uses rollback. Use a separate run with all external settings unset to verify built-in mode.
+
+The manifest inventory in legal/addons.csv covers the pinned source and the local test installation. To regenerate it, export the names of installed modules from ir_module_module, one per line without a header. Run python erp/scripts/inventory.py with the upstream checkout path and the exported file path. Manifest licences do not replace bundled library notices or a distribution review.

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {registerPostings} from './postings';
 import type { Express } from "express";
 import { db } from "../db/connection";
@@ -23,6 +24,12 @@ const actions = new Set([
   "bills",
   "projects",
   "tasks",
+]);
+const engineActions = new Set([
+  "warehouse_catalogue",
+  "review_order", "approve_order",
+  "equipment", "maintenance", "departments", "jobs", "people",
+  "centres", "surveys", "boms", "manufacturing", "timesheets",
 ]);
 
 interface Binding {
@@ -86,7 +93,7 @@ export function registerErp(app: Express) {
         .json({ error: "ERP administrator access required" });
     const { action, data = {} } = req.body || {};
     if (
-      !actions.has(action) ||
+      (!actions.has(action) && (nativeMode() || !engineActions.has(action))) ||
       !data ||
       typeof data !== "object" ||
       Array.isArray(data) ||
@@ -129,6 +136,22 @@ export function registerErp(app: Express) {
       const { actor, company, key } = binding;
       const pid = action === "projects" ? data.ref : undefined;
       let payload = data;
+      if (action === "warehouse_catalogue") {
+        const ids = data.ids;
+        if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
+            !ids.every(id => typeof id === "string") || new Set(ids).size !== ids.length)
+          return res.status(422).json({error: "Select 1–100 distinct warehouse items"});
+        const items = db.prepare(
+          "SELECT id,sku,material,unit FROM warehouse_stock WHERE owner=? AND id IN (SELECT value FROM json_each(?)) ORDER BY id"
+        ).all(org, JSON.stringify(ids));
+        if (items.length !== ids.length)
+          return res.status(403).json({error: "Warehouse item unavailable"});
+        const digest = createHash("sha256").update(JSON.stringify([org,company,items])).digest("hex");
+        if (data.confirmed !== true) return res.json({items,digest});
+        if (data.digest !== digest)
+          return res.status(409).json({error: "Warehouse changed. Review the selected products again."});
+        payload = {items,confirmed:true};
+      }
       if (action === "projects") {
         const job =
           typeof pid === "string" &&

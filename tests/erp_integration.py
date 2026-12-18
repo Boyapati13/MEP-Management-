@@ -136,6 +136,8 @@ with tempfile.TemporaryDirectory() as temp:
             assert snapshot["company"] == binding["company"]
             assert binding["key"] not in json.dumps(snapshot)
         work("logout", status=422)
+        if native:
+            work("equipment", {"name": "invalid"}, 422)
         work("projects", {"ref": "missing"}, 422 if native else 403)
         pid = call(
             "projects",
@@ -204,6 +206,99 @@ with tempfile.TemporaryDirectory() as temp:
                 for t in views["tasks"]
             )
             print("PASS account, role, company, project link, repeat and task")
+            if os.getenv("FIELDHUB_TEST_OPERATIONS"):
+                extra = set(
+                    "warehouses lots reorder scrap landed agreements boms centres workorders equipment maintenance repairs fleet services departments jobs applicants journals entries payments creditnotes pos sessions stores websites weborders events campaigns surveys".split()
+                )
+                assert extra <= views.keys(), sorted(extra - views.keys())
+                suffix = secrets.token_hex(4)
+                import sqlite3
+
+                with sqlite3.connect(db) as conn:
+                    for idx, unit in enumerate(["m", "pc", "unknown"]):
+                        conn.execute(
+                            "INSERT INTO warehouse_stock(id,owner,sku,material,unit,current_stock) VALUES(?,?,?,?,?,100)",
+                            (
+                                suffix + str(idx),
+                                org,
+                                "WH_" + suffix + str(idx),
+                                "Pipe " + suffix + str(idx),
+                                unit,
+                            ),
+                        )
+
+                def catalogue(ids, status=200):
+                    preview = work("warehouse_catalogue", dict(ids=ids))
+                    return work(
+                        "warehouse_catalogue",
+                        dict(ids=ids, digest=preview["digest"], confirmed=True),
+                        status,
+                    )
+
+                ids = [suffix + "0"]
+                work("warehouse_catalogue", dict(ids=["missing"]), 403)
+                work(
+                    "warehouse_catalogue",
+                    dict(ids=ids, confirmed=True, digest="stale"),
+                    409,
+                )
+                catalogue(ids + [suffix + "2"], 422)
+                assert catalogue(ids)["created"] == 1
+                assert catalogue(ids)["unchanged"] == 1
+                with sqlite3.connect(db) as conn:
+                    assert (
+                        conn.execute(
+                            "SELECT SUM(current_stock) FROM warehouse_stock WHERE owner=?",
+                            (org,),
+                        ).fetchone()[0]
+                        == 300
+                    )
+                print(
+                    "PASS warehouse product links, rollback, replay and unchanged stock"
+                )
+
+                def add(action, **data):
+                    return work(action, data)["id"]
+
+                dept = add("departments", name="Service " + suffix)
+                add("jobs", name="Fitter " + suffix, department=dept)
+                emp = add("people", name="Installer " + suffix, department=dept)
+                hours = dict(
+                    name="Testing", project=project, employee=emp, date="2026-12-01"
+                )
+                work("timesheets", dict(hours, hours=25), 422)
+                logged = add("timesheets", **hours, hours=2.5)
+                asset = add("equipment", name="Tester " + suffix, serial=suffix)
+                ticket = add("maintenance", name="Calibrate", equipment=asset)
+                add("surveys", name="Handover " + suffix)
+                add("centres", name="Assembly " + suffix, code=suffix)
+                part, output = [
+                    add("products", name=n + suffix, kind="goods", price=10)
+                    for n in ("Elbow ", "Kit ")
+                ]
+                bom = dict(code=suffix, product=output, qty=1)
+                work("boms", dict(bom, components=[dict(product=output, qty=1)]), 422)
+                recipe = add("boms", **bom, components=[dict(product=part, qty=2)])
+                work("manufacturing", dict(product=part, qty=1, bom=recipe), 422)
+                order_id = add("manufacturing", product=output, qty=3, bom=recipe)
+                refreshed = work("read")["views"]
+                assert any(
+                    r["id"] == logged and r["unit_amount"] == 2.5
+                    for r in refreshed["timesheets"]
+                )
+                assert any(
+                    r["id"] == ticket and r["equipment_id"][0] == asset
+                    for r in refreshed["maintenance"]
+                )
+                assert any(
+                    r["id"] == order_id and r["state"] == "draft"
+                    for r in refreshed["manufacturing"]
+                )
+                assert work("excel", {"view": "equipment"})["file"].startswith("UEs")
+                work("excel", {"view": "res.users"}, 422)
+                print(
+                    "PASS 29 additional registers, workforce, hours, maintenance, surveys and production drafts"
+                )
         item = work("products", dict(name="Survey", kind="service", price=560))["id"]
         lead = work("pipeline", dict(name="Lighting", partner=partner, amount=1120))[
             "id"
@@ -237,6 +332,22 @@ with tempfile.TemporaryDirectory() as temp:
             for r in views["invoices"]
         )
         assert any(r["id"] == order and r["state"] == "draft" for r in views["orders"])
+        if not native and os.getenv("FIELDHUB_TEST_OPERATIONS"):
+            for register, oid in [("orders", order), ("manufacturing", order_id)]:
+                target = dict(register=register, id=oid)
+                review = work("review_order", target)
+                assert review["summary"] and len(review["digest"]) == 64
+                work("approve_order", target, 403)
+                work("approve_order", dict(target, confirmed=True, digest="stale"), 422)
+                approved = dict(target, confirmed=True, digest=review["digest"])
+                assert work("approve_order", approved)["state"] in (
+                    "purchase",
+                    "confirmed",
+                )
+                work("approve_order", approved, 422)
+            print(
+                "PASS purchase and manufacturing confirmation, stale and duplicate rejection"
+            )
         assert work("excel", {"view": "quotes"})["file"].startswith("UEs")
         csv = "name,email,phone\nAcme," + secrets.token_hex(6) + "@example.org,12345"
         preview = work("import_customers", dict(csv=csv))
@@ -465,6 +576,59 @@ with tempfile.TemporaryDirectory() as temp:
                     page.locator("dialog[open]").wait_for(state="hidden")
                     page.get_by_text("Saved in Projects", exact=True).wait_for()
                     print("PASS repeat project link via FieldHub sidebar")
+                    if os.getenv("FIELDHUB_TEST_OPERATIONS"):
+                        menu = page.get_by_label("ERP module")
+                        menu.select_option("products")
+                        page.get_by_text(
+                            "Import warehouse products", exact=True
+                        ).click()
+                        dialog = page.locator("dialog[open]")
+                        dialog.get_by_label("Find warehouse product").fill(
+                            "WH_" + suffix + "1"
+                        )
+                        dialog.locator("input[type=checkbox]").check()
+                        dialog.get_by_text("Review selection (1)").click()
+                        dialog.get_by_text("Confirm import (1)").click()
+                        page.get_by_text(
+                            "WH_" + suffix + "1", exact=True
+                        ).first.wait_for()
+                        print("PASS browser warehouse catalogue")
+                        for key in sorted(extra):
+                            menu.select_option(key)
+                            assert menu.input_value() == key
+                        menu.select_option("equipment")
+                        page.get_by_text("New equipment", exact=True).first.click()
+                        form = page.locator("dialog[open]")
+                        machine = "Pump " + suffix
+                        form.locator("input[name=name]").fill(machine)
+                        form.get_by_text("Save", exact=True).click()
+                        page.get_by_text(machine, exact=True).first.wait_for()
+                        menu.select_option("maintenance")
+                        page.get_by_text(
+                            "New maintenance request", exact=True
+                        ).first.click()
+                        form.locator("input[name=name]").fill("Service " + machine)
+                        form.locator("select[name=equipment]").select_option(
+                            label=machine
+                        )
+                        form.get_by_text("Save", exact=True).click()
+                        page.get_by_text(
+                            "Service " + machine, exact=True
+                        ).first.wait_for()
+                        menu.select_option("boms")
+                        page.get_by_text(
+                            "New bill of materials", exact=True
+                        ).first.click()
+                        form.locator("input[name=code]").fill("KIT-" + suffix)
+                        form.locator("select[name=product]").select_option(str(output))
+                        form.locator("input[name=qty]").fill("2")
+                        form.get_by_text("Add component").click()
+                        form.get_by_text("Remove component").last.click()
+                        form.locator("select[name=component0]").select_option(str(part))
+                        form.locator("input[name=quantity0]").fill("4")
+                        form.get_by_text("Save", exact=True).click()
+                        page.get_by_text("KIT-" + suffix, exact=True).first.wait_for()
+                        print("PASS browser registers, equipment, maintenance and BOM")
                 page.get_by_label("ERP module").select_option("customers")
                 page.get_by_text("New customer", exact=True).first.click()
                 name = "Dockyard " + secrets.token_hex(4)

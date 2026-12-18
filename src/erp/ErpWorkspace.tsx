@@ -1,4 +1,5 @@
 "use client";
+import { WarehouseCatalogue } from "./WarehouseCatalogue";
 import {Postings} from "./Postings";
 import { Calendar } from "./calendar";
 import React, { useEffect, useRef, useState } from "react";
@@ -44,6 +45,9 @@ type Snapshot = {
   native?: boolean;
   personal?: boolean;
   sales_manager: boolean;
+  warehouse_import?: boolean;
+  purchase_manager?: boolean;
+  production_manager?: boolean;
   company: number;
   companies: { id: number; name: string }[];
   currency: string;
@@ -67,6 +71,47 @@ const sections: Record<string, [string, LucideIcon, string][]> = {
     ["inventory", Boxes, "Stock"],
     ["transfers", Truck, "Transfers"],
     ["manufacturing", Factory, "Manufacturing"],
+  ],
+  Warehouse: [
+    ["warehouses", Boxes, "Warehouses"],
+    ["lots", Boxes, "Lots and serials"],
+    ["reorder", Boxes, "Reordering rules"],
+    ["scrap", Boxes, "Scrap movements"],
+    ["landed", Boxes, "Landed costs"],
+    ["agreements", Boxes, "Purchase agreements"],
+  ],
+  Production: [
+    ["boms", Factory, "Bills of materials"],
+    ["centres", Factory, "Work centres"],
+    ["workorders", Factory, "Work orders"],
+    ["equipment", Factory, "Equipment"],
+    ["maintenance", Factory, "Maintenance requests"],
+    ["repairs", Factory, "Repairs"],
+    ["fleet", Factory, "Fleet"],
+    ["services", Factory, "Vehicle services"],
+  ],
+  Recruitment: [
+    ["departments", Users, "Departments"],
+    ["jobs", Users, "Job positions"],
+    ["applicants", Users, "Applicants"],
+  ],
+  Accounting: [
+    ["journals", Receipt, "Journals"],
+    ["entries", Receipt, "Journal entries"],
+    ["payments", Receipt, "Payments"],
+    ["creditnotes", Receipt, "Credit notes"],
+  ],
+  Commerce: [
+    ["pos", ShoppingCart, "Point of sale orders"],
+    ["sessions", ShoppingCart, "POS sessions"],
+    ["stores", ShoppingCart, "Points of sale"],
+    ["websites", ShoppingCart, "Websites"],
+    ["weborders", ShoppingCart, "Online orders"],
+  ],
+  Outreach: [
+    ["events", CalendarDays, "Events"],
+    ["campaigns", CalendarDays, "Email campaigns"],
+    ["surveys", CalendarDays, "Surveys"],
   ],
   Finance: [
     ["invoices", Receipt, "Invoices"],
@@ -98,6 +143,16 @@ const create: Record<string, string> = {
   bills: "bill draft",
   projects: "link FieldHub project",
   tasks: "task",
+  departments: "department",
+  jobs: "job position",
+  people: "employee",
+  equipment: "equipment",
+  maintenance: "maintenance request",
+  surveys: "survey",
+  timesheets: "time entry",
+  centres: "work centre",
+  boms: "bill of materials",
+  manufacturing: "manufacturing draft",
 };
 const display = (v?: Cell) =>
   Array.isArray(v) ? v[1] : v === false || v == null ? "" : String(v);
@@ -173,6 +228,8 @@ export default function ErpWorkspace({
   const [partner, setPartner] = useState(""),
     [price, setPrice] = useState(""),
     [notice, notify] = useState("");
+  const [stock, setStock] = useState<React.ComponentProps<typeof WarehouseCatalogue>["items"]>([]);
+  const [lines, setLines] = useState([0]);
   const modal = useRef<HTMLDialogElement>(null),
     palette = useRef<HTMLDialogElement>(null);
   function api(action: string, data: object = {}, _company?: number) {
@@ -217,6 +274,7 @@ export default function ErpWorkspace({
     setError("");
     setPartner("");
     setPrice("");
+    setLines([0]);
     open(k);
     modal.current?.showModal();
   }
@@ -303,12 +361,27 @@ export default function ErpWorkspace({
           </option>
           {list.map((r) => (
             <option key={r.id} value={r.id}>
-              {display(r.name)}
+              {display(r.name || r.display_name || r.title || r.subject)}
             </option>
           ))}
         </select>
       </label>
     );
+  }
+  const reviewable = (view === "orders" && db.purchase_manager) ||
+    (view === "manufacturing" && db.production_manager);
+  const canAct = reviewable || (view === "quotes" && db.sales_manager);
+  function reviewOrder(r: Row) {
+    run(async () => {
+      const selection = { register: view, id: r.id };
+      const review = await api("review_order", selection);
+      if (!confirm(review.summary + "\n\nConfirm this order?")) return;
+      const result = await api("approve_order", {
+        ...selection, confirmed: true, digest: review.digest,
+      });
+      await read();
+      notify(result.state === "to approve" ? "Submitted for approval" : "Order confirmed");
+    });
   }
   function transition(r: Row) {
     if (!db) return;
@@ -545,7 +618,7 @@ export default function ErpWorkspace({
                       >
                         <span>
                           {display(r.partner_id)}
-                          <small>{display(r.name)}</small>
+                          <small>{display(r.name || r.display_name || r.title || r.subject)}</small>
                         </span>
                         <b>
                           {money(
@@ -605,6 +678,13 @@ export default function ErpWorkspace({
                   <button onClick={() => setBoard(!board)}>
                     {board ? "Table" : "Board"}
                   </button>
+                )}
+                {view === "products" && db.warehouse_import && (
+                  <button disabled={busy} onClick={() => run(async () => {
+                    const result = await fieldHub.get<{ items: typeof stock }>("/api/warehouse");
+                    setStock(result.items);
+                    start("catalogue");
+                  })}>Import warehouse products</button>
                 )}
                 {view === "customers" && db.writable.includes("customers") && (
                   <button
@@ -698,7 +778,7 @@ export default function ErpWorkspace({
                               e.dataTransfer.setData("text/plain", String(r.id))
                             }
                           >
-                            <b>{display(r.name)}</b>
+                            <b>{display(r.name || r.display_name || r.title || r.subject)}</b>
                             <p>{display(r.partner_id)}</p>
                             <strong>{money(Number(r.expected_revenue))}</strong>
                             <p>{display(r.date_deadline)}</p>
@@ -727,7 +807,7 @@ export default function ErpWorkspace({
                   <table>
                     <thead>
                       <tr>
-                        {view === "quotes" && db.sales_manager && (
+                        {canAct && (
                           <th>Action</th>
                         )}
                         {cols.map((k) => (
@@ -745,9 +825,14 @@ export default function ErpWorkspace({
                     <tbody>
                       {rows.map((r) => (
                         <tr key={r.id}>
-                          {view === "quotes" && db.sales_manager && (
+                          {canAct && (
                             <td>
-                              {r.state === "draft" ||
+                              {reviewable ? (
+                                r.state === "draft" || (view === "orders" && r.state === "sent") ?
+                                  <button className="tag" disabled={busy} onClick={() => reviewOrder(r)}>
+                                    Review order
+                                  </button> : "—"
+                              ) : r.state === "draft" ||
                               r.state === "sent" ||
                               (r.state === "sale" &&
                                 r.invoice_status === "to invoice") ? (
@@ -849,7 +934,20 @@ export default function ErpWorkspace({
           setError("");
         }}
       >
-        {form === "import" ? (
+        {form === "catalogue" ? (
+          <>
+            {err}
+            <WarehouseCatalogue items={stock} busy={busy} run={run}
+              cancel={() => modal.current?.close()}
+              preview={ids => api("warehouse_catalogue", {ids})}
+              submit={async (ids,digest) => {
+                const result = await api("warehouse_catalogue", {ids,digest,confirmed:true});
+                modal.current?.close();
+                await read();
+                notify(result.created + " added · " + result.unchanged + " unchanged");
+              }} />
+          </>
+        ) : form === "import" ? (
           <div>
             <div className="line">
               <h2>Import customers</h2>
@@ -919,11 +1017,18 @@ export default function ErpWorkspace({
             key={form}
             onSubmit={(e) => {
               e.preventDefault();
-              const data = Object.fromEntries(new FormData(e.currentTarget));
+              const fields = new FormData(e.currentTarget);
+              const data = Object.fromEntries(fields);
+              const payload = form === "boms" ? {
+                code: data.code, product: data.product, qty: data.qty,
+                components: lines.map(i => ({
+                  product: data["component" + i], qty: data["quantity" + i],
+                })),
+              } : data;
               run(async () => {
                 await api(
                   form,
-                  form === "projects" ? { ...data, ref: project?.id } : data,
+                  form === "projects" ? { ...data, ref: project?.id } : payload,
                   db.company,
                 );
                 modal.current?.close();
@@ -951,7 +1056,8 @@ export default function ErpWorkspace({
             {form === "projects" && (
               <p>{project?.name || "Select a FieldHub project first."}</p>
             )}
-            {["customers", "vendors", "products", "pipeline", "tasks"].includes(
+            {["customers", "vendors", "products", "pipeline", "tasks", "equipment",
+              "maintenance", "departments", "jobs", "people", "timesheets", "centres", "surveys"].includes(
               form,
             ) && (
               <label>
@@ -975,6 +1081,51 @@ export default function ErpWorkspace({
               choose("partner", "Customer", v.customers || [])}
             {["orders", "bills"].includes(form) &&
               choose("partner", "Vendor", v.vendors || [])}
+            {form === "equipment" && (
+              <label>Serial number<input name="serial" maxLength={160} /></label>
+            )}
+            {form === "maintenance" && choose("equipment", "Equipment", v.equipment || [])}
+            {["jobs", "people"].includes(form) &&
+              choose("department", "Department", v.departments || [], true)}
+            {form === "people" && (
+              <label>Work email<input type="email" name="email" maxLength={160} /></label>
+            )}
+            {form === "timesheets" && (
+              <>
+                {choose("employee", "Employee", v.people || [])}
+                {choose("project", "Project", v.projects || [])}
+                <label>Date<input type="date" name="date" required /></label>
+                <label>Hours<input type="number" min=".01" max="24" step=".01" name="hours" required /></label>
+              </>
+            )}
+            {["centres", "boms"].includes(form) && (
+              <label>Reference<input name="code" required maxLength={160} /></label>
+            )}
+            {["boms", "manufacturing"].includes(form) && (
+              <>
+                {choose("product", "Finished product", (v.products || []).filter(r => r.is_storable))}
+                <label>Output quantity<input name="qty" type="number" step=".01" min=".01" required /></label>
+                {form === "manufacturing" ? (
+                  <>
+                    {choose("bom", "Bill of materials", (v.boms || []).filter(r => r.type === "normal"))}
+                    <p>Saving creates a draft. Stock stays unchanged until production is processed.</p>
+                  </>
+                ) : (
+                  <>
+                    {lines.map((i, index) => (
+                      <fieldset key={i}>
+                        <legend>Component {index + 1}</legend>
+                        {choose("component" + i, "Material", (v.products || []).filter(r => r.is_storable))}
+                        <label>Quantity<input name={"quantity" + i} type="number" step=".01" min=".01" required /></label>
+                        {lines.length > 1 && <button type="button" onClick={() => setLines(lines.filter(n => n !== i))}>Remove component</button>}
+                      </fieldset>
+                    ))}
+                    <button type="button" disabled={lines.length >= 100}
+                      onClick={() => setLines([...lines, Math.max(...lines) + 1])}>Add component</button>
+                  </>
+                )}
+              </>
+            )}
             {form === "products" && (
               <>
                 <label>
