@@ -1,4 +1,4 @@
-"""Run against a disposable Odoo instance after building FieldHub."""
+"""Run built-in tests by default. Use ERP_TEST_BINDING only with a disposable engine."""
 
 import json
 import os
@@ -13,7 +13,8 @@ from contextlib import contextmanager
 
 base = "http://127.0.0.1:36339"
 password = "Demo!" + secrets.token_hex(18)
-binding = json.loads(os.environ["ERP_TEST_BINDING"])
+binding = json.loads(os.getenv("ERP_TEST_BINDING", "{}"))
+native = not binding
 
 
 def call(path, body, token="", status=200):
@@ -49,6 +50,9 @@ def server(users):
         MEP_BOOTSTRAP_ADMIN_PASSWORD=password,
         FIELDHUB_ERP_USERS=json.dumps(users),
     )
+    if native:
+        for key in ["ODOO_URL", "ORBIT_DATABASE", "FIELDHUB_ERP_USERS"]:
+            env.pop(key, None)
     p = subprocess.Popen(
         ["node", "dist/server.cjs"], env=env, stdout=subprocess.DEVNULL
     )
@@ -88,13 +92,32 @@ with tempfile.TemporaryDirectory() as temp:
             ),
             admin,
         )["id"]
-        call("erp/work", {"action": "read"}, admin, 403)
-    binding.update(user=user, organisation=org)
-    with server([dict(binding, organisation="other")]) as admin:
-        call("erp/work", {"action": "read"}, admin, 403)
-    assert Path(db + ".before-1.6.0").is_file()
-    with server([dict(binding, actor=binding["actor"] + 999)]) as admin:
-        call("erp/work", {"action": "read"}, admin, 403)
+        if native:
+            other = call(
+                "companies",
+                dict(name="Other", type="Main Contractor", status="Active"),
+                admin,
+            )["id"]
+            call(
+                "users",
+                dict(
+                    username="other",
+                    name="Other",
+                    role="Admin",
+                    company_id=other,
+                    password=password,
+                ),
+                admin,
+            )
+        else:
+            call("erp/work", {"action": "read"}, admin, 403)
+        binding.update(user=user, organisation=org)
+    if not native:
+        with server([dict(binding, organisation="other")]) as admin:
+            call("erp/work", {"action": "read"}, admin, 403)
+        assert Path(db + ".before-1.6.0").is_file()
+        with server([dict(binding, actor=binding["actor"] + 999)]) as admin:
+            call("erp/work", {"action": "read"}, admin, 403)
     with server([binding]) as admin:
 
         def work(action, data=None, status=200):
@@ -106,10 +129,14 @@ with tempfile.TemporaryDirectory() as temp:
             )
 
         snapshot = work("read")
-        assert snapshot["company"] == binding["company"]
-        assert binding["key"] not in json.dumps(snapshot)
+        if native:
+            assert snapshot["native"] and not snapshot["personal"]
+            assert Path(db + ".before-1.6.0").is_file()
+        else:
+            assert snapshot["company"] == binding["company"]
+            assert binding["key"] not in json.dumps(snapshot)
         work("logout", status=422)
-        work("projects", {"ref": "missing"}, 403)
+        work("projects", {"ref": "missing"}, 422 if native else 403)
         pid = call(
             "projects",
             dict(
@@ -137,26 +164,60 @@ with tempfile.TemporaryDirectory() as temp:
         client = call("login", dict(username="visitor", password=password))["token"]
         call("erp/work", {"action": "read"}, client, 403)
         partner = work("customers", {"name": "Harbour " + secrets.token_hex(3)})["id"]
-        data = {"ref": pid, "partner": str(partner), "name": "spoof"}
-        work("projects", data, 403)
-        call("projects/" + pid + "/companies", {"company_id": org}, admin)
-        project = work("projects", data)["id"]
-        assert project == work("projects", data)["id"]
-        task = work("tasks", {"name": "Air balancing", "project": str(project)})["id"]
-        views = work("read")["views"]
-        assert any(
-            p["id"] == project and p["name"] == "Valletta HVAC"
-            for p in views["projects"]
-        )
-        assert any(
-            t["id"] == task and t["project_id"][0] == project for t in views["tasks"]
-        )
-        print("PASS account, role, company, project link, repeat and task")
+        if native:
+            other_token = call("login", dict(username="other", password=password))[
+                "token"
+            ]
+            assert (
+                call("erp/work", {"action": "read"}, other_token)["views"]["customers"]
+                == []
+            )
+            call(
+                "erp/work",
+                {
+                    "action": "pipeline",
+                    "data": {"name": "Forbidden", "amount": 2, "partner": partner},
+                },
+                other_token,
+                403,
+            )
+            assert not work("read")["views"]["projects"]
+            call("projects/" + pid + "/companies", {"company_id": org}, admin)
+            assert work("read")["views"]["projects"][0]["name"] == "Valletta HVAC"
+            print("PASS FieldHub company isolation and live project register")
+        else:
+            data = {"ref": pid, "partner": str(partner), "name": "spoof"}
+            work("projects", data, 403)
+            call("projects/" + pid + "/companies", {"company_id": org}, admin)
+            project = work("projects", data)["id"]
+            assert project == work("projects", data)["id"]
+            task = work("tasks", {"name": "Air balancing", "project": str(project)})[
+                "id"
+            ]
+            views = work("read")["views"]
+            assert any(
+                p["id"] == project and p["name"] == "Valletta HVAC"
+                for p in views["projects"]
+            )
+            assert any(
+                t["id"] == task and t["project_id"][0] == project
+                for t in views["tasks"]
+            )
+            print("PASS account, role, company, project link, repeat and task")
         item = work("products", dict(name="Survey", kind="service", price=560))["id"]
         lead = work("pipeline", dict(name="Lighting", partner=partner, amount=1120))[
             "id"
         ]
-        line = dict(product=item, qty=2, price=560)
+        line = dict(product=item, qty=2, price=560, vat=18)
+        if native:
+            work("quotes", dict(partner=partner, product=item, qty=1, price=10), 422)
+            work(
+                "quotes",
+                dict(partner=partner, product=item, qty=1, price=10, vat=-1),
+                422,
+            )
+            work("move", dict(id=lead, stage=2))
+            assert work("read")["views"]["pipeline"][0]["stage_id"][0] == 2
         quote = work("quotes", dict(partner=partner, lead=lead, **line))["id"]
 
         def confirmation():
@@ -204,18 +265,24 @@ with tempfile.TemporaryDirectory() as temp:
                 page.locator("#sidebar-project-select").select_option(pid)
                 page.get_by_text("Commercial", exact=True).first.click()
                 page.get_by_text("Business ERP", exact=True).first.click()
-                page.get_by_label("ERP module").select_option("projects")
-                page.get_by_role("button", name="Link FieldHub project").click()
-                page.locator("dialog[open]").get_by_text(
-                    "Valletta HVAC", exact=True
-                ).wait_for()
-                page.locator("dialog[open] select[name=partner]").select_option(
-                    str(partner)
-                )
-                page.get_by_role("button", name="Save", exact=True).click()
-                page.locator("dialog[open]").wait_for(state="hidden")
-                page.get_by_text("Saved in Projects", exact=True).wait_for()
-                print("PASS repeat project link via FieldHub sidebar")
+                if native:
+                    page.get_by_label("ERP module").select_option("invoices")
+                    page.get_by_text(
+                        "INV-DRAFT-" + str(invoice), exact=True
+                    ).first.wait_for()
+                else:
+                    page.get_by_label("ERP module").select_option("projects")
+                    page.get_by_role("button", name="Link FieldHub project").click()
+                    page.locator("dialog[open]").get_by_text(
+                        "Valletta HVAC", exact=True
+                    ).wait_for()
+                    page.locator("dialog[open] select[name=partner]").select_option(
+                        str(partner)
+                    )
+                    page.get_by_role("button", name="Save", exact=True).click()
+                    page.locator("dialog[open]").wait_for(state="hidden")
+                    page.get_by_text("Saved in Projects", exact=True).wait_for()
+                    print("PASS repeat project link via FieldHub sidebar")
                 page.get_by_label("ERP module").select_option("customers")
                 page.get_by_text("New customer", exact=True).first.click()
                 name = "Dockyard " + secrets.token_hex(4)

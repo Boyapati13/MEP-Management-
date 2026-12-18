@@ -40,6 +40,8 @@ function Button(props: React.ComponentProps<"button">) {
 type Cell = number | string | boolean | [number, string];
 type Row = { id: number } & Record<string, Cell>;
 type Snapshot = {
+  native?: boolean;
+  personal?: boolean;
   sales_manager: boolean;
   company: number;
   companies: { id: number; name: string }[];
@@ -61,7 +63,7 @@ const sections: Record<string, [string, LucideIcon, string][]> = {
     ["products", Package, "Products"],
     ["vendors", Truck, "Vendors"],
     ["orders", ShoppingCart, "Purchasing"],
-    ["inventory", Boxes, "ERP stock"],
+    ["inventory", Boxes, "Stock"],
     ["transfers", Truck, "Transfers"],
     ["manufacturing", Factory, "Manufacturing"],
   ],
@@ -73,7 +75,7 @@ const sections: Record<string, [string, LucideIcon, string][]> = {
   Delivery: [
     ["projects", FolderKanban, "Projects"],
     ["tasks", ClipboardList, "Tasks"],
-    ["people", Users, "ERP employees"],
+    ["people", Users, "Employees"],
     ["leave", CalendarDays, "Leave"],
     ["attendance", Clock3, "Attendance"],
     ["timesheets", Clock3, "Timesheets"],
@@ -465,6 +467,12 @@ export default function ErpWorkspace({
               )
             )}
           </div>
+          {db.personal && (
+            <p role="status">
+              Private records only. Link your account to a company before
+              entering shared business data.
+            </p>
+          )}
           {!modal.current?.open && err}
           {notice && <p role="status">{notice}</p>}
           {view === "home" ? (
@@ -971,7 +979,7 @@ export default function ErpWorkspace({
                   Type
                   <select name="kind">
                     <option value="service">Service</option>
-                    <option value="goods">Stocked goods</option>
+                    <option value="goods">Goods</option>
                   </select>
                 </label>
                 <label>
@@ -1043,6 +1051,20 @@ export default function ErpWorkspace({
                     step=".01"
                   />
                 </label>
+                {db.native && (
+                  <label>
+                    VAT rate (%)
+                    <input
+                      type="number"
+                      name="vat"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      required
+                      placeholder="Enter applicable rate"
+                    />
+                  </label>
+                )}
                 <p>
                   Creates a draft only. Check currency and taxes before
                   approval.

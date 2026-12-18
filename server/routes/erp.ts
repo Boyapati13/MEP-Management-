@@ -2,7 +2,8 @@ import type { Express } from "express";
 import { db } from "../db/connection";
 import { authRequired, hasProjectAccess } from "../middleware/auth";
 import { writeAudit } from "../services/auditService";
-import { owner } from "./siteStores";
+import { fieldBusiness, initBusiness } from "./fieldBusiness";
+import { owner, InputError } from "./siteStores";
 
 const actions = new Set([
   "read",
@@ -61,15 +62,24 @@ function erpBinding(uid: string, org?: string) {
   }
 }
 
+// Never silently change databases if an external engine is partially configured.
+function nativeMode() {
+  return (
+    !process.env.ODOO_URL &&
+    !process.env.ORBIT_DATABASE &&
+    !process.env.FIELDHUB_ERP_USERS
+  );
+}
 export function erpEnabled(uid: string, org?: string) {
-  return Boolean(erpBinding(uid, org));
+  return nativeMode() || Boolean(erpBinding(uid, org));
 }
 
 export function registerErp(app: Express) {
+  if (nativeMode()) initBusiness();
   app.post("/api/erp/work", authRequired, async (req, res) => {
     res.set("Cache-Control", "no-store");
     const user = req.user!;
-    if (user.role !== "Admin" || !user.company_id)
+    if (user.role !== "Admin" || (!nativeMode() && !user.company_id))
       return res
         .status(403)
         .json({ error: "ERP administrator access required" });
@@ -82,6 +92,22 @@ export function registerErp(app: Express) {
       JSON.stringify(data).length > 50000
     )
       return res.status(422).json({ error: "Invalid ERP request" });
+    if (nativeMode()) {
+      try {
+        return res.json(await fieldBusiness(req, action, data));
+      } catch (error) {
+        if (error instanceof InputError)
+          return res.status(error.status).json({ error: error.message });
+        console.error(
+          JSON.stringify({
+            event: "business_error",
+            action,
+            code: (error as NodeJS.ErrnoException)?.code,
+          }),
+        );
+        return res.status(500).json({ error: "Unable to process this record" });
+      }
+    }
     const {
       FIELDHUB_ERP_USERS,
       ODOO_URL,

@@ -1,6 +1,13 @@
 # FieldHub 2.0 development tracker
 
-## Integrated and tested locally
+## FieldHub 1.6.0 built-in workflows
+
+- [x] Run CRM, quotations, purchase requests, supplier bill drafts and sales order to draft invoice in FieldHub SQLite with no external service.
+- [x] Verify company isolation, CSV preview, Excel export, manual VAT, duplicate invoice prevention and browser access.
+- [x] Verify pre-upgrade SQLite snapshot on a disposable database. Use the existing company registers for projects, tasks, employees, attendance and stock.
+- [ ] Extend the current single-line drafts to support multiple products and formal accounting. Keep Talexio for payroll.
+
+## Optional external engine tested locally
 
 - [x] Commercial → Business ERP in the existing React application. One browser login with a scoped personal credential held by the FieldHub server.
 - [x] Private Community 20 engine, PostgreSQL and Malta demo company. Verify active FieldHub company, mapped administrator, Odoo identity and allowed company. Reject client, wrong company, wrong actor and unassigned project.
@@ -10,7 +17,7 @@
 
 ## Implementation decisions
 
-Keep one existing FieldHub shell. Use a private engine behind Express with a scoped action list. Keep the existing SQLite site data and separate PostgreSQL ERP records. Use a dedicated stack per organisation. Keep Talexio for payroll and spreadsheet exchange for now. No production migration or release number change.
+Keep one existing FieldHub shell. Use a private engine behind Express with a scoped action list. Keep the existing SQLite site data and separate PostgreSQL ERP records. Use a dedicated stack per organisation. Keep Talexio for payroll and spreadsheet exchange for now. The external engine is disabled by default.
 
 ## Pending before production
 

@@ -14,7 +14,10 @@ function readRows(file:Express.Multer.File) {
     try { return extractXlsxTextFromBuffer(file.buffer,true).split('\n').map(r=>r.split('\t')); }
     catch { throw new InputError('Use one Excel worksheet with values only or save as CSV.'); }
   }
-  const raw=file.buffer.toString('utf8').replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+  return readCsv(file.buffer.toString('utf8'));
+}
+export function readCsv(input:string){
+  const raw=input.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
   check(!raw.includes('\u0000') && !raw.includes('\uFFFD'),'Use UTF-8 CSV or Excel');
   const first=raw.split('\n',1)[0], separator=first.includes('\t')?'\t':first.includes(';')?';':',';
   const rows:string[][]=[];

@@ -1,5 +1,18 @@
 # Business ERP inside MEP FieldHub
 
+## Built-in mode in FieldHub 1.6.0
+
+Use the usual FieldHub server with ODOO_URL, ORBIT_DATABASE and FIELDHUB_ERP_USERS unset. No extra service or sign-in is needed. Sign in as an administrator and open **Commercial → Business ERP**. A company-linked account shares business records with that company’s administrators. Unlinked administrators have private records only. Linking a company does not move earlier private entries.
+
+- Create or import customers, add a product, then create an opportunity and quotation. Enter the applicable VAT percentage for each draft. Values are in EUR. The current forms support one product per document.
+- Confirm a quotation to turn it into a sales order, then generate a draft invoice once. Supplier requests and bills are drafts. No general ledger entry, payment, stock movement or payroll submission occurs.
+- Use the existing FieldHub project, task, employee and warehouse screens for edits. Company-linked registers in the business workspace read those records directly. Check that the project is assigned to the correct company.
+- Run `python tests/erp_integration.py` from the repository root after building. Set ERP_CHROME for browser coverage.
+
+## Optional external engine
+
+The remaining sections describe the separate, opt-in engine configuration. Do not switch a working installation between modes without a data migration. The two sets of business records do not sync.
+
 This development build keeps the FieldHub React shell, session and commercial navigation. It drops the separate Orbit login, web server and navigation. Only the FieldHub server holds the personal ERP credentials. Use one isolated FieldHub installation, Odoo database and filestore per customer organisation. A shared multi-customer deployment has not been validated.
 
 ```mermaid
