@@ -100,3 +100,4 @@ New business modules are on hold. FieldHub provides the interface and session. T
 - [x] Rechecked native workflows and optional Odoo workflows against disposable databases. Verified local desktop backup and recovery. No business records or production settings changed.
 - [ ] Review existing duplicate identities and legacy accounts manually before rollout. These changes apply on creation or reset. Existing passwords are not rotated automatically.
 - [ ] Test a signed Windows installation on the target laptop and run a recovery drill with an approved off-device backup before production use.
+- [x] Tested employee register and organisation administrator onboarding in the extracted payload. The enterprise suite passed 119/119 after adding explicit session expiry and fresh login checks on company changes.

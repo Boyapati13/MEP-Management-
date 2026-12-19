@@ -1,4 +1,4 @@
-import { validPassword, loginTaken } from "../accountPolicy";
+import { accountWrite, validPassword, loginTaken } from "../accountPolicy";
 import { erpEnabled } from "../routes/erp";
 import { Express } from "express";
 import crypto from "crypto";
@@ -451,9 +451,9 @@ export function registerAuthController(app: Express): void {
     const maxUsers = chosenPlan === "Starter" ? 15 : chosenPlan === "Professional" ? 75 : 500;
     const maxProjects = chosenPlan === "Starter" ? 5 : chosenPlan === "Professional" ? 25 : 100;
 
-    try {
+    accountWrite(() => {
       db.prepare(
-        `INSERT OR IGNORE INTO organizations (id, name, slug, plan, subscription_status, max_users, max_projects, country, default_currency, tax_label, default_tax_rate, created_at)
+        `INSERT INTO organizations (id, name, slug, plan, subscription_status, max_users, max_projects, country, default_currency, tax_label, default_tax_rate, created_at)
          VALUES (?, ?, ?, ?, 'Active', ?, ?, ?, ?, 'VAT', 0, ?)`
       ).run(
         orgId,
@@ -466,15 +466,13 @@ export function registerAuthController(app: Express): void {
         currency || "EUR",
         now
       );
-    } catch {}
 
-    db.prepare(
-      `INSERT INTO users (id, username, password_hash, name, role, email, company, status, stakeholder_type, organization_id, created_at)
-       VALUES (?, ?, ?, ?, 'Admin', ?, ?, 'Active', 'Main Admin', ?, ?)`
-    ).run(userId, finalUsername, hashPassword(password), finalAdminName, cleanEmail, finalOrgName, orgId, now);
+      db.prepare(
+        `INSERT INTO users (id, username, password_hash, name, role, email, company, status, stakeholder_type, organization_id, created_at, must_change_password)
+       VALUES (?, ?, ?, ?, 'Admin', ?, ?, 'Active', 'Main Admin', ?, ?, 1)`
+      ).run(userId, finalUsername, hashPassword(password), finalAdminName, cleanEmail, finalOrgName, orgId, now);
 
-    if (cleanEmail) {
-      try {
+      if (cleanEmail) {
         db.prepare(`
           INSERT INTO authorized_main_admins (id, email, admin_name, company_name, plan, status, username, user_id, authorized_by, notes, created_at, activated_at)
           VALUES (?, ?, ?, ?, ?, 'Activated', ?, ?, 'Our Company (Platform Owner)', 'Activated via Main Admin Email ID', ?, ?)
@@ -486,10 +484,10 @@ export function registerAuthController(app: Express): void {
             user_id=excluded.user_id,
             activated_at=excluded.activated_at
         `).run(`auth-adm-${crypto.randomUUID().slice(0, 6)}`, cleanEmail, finalAdminName, finalOrgName, chosenPlan, finalUsername, userId, now, now);
-      } catch {}
-    }
+      }
 
-    writeAudit(req.user!.user_id, "organizations", orgId, "SYSTEM", "ACTIVATE_MAIN_ADMIN", null, { organization_name: finalOrgName, email: cleanEmail, plan: chosenPlan });
+      writeAudit(req.user!.user_id, "organizations", orgId, "SYSTEM", "ACTIVATE_MAIN_ADMIN", null, { organization_name: finalOrgName, email: cleanEmail, plan: chosenPlan });
+    });
 
     res.status(201).json({
       ok: true,
@@ -502,6 +500,7 @@ export function registerAuthController(app: Express): void {
         company: finalOrgName,
         role: "Admin",
         organization_id: orgId,
+        must_change_password: true,
         permissions: ROLE_PERMS.Admin,
       },
       organization: db.prepare("SELECT * FROM organizations WHERE id=?").get(orgId),

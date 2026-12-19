@@ -494,6 +494,19 @@ try {
     assert.equal((await request('me', await login(username))).must_change_password,true);
     console.log('PASS account lifecycle', role);
   }
+  const orgAccount = {username:'org_manager', email:'org_manager@example.test', password,
+    organization_name:'Trial company', admin_name:'Manager'};
+  const registered = await request('auth/register-organization',admin,orgAccount);
+  assert.equal(registered.organization.id, registered.user.organization_id);
+  assert.equal((await request('me',await login(orgAccount.username))).must_change_password,true);
+  await expectStatus('auth/register-organization',admin,orgAccount,409);
+  const employee = await request('workers',admin,{project_id:id,create_account:true,name:'Specialist',
+    username:'specialist',email:'specialist@example.test',password});
+  const profile = await request('me',await login('specialist'));
+  assert.equal(profile.id,employee.user_id);
+  assert.equal(profile.must_change_password,true);
+  await expectStatus(assign,admin,{...form,role:'Worker',email:'specialist@example.test'},409);
+  console.log('PASS organisation administrator and employee register onboarding');
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));

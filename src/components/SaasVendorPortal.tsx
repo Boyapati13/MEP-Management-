@@ -279,7 +279,7 @@ export const SaasVendorPortal: React.FC<SaasVendorPortalProps> = ({ user, logout
                       className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white font-mono"
                     />
                     <input
-                      type="text"
+                      type="password"
                       required={form.provision_now} autoComplete="new-password" minLength={12} placeholder="Temporary password (12+ characters)"
                       value={form.password}
                       onChange={e => setForm({ ...form, password: e.target.value })}
