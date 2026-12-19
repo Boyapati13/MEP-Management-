@@ -1,3 +1,4 @@
+import { validPassword, loginTaken } from "../accountPolicy";
 import { erpEnabled } from "../routes/erp";
 import { Express } from "express";
 import crypto from "crypto";
@@ -316,8 +317,8 @@ export function registerAuthController(app: Express): void {
       res.status(400).json({ error: "current_password and new_password are required" });
       return;
     }
-    if (String(new_password).length < 8) {
-      res.status(400).json({ error: "New password must be at least 8 characters." });
+    if (!validPassword(new_password) || new_password === current_password) {
+      res.status(400).json({ error: "Choose a different password with at least 12 characters." });
       return;
     }
     const user = db.prepare("SELECT * FROM users WHERE id=?").get(req.user!.user_id) as any;
@@ -325,6 +326,8 @@ export function registerAuthController(app: Express): void {
       res.status(401).json({ error: "Current password is incorrect." });
       return;
     }
+    const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+    db.prepare("DELETE FROM sessions WHERE user_id=? AND token<>?").run(user.id, token);
     db.prepare("UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?").run(hashPassword(new_password), user.id);
     writeAudit(req.user!.user_id, "users", user.id, "SYSTEM", "CHANGE_OWN_PASSWORD");
     res.json({ ok: true });
@@ -431,12 +434,11 @@ export function registerAuthController(app: Express): void {
       res.status(400).json({ error: "Email ID, admin_name, organization_name, and password are required" });
       return;
     }
-    if (String(password).length < 6) {
-      res.status(400).json({ error: "Password must be at least 6 characters." });
+    if (!validPassword(password)) {
+      res.status(400).json({ error: "Password must be at least 12 characters." });
       return;
     }
-    const existingByEmailOrUser = db.prepare("SELECT * FROM users WHERE LOWER(username)=? OR ( ? != '' AND LOWER(email)=? )").get(finalUsername, cleanEmail, cleanEmail) as any;
-
+    const existingByEmailOrUser = loginTaken(finalUsername, cleanEmail);
     if (existingByEmailOrUser || preAuth?.user_id || preAuth?.status === "Activated") {
       res.status(409).json({ error: "An account already uses this email or username." });
       return;

@@ -34,6 +34,7 @@ try {
     start_date: '2026-01-01', end_date: '2026-12-31', budget: 1200 });
   await request('users', admin, { username: 'reviewer', name: 'Reviewer', role: 'Client', password, project_ids: [id] });
   const client = await login('reviewer');
+  await request('me/password',client,{current_password:password,new_password:crypto.randomUUID()},'PUT');
   const project = 'projects/' + id;
   await assert.rejects(request('projects',admin,{name:'Duplicate project',code:' test-dup '}),/409/);
   const report=await request('progress_reports/auto-compile',admin,{project_id:id,period_end:'2026-03-01'});
@@ -117,6 +118,7 @@ try {
   await request('users', admin, { username: 'package_manager', name: 'Package Manager', role: 'ProjectManager',
     company_id: company.id, password });
   const manager = await login('package_manager');
+  await request('me/password',manager,{current_password:password,new_password:crypto.randomUUID()},'PUT');
   const created = await request('projects', manager, { name: 'Package site', client: 'Test client', currency: 'EUR' });
   assert.ok((await request('projects', manager)).some(row => row.id === created.id));
   const supervisors = await request('projects/' + created.id + '/task-supervisors', manager);
@@ -437,6 +439,61 @@ try {
   await request(cable+"return",admin,{quantity:1,reference_no:"CABLE-R"});
   assert.equal(await siteBalance(),4.5);
   console.log('PASS warehouse returns, receipt limits, in-transit balances, isolation, duplicate rejection and cancellation');
+  async function expectStatus(path, token, body, expected, method = body ? 'POST' : 'GET') {
+    const response = await fetch(base + path, { method, headers: {
+      'Content-Type': 'application/json', Authorization: 'Bearer ' + token
+    }, body: JSON.stringify(body) });
+    assert.equal(response.status, expected, path + ' expected ' + expected + ' got ' + response.status);
+  }
+  const assign = 'admin/assign-hierarchy';
+  const form = {action: 'provision_stakeholder', project_id:id, name:'Test account',
+    username:'fixture', email:'fixture@example.test', password, role:'SiteEngineer'};
+  await expectStatus(assign, admin, {...form, password:''}, 400);
+  await expectStatus(assign, admin, {...form, role:'Unsupported'}, 400);
+  await expectStatus('users', admin, {...form, password:'short'}, 400);
+  await expectStatus(assign, admin, {...form, action:'authorize_main_admin', admin_name:'Test', company_name:'Test', password:''}, 400);
+  for (const role of ['ProjectManager','CommercialManager','SiteEngineer','SiteSupervisor',
+    'Worker','QAQC','SafetyOfficer','Subcontractor','Client','Consultant','Admin']) {
+    const username = 'test_' + role.toLowerCase();
+    const email = username+'@example.test';
+    const payload = {...form, username, email, role, company:'Company '+role};
+    if (role === 'Admin') Object.assign(payload, { action:'authorize_main_admin', admin_name:'Admin', company_name:'Test' });
+    if (role === 'SiteSupervisor') payload.action='create_staff';
+    const created = await request(assign, admin, payload);
+    const uid = created.user_id || created.id;
+    assert.ok(uid);
+    await expectStatus(assign, admin, {...form, username:email.toUpperCase()}, 409);
+    await expectStatus('users', admin, {...form, email:username.toUpperCase()}, 409);
+    const first = await login(username);
+    const second = await login(email);
+    const me = await request('me', first);
+    assert.equal(me.role, role);
+    assert.equal(me.id, uid);
+    assert.equal(me.must_change_password, true);
+    await expectStatus('projects', first, undefined, 401);
+    await expectStatus('me/password', first, {current_password:password,new_password:password}, 400, 'PUT');
+    const chosen = crypto.randomUUID();
+    await request('me/password', first, {current_password:password,new_password:chosen},'PUT');
+    await expectStatus('me', second, undefined, 401);
+    assert.equal((await request('me', first)).must_change_password,false);
+    const returning = await request('login', null, {username:email,password:chosen});
+    assert.equal(returning.id,uid);
+    if (role !== 'Admin') {
+      await expectStatus(assign, first, payload, 403);
+      await expectStatus('admin/command-hierarchy', first, undefined, 403);
+      await expectStatus('users', first, form, 403);
+    }
+    const route = 'users/'+uid;
+    await request(route+'/toggle-status',admin,{});
+    await expectStatus('login', '', {username,password:chosen},403);
+    await request(route+'/toggle-status',admin,{});
+    await expectStatus('me',returning.token,undefined,401);
+    const active = await request('login',null,{username,password:chosen});
+    await request(route+'/reset-password',admin,{new_password:password});
+    await expectStatus('me',active.token,undefined,401);
+    assert.equal((await request('me', await login(username))).must_change_password,true);
+    console.log('PASS account lifecycle', role);
+  }
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));

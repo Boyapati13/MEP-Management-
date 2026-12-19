@@ -6127,6 +6127,7 @@ const CompaniesDirectoryWorkspace: React.FC = () => {
 const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
   const [users, setUsers] = useState<any[]>([]);
   const [authorizedAdmins, setAuthorizedAdmins] = useState<any[]>([]);
+  const [resetUser, setResetUser] = useState<{id:string; username:string} | null>(null);
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [showAdd, setShowAdd] = useState(false);
   const [showAuthorizeMainAdmin, setShowAuthorizeMainAdmin] = useState(false);
@@ -6227,7 +6228,25 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
     try {
       await api.post(`/api/users/${userId}/toggle-status`, {});
       loadUsers();
-    } catch {}
+    } catch (err: any) { setError(err.message || "Could not change status"); }
+  };
+
+  const resetPassword = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!resetUser || saving) return;
+    const new_password = new FormData(event.currentTarget).get("temporary");
+    setSaving(true);
+    setError("");
+    try {
+      await api.post(`/api/users/${resetUser.id}/reset-password`, { new_password });
+      setNotice(`Password reset for @${resetUser.username}. They must change it at next sign-in.`);
+      setResetUser(null);
+      loadUsers();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not reset password");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const filteredUsers = users.filter(u => roleFilter === 'ALL' || u.role === roleFilter);
@@ -6243,13 +6262,13 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
             onClick={() => { setError(''); setShowAuthorizeMainAdmin(true); }}
             className="px-3.5 py-2 rounded-md bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
           >
-            <ShieldCheck size={14} /> + Step 1: Authorize Main Admin (Email ID)
+            <ShieldCheck size={14} /> + Add administrator
           </button>
           <button
             onClick={() => { setError(''); setShowAdd(true); }}
             className="px-3.5 py-2 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
           >
-            <Plus size={14} /> + Step 2: Create Employee / Client / Subcontractor
+            <Plus size={14} /> + Create user
           </button>
         </div>
       </div>
@@ -6261,6 +6280,24 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
         </div>
       )}
 
+      {error && !showAdd && !showAuthorizeMainAdmin && !resetUser &&
+        <p role="alert" className="text-sm text-rose-700">{error}</p>}
+      {resetUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form onSubmit={resetPassword} role="dialog" aria-label="Reset password" className="bg-white rounded-xl p-6 space-y-4 max-w-md">
+            <h2 className="font-semibold">Reset password for @{resetUser.username}</h2>
+            <p className="text-sm">This signs the user out on every device. They must choose a new password at the next sign-in.</p>
+            <label className="block text-sm">Temporary password (12 or more characters)
+              <input autoFocus required minLength={12} name="temporary" type="password" autoComplete="new-password" className="mt-1 w-full border rounded-md p-2" />
+            </label>
+            {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+            <div className="flex gap-4 justify-end">
+              <button type="button" disabled={saving} onClick={() => { setError(''); setResetUser(null); }}>Cancel</button>
+              <button disabled={saving} className="bg-blue-700 text-white rounded-md px-3 py-2">Reset password</button>
+            </div>
+          </form>
+        </div>
+      )}
       {/* Authorized Main Admin Email IDs Strip */}
       <div className="bg-indigo-950 text-white rounded-lg border border-indigo-800 p-4 space-y-2.5">
         <div className="flex items-center justify-between">
@@ -6297,7 +6334,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
       </div>
 
       <div className="flex items-center gap-1.5 overflow-x-auto bg-white border border-slate-200 rounded-lg p-2">
-        {['ALL', 'Admin', 'ProjectManager', 'SiteEngineer', 'CommercialManager', 'QAQC', 'SafetyOfficer', 'Subcontractor', 'Client', 'Consultant'].map(r => (
+        {['ALL', 'Admin', 'ProjectManager', 'SiteEngineer', 'SiteSupervisor', 'Worker', 'CommercialManager', 'QAQC', 'SafetyOfficer', 'Subcontractor', 'Client', 'Consultant'].map(r => (
           <button
             key={r}
             onClick={() => setRoleFilter(r)}
@@ -6328,7 +6365,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
               <tr key={u.id} className="hover:bg-slate-50">
                 <td className="py-3 px-4 font-bold text-slate-900">{u.name || u.username}</td>
                 <td className="py-3 px-4 font-mono text-slate-600">
-                  <div className="text-blue-700 font-semibold">{u.email || `${u.username}@mepfieldhub.com`}</div>
+                  <div className="text-blue-700 font-semibold">{u.email || 'Username only'}</div>
                   <div className="text-[11px] text-slate-400">@{u.username}</div>
                 </td>
                 <td className="py-3 px-4">
@@ -6348,8 +6385,14 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
                   }`}>
                     {u.status || 'Active'}
                   </span>
+                  {Boolean(u.must_change_password) && <div className="mt-1 text-[11px] text-amber-800">Password change due</div>}
                 </td>
                 <td className="py-3 px-4 text-right">
+                  {u.role !== 'Admin' && (
+                    <button type="button" className="mr-3 text-blue-700 font-semibold" onClick={() => { setError(''); setResetUser(u); }}>
+                      Reset password
+                    </button>
+                  )}
                   {u.role !== 'Admin' && (
                     <button
                       onClick={() => handleToggleStatus(u.id)}
@@ -6397,7 +6440,7 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Initial Password</label>
-                <input type="password" value={mainAdminForm.password} onChange={e => setMainAdminForm(s => ({ ...s, password: e.target.value }))} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md" placeholder="Default: admin123" />
+                <input type="password" value={mainAdminForm.password} onChange={e => setMainAdminForm(s => ({ ...s, password: e.target.value }))} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md" required autoComplete="new-password" minLength={12} placeholder="12+ characters, change at first login" />
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
@@ -6412,13 +6455,13 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
 
       {showAdd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <form onSubmit={handleProvision} className="bg-white rounded-lg border border-slate-200 shadow-xl w-full max-w-lg p-6 space-y-4">
+          <form onSubmit={handleProvision} className="max-h-[90vh] overflow-y-auto bg-white rounded-lg border border-slate-200 shadow-xl w-full max-w-lg p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-blue-50 text-blue-800 border border-blue-200">
-                  Step 2 · Main Admin Account Creation
+                  Password change required at first sign-in
                 </span>
-                <h3 className="font-bold text-slate-900 text-base mt-1">Create Employee, Client/Employer or Subcontractor Account</h3>
+                <h3 className="font-bold text-slate-900 text-base mt-1">Create user</h3>
               </div>
               <button type="button" onClick={() => setShowAdd(false)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
             </div>
@@ -6461,13 +6504,20 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Initial Password *</label>
-                <input required type="password" value={form.password} onChange={e => setForm(s => ({ ...s, password: e.target.value }))} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md" placeholder="Min 6 chars" />
+                <input required type="password" value={form.password} onChange={e => setForm(s => ({ ...s, password: e.target.value }))} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md" autoComplete="new-password" minLength={12} placeholder="12+ characters, change at first login" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">RBAC Security Role *</label>
-                <select value={form.role} onChange={e => setForm(s => ({ ...s, role: e.target.value }))} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md">
+                <select aria-label="Account role" value={form.role} onChange={e => {
+                  const role = e.target.value;
+                  const stakeholder_type = role === 'Client' ? 'Client / Employer' :
+                    ['Consultant', 'Subcontractor'].includes(role) ? role : 'Employee (Internal)';
+                  setForm(s => ({ ...s, role, stakeholder_type }));
+                }} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md">
                   <option value="ProjectManager">Project Manager (Employee)</option>
-                  <option value="SiteEngineer">Site Supervisor / Engineer (Employee)</option>
+                  <option value="SiteEngineer">Site Engineer (Employee)</option>
+                  <option value="SiteSupervisor">Site Supervisor (Employee)</option>
+                  <option value="Worker">Field Worker (Mobile)</option>
                   <option value="CommercialManager">Commercial Manager / QS (Employee)</option>
                   <option value="QAQC">QA/QC Lead (Employee)</option>
                   <option value="SafetyOfficer">HSE Safety Officer (Employee)</option>
@@ -6496,8 +6546,9 @@ const UsersAndRbacWorkspace: React.FC<{ projects: any[] }> = ({ projects }) => {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Assigned Project Scope</label>
-              <select value={form.project_id} onChange={e => setForm(s => ({ ...s, project_id: e.target.value }))} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md">
-                <option value="ALL">All Enterprise Projects</option>
+              <select required aria-label="Project scope" value={form.project_id} onChange={e => setForm(s => ({ ...s, project_id: e.target.value }))} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md">
+                <option value="">Choose project scope</option>
+                <option disabled={form.role === "Worker"} value="ALL">All Enterprise Projects</option>
                 {projects.map((p: any) => (
                   <option key={p.id} value={p.id}>{p.name} ({p.code || p.id})</option>
                 ))}

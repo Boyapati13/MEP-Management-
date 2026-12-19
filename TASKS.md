@@ -92,3 +92,11 @@ New business modules are on hold. FieldHub provides the interface and session. T
 - [ ] Verify upgrade on a copy of the specific company database and test its external file recovery. No automatic migration between databases.
 - [ ] Resolve remaining independent business identities, historic duplicate and unlinked supplier records, non-project RFQs and order approvals, native ledger and external posting paths. Historical warehouse balances and externally posted documents need reconciliation with the company source. Do not infer identity by name alone.
 - [ ] Test recovery of actual company backups, including external PostgreSQL and attachments, with access to the environment. The hosted backend remains offline following trial expiry.
+
+## 1.6.2 account administration and first login
+
+- [x] Tested all 11 roles on a disposable production-mode server and standalone desktop payload. Verified username and email sign-in, forced password rotation, stale session rejection, suspension, reactivation, reset and administrator-only provisioning.
+- [x] Tested Settings → Users → Create user in Chromium. Selected Site Supervisor, changed the temporary password at mobile width, signed in by email and exercised reset, suspend and activate from the user table.
+- [x] Rechecked native workflows and optional Odoo workflows against disposable databases. Verified local desktop backup and recovery. No business records or production settings changed.
+- [ ] Review existing duplicate identities and legacy accounts manually before rollout. These changes apply on creation or reset. Existing passwords are not rotated automatically.
+- [ ] Test a signed Windows installation on the target laptop and run a recovery drill with an approved off-device backup before production use.

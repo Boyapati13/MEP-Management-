@@ -1,3 +1,4 @@
+import { validPassword, loginTaken } from "../accountPolicy";
 import { attendanceWorker, projectPackage } from "../services/recordLinks";
 import { companyTimeAccess, workerTimeScope, timeOptions } from "../routes/sharedRegisters";
 import { transaction, owner } from "../routes/siteStores";
@@ -159,16 +160,16 @@ export function registerWorkforceController(app: Express): void {
       let linkedUserId = user_id || null;
       if (create_account) {
         const cleanUsername = String(username || '').trim();
-        const cleanPassword = String(password || '');
+        const cleanPassword = password;
         if (!cleanUsername || !cleanPassword) {
           res.status(400).json({ error: 'username and password are required when creating a mobile login account' });
           return;
         }
-        if (cleanPassword.length < 6) {
-          res.status(400).json({ error: 'password must be at least 6 characters' });
+        if (!validPassword(cleanPassword)) {
+          res.status(400).json({ error: 'password must be at least 12 characters' });
           return;
         }
-        const existingUser = db.prepare('SELECT id FROM users WHERE username=?').get(cleanUsername);
+        const existingUser = loginTaken(cleanUsername, String(email || ""));
         if (existingUser) {
           res.status(400).json({ error: 'A user with this username already exists' });
           return;
@@ -176,8 +177,8 @@ export function registerWorkforceController(app: Express): void {
         linkedUserId = crypto.randomUUID();
         const userNow = new Date().toISOString();
         db.prepare(`
-          INSERT INTO users (id, username, name, password_hash, role, email, phone, company_id, trade, work_package_id, status, created_at)
-          VALUES (?, ?, ?, ?, 'Worker', ?, ?, ?, ?, ?, 'Active', ?)
+          INSERT INTO users (id, username, name, password_hash, role, email, phone, company_id, trade, work_package_id, status, created_at, must_change_password)
+          VALUES (?, ?, ?, ?, 'Worker', ?, ?, ?, ?, ?, 'Active', ?, 1)
         `).run(
           linkedUserId,
           cleanUsername,

@@ -9,7 +9,10 @@ interface RequestOptions {
   headers?: Record<string, string>;
 }
 
-function req({ path, method = 'GET', body = null, token = null, headers = {} }: RequestOptions): Promise<{ status: number; body: any; headers: any }> {
+import { provisionFixtures } from './provisionFixture';
+const req = provisionFixtures(sendRequest);
+
+function sendRequest({ path, method = 'GET', body = null, token = null, headers = {} }: RequestOptions): Promise<{ status: number; body: any; headers: any }> {
   return new Promise((resolve, reject) => {
     const data = body !== null ? JSON.stringify(body) : null;
     const reqHeaders: Record<string, any> = {

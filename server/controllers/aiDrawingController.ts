@@ -1,3 +1,4 @@
+import { accountWrite, validRole, validPassword, loginTaken } from "../accountPolicy";
 import { Express, Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import multer from "multer";
@@ -1990,6 +1991,10 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
   // ADMIN PROFILE & COMMAND HIERARCHY (ADMIN -> PM -> SITES -> SUPERVISORS -> WORKERS)
   // =========================================================================
   app.get("/api/admin/command-hierarchy", authRequired, (req: Request, res: Response) => {
+    if (req.user?.role !== "Admin") {
+      res.status(403).json({ error: "Administrator access required" });
+      return;
+    }
     try {
       const users = db.prepare(`
         SELECT u.id, u.username, u.name, u.role, u.email, u.phone, u.company_id, u.company, u.trade,
@@ -2005,7 +2010,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
 
       const adminUsers = users.filter((u: any) => u.role === "Admin");
       const pmUsers = users.filter((u: any) => u.role === "ProjectManager");
-      const supervisorUsers = users.filter((u: any) => u.role === "SiteEngineer" || u.role === "QAQC" || u.role === "SafetyOfficer");
+      const supervisorUsers = users.filter((u: any) => u.role === "SiteSupervisor" || u.role === "SiteEngineer" || u.role === "QAQC" || u.role === "SafetyOfficer");
 
       // Build structured Project Manager -> Projects -> Sites -> Site Supervisors -> Workers tree
       const projectManagers = pmUsers.map((pm: any) => {
@@ -2053,7 +2058,7 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
             const supUser = users.find((u: any) => u.id === w.supervisor_id);
             if (!supervisorMap.has(supKey)) {
               supervisorMap.set(supKey, {
-                supervisor: supUser || { id: supKey, name: w.supervisor_name || "Site Supervisor", role: "SiteEngineer", trade: w.trade },
+                supervisor: supUser || { id: supKey, name: w.supervisor_name || "Site Supervisor", role: "SiteSupervisor", trade: w.trade },
                 sites: [],
                 workers: [w],
               });
@@ -2120,6 +2125,10 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
   });
 
   app.post("/api/admin/assign-hierarchy", authRequired, (req: Request, res: Response) => {
+    if (req.user?.role !== "Admin") {
+      res.status(403).json({ error: "Administrator access required" });
+      return;
+    }
     try {
       const action = String(req.body?.action || "");
       const nowIso = new Date().toISOString();
@@ -2233,17 +2242,28 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
       if (action === "create_staff" || action === "provision_stakeholder") {
         const { name, username, role, email, phone, company, trade, project_id, stakeholder_type, password, work_package_id } = req.body;
         const cleanEmail = String(email || "").trim().toLowerCase();
-        const cleanUsername = String(username || cleanEmail.split("@")[0] || name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 14)).trim().toLowerCase();
+        const cleanUsername = String(username || cleanEmail.split("@")[0]).trim().toLowerCase();
         if (!name || !cleanEmail) {
           res.status(400).json({ error: "Full Name and Email ID are required to create a user account." });
           return;
         }
-        const existingUser = db.prepare("SELECT id FROM users WHERE LOWER(username)=? OR LOWER(email)=?").get(cleanUsername, cleanEmail) as any;
-        const newUserId = existingUser?.id || `usr-${crypto.randomUUID().slice(0, 8)}`;
-        const pwHash = hashPassword(password || "admin123");
-        const resolvedRole = role || "SiteEngineer";
+        if (!cleanUsername || !validPassword(password) || !validRole(role) || role === "Admin" || !project_id ||
+            (action === "create_staff" && !["ProjectManager", "SiteSupervisor"].includes(role))) {
+          res.status(400).json({ error: "Select a role and project and enter a temporary password of at least 12 characters." });
+          return;
+        }
+        if (loginTaken(cleanUsername, cleanEmail)) {
+          res.status(409).json({ error: "Email or username already in use. Manage the existing account instead." });
+          return;
+        }
+        if (role === "Worker" && db.prepare("SELECT 1 FROM workers WHERE LOWER(TRIM(email))=?").get(cleanEmail)) {
+          res.status(409).json({ error: "Employee already exists. Add a mobile login from the employee register." });
+          return;
+        }
+        const newUserId = crypto.randomUUID();
+        const pwHash = hashPassword(password);
+        const resolvedRole = role;
         const resolvedStakeholder =
-          stakeholder_type ||
           (resolvedRole === "Client"
             ? "Client / Employer"
             : resolvedRole === "Subcontractor"
@@ -2267,140 +2287,117 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         }
         const primaryProjId = targetProjectIds[0] || null;
 
-        // Resolve or create company record for Subcontractor / Client / Consultant so company-scoped access checks succeed
-        let resolvedCompanyId: string | null = null;
-        if (company && (resolvedRole === "Subcontractor" || resolvedRole === "Client" || resolvedRole === "Consultant")) {
-          try {
-            const existingComp = db.prepare("SELECT id FROM companies WHERE LOWER(name)=LOWER(?) LIMIT 1").get(String(company).trim()) as any;
-            resolvedCompanyId = existingComp?.id || `comp-${crypto.randomUUID().slice(0, 8)}`;
-            if (!existingComp) {
-              db.prepare(`
-                INSERT OR IGNORE INTO companies (id, name, type, trade, contact_person, email, phone, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'Active', ?)
-              `).run(
-                resolvedCompanyId,
-                String(company).trim(),
-                resolvedRole === "Client" ? "Client" : resolvedRole,
-                trade || "MEP",
-                name,
-                cleanEmail,
-                phone || "",
-                nowIso
-              );
-            }
-            for (const pid of targetProjectIds) {
-              const pcExists = db.prepare("SELECT 1 FROM project_companies WHERE project_id=? AND company_id=?").get(pid, resolvedCompanyId);
-              if (!pcExists) {
-                db.prepare("INSERT OR IGNORE INTO project_companies (id, project_id, company_id, role_in_project, created_at) VALUES (?, ?, ?, ?, ?)").run(
-                  `pc-${crypto.randomUUID().slice(0, 8)}`,
-                  pid,
+        if (resolvedRole === "Worker" && (!primaryProjId || project_id === "ALL")) {
+          res.status(400).json({ error: "Select one project for this worker." });
+          return;
+        }
+        if (work_package_id && !db.prepare("SELECT 1 FROM work_packages WHERE id=? AND project_id=?").get(work_package_id, project_id)) {
+          res.status(400).json({ error: "Choose a package belonging to the selected project." });
+          return;
+        }
+        const { resolvedCompanyId, resolvedWpId } = accountWrite(() => {
+          // Resolve or create company record for Subcontractor / Client / Consultant so company-scoped access checks succeed
+          let resolvedCompanyId: string | null = null;
+          if (company && (resolvedRole === "Subcontractor" || resolvedRole === "Client" || resolvedRole === "Consultant")) {
+              const existingComp = db.prepare("SELECT id FROM companies WHERE LOWER(name)=LOWER(?) LIMIT 1").get(String(company).trim()) as any;
+              resolvedCompanyId = existingComp?.id || `comp-${crypto.randomUUID().slice(0, 8)}`;
+              if (!existingComp) {
+                db.prepare(`
+                  INSERT INTO companies (id, name, type, trade, contact_person, email, phone, status, created_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, 'Active', ?)
+                `).run(
                   resolvedCompanyId,
-                  resolvedRole,
+                  String(company).trim(),
+                  resolvedRole === "Client" ? "Client" : resolvedRole,
+                  trade || "MEP",
+                  name,
+                  cleanEmail,
+                  phone || "",
                   nowIso
                 );
               }
-            }
-          } catch {}
-        }
+              for (const pid of targetProjectIds) {
+                const pcExists = db.prepare("SELECT 1 FROM project_companies WHERE project_id=? AND company_id=?").get(pid, resolvedCompanyId);
+                if (!pcExists) {
+                  db.prepare("INSERT OR IGNORE INTO project_companies (id, project_id, company_id, role_in_project, created_at) VALUES (?, ?, ?, ?, ?)").run(
+                    `pc-${crypto.randomUUID().slice(0, 8)}`,
+                    pid,
+                    resolvedCompanyId,
+                    resolvedRole,
+                    nowIso
+                  );
+                }
+              }
+          }
 
-        // Resolve work_package_id for Subcontractor so Subcontractor Portal Command Center works out of the box
-        let resolvedWpId: string | null = work_package_id || null;
-        if (resolvedRole === "Subcontractor" && !resolvedWpId) {
-          try {
-            const wpMatch = db.prepare(
-              "SELECT id FROM work_packages WHERE project_id=? AND (LOWER(discipline) LIKE LOWER(?) OR LOWER(name) LIKE LOWER(?)) LIMIT 1"
-            ).get(primaryProjId, `%${(trade || "Electrical").split(" ")[0]}%`, `%${(trade || "Electrical").split(" ")[0]}%`) as any;
-            const anyWp = wpMatch || (db.prepare("SELECT id FROM work_packages WHERE project_id=? LIMIT 1").get(primaryProjId) as any);
-            if (anyWp) resolvedWpId = anyWp.id;
-          } catch {}
-        }
-
-        if (existingUser) {
+          const resolvedWpId = work_package_id || null;
           db.prepare(`
-            UPDATE users
-            SET name=?, role=?, email=?, phone=?, company_id=COALESCE(?, company_id), company=?, trade=?,
-                work_package_id=COALESCE(?, work_package_id), stakeholder_type=?, status='Active'
-            WHERE id=?
-          `).run(
-            name,
-            resolvedRole,
-            cleanEmail,
-            phone || "",
-            resolvedCompanyId,
-            company || null,
-            trade || "Multi-Discipline MEP",
-            resolvedWpId,
-            resolvedStakeholder,
-            newUserId
-          );
-        } else {
-          db.prepare(`
-            INSERT INTO users (
-              id, username, name, password_hash, role, email, phone, company_id, company, trade,
-              work_package_id, access_scope, status, stakeholder_type, created_by_admin, created_at, must_change_password
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, ?, ?, 0)
-          `).run(
-            newUserId,
-            cleanUsername,
-            name,
-            pwHash,
-            resolvedRole,
-            cleanEmail,
-            phone || "",
-            resolvedCompanyId,
-            company || null,
-            trade || "Multi-Discipline MEP",
-            resolvedWpId,
-            resolvedRole === "Subcontractor" ? "work_package" : "company",
-            resolvedStakeholder,
-            req.user?.name || "Main Admin",
-            nowIso
-          );
-        }
-
-        // If role === 'Worker', also link/create a worker profile so WorkerMobileShell works immediately on login
-        if (resolvedRole === "Worker") {
-          try {
-            const wrkId = `wrk-${crypto.randomUUID().slice(0, 8)}`;
-            const firstSite = db.prepare("SELECT id, supervisor_id, supervisor_name FROM sites WHERE project_id=? LIMIT 1").get(primaryProjId) as any;
-            db.prepare(`
-              INSERT OR IGNORE INTO workers (
-                id, user_id, project_id, site_id, name, employee_id, trade, employment_type,
-                nationality, phone, email, supervisor_id, supervisor_name, role_on_site, status, hired_date, created_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Permanent', 'Malta / EU', ?, ?, ?, ?, 'MEP Site Technician', 'Active', ?, ?)
+              INSERT INTO users (
+                id, username, name, password_hash, role, email, phone, company_id, company, trade,
+                work_package_id, access_scope, status, stakeholder_type, created_by_admin, created_at, must_change_password
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, ?, ?, 1)
             `).run(
-              wrkId,
               newUserId,
-              primaryProjId,
-              firstSite?.id || null,
+              cleanUsername,
               name,
-              `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
-              trade || "Electrical",
-              phone || "",
+              pwHash,
+              resolvedRole,
               cleanEmail,
-              firstSite?.supervisor_id || null,
-              firstSite?.supervisor_name || null,
-              nowIso.slice(0, 10),
+              phone || "",
+              resolvedCompanyId,
+              company || null,
+              trade || "Multi-Discipline MEP",
+              resolvedWpId,
+              resolvedRole === "Subcontractor" ? "work_package" : "company",
+              resolvedStakeholder,
+              req.user?.name || "Main Admin",
               nowIso
             );
-            db.prepare("UPDATE users SET worker_id=? WHERE id=?").run(wrkId, newUserId);
-          } catch {}
-        }
 
-        for (const pid of targetProjectIds) {
-          db.prepare("INSERT OR IGNORE INTO project_memberships (user_id, project_id, access_role, active) VALUES (?, ?, ?, 1)").run(
-            newUserId,
-            pid,
-            resolvedRole
-          );
-        }
-        if (project_id && project_id !== "ALL") {
-          if (resolvedRole === "ProjectManager" && action === "create_staff") {
-            db.prepare("UPDATE projects SET project_manager_id = ?, project_manager_name = ? WHERE id = ?").run(newUserId, name, project_id);
-          } else if (resolvedRole === "SiteEngineer" && action === "create_staff") {
-            db.prepare("UPDATE projects SET site_supervisor_id = ?, site_supervisor_name = ? WHERE id = ?").run(newUserId, name, project_id);
+          // If role === 'Worker', also link/create a worker profile so WorkerMobileShell works immediately on login
+          if (resolvedRole === "Worker") {
+              const wrkId = `wrk-${crypto.randomUUID().slice(0, 8)}`;
+              const firstSite = db.prepare("SELECT id, supervisor_id, supervisor_name FROM sites WHERE project_id=? LIMIT 1").get(primaryProjId) as any;
+              db.prepare(`
+                INSERT INTO workers (
+                  id, user_id, project_id, site_id, name, employee_id, trade, employment_type,
+                  nationality, phone, email, supervisor_id, supervisor_name, role_on_site, status, hired_date, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Permanent', 'Malta / EU', ?, ?, ?, ?, 'MEP Site Technician', 'Active', ?, ?)
+              `).run(
+                wrkId,
+                newUserId,
+                primaryProjId,
+                firstSite?.id || null,
+                name,
+                `EMP-${crypto.randomUUID().slice(0, 12)}`,
+                trade || "Electrical",
+                phone || "",
+                cleanEmail,
+                firstSite?.supervisor_id || null,
+                firstSite?.supervisor_name || null,
+                nowIso.slice(0, 10),
+                nowIso
+              );
+              db.prepare("UPDATE users SET worker_id=? WHERE id=?").run(wrkId, newUserId);
           }
-        }
+
+          for (const pid of targetProjectIds) {
+            db.prepare("INSERT OR IGNORE INTO project_memberships (user_id, project_id, access_role, active) VALUES (?, ?, ?, 1)").run(
+              newUserId,
+              pid,
+              resolvedRole
+            );
+          }
+          if (project_id && project_id !== "ALL") {
+            if (resolvedRole === "ProjectManager" && action === "create_staff") {
+              db.prepare("UPDATE projects SET project_manager_id = ?, project_manager_name = ? WHERE id = ?").run(newUserId, name, project_id);
+            } else if (resolvedRole === "SiteSupervisor" && action === "create_staff") {
+              db.prepare("UPDATE projects SET site_supervisor_id = ?, site_supervisor_name = ? WHERE id = ?").run(newUserId, name, project_id);
+            }
+          }
+          writeAudit(req.user!.user_id, "users", newUserId, project_id, action, null, { role, project_id });
+          return { resolvedCompanyId, resolvedWpId };
+        });
         res.status(201).json({
           success: true,
           id: newUserId,
@@ -2422,9 +2419,14 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
           res.status(404).json({ error: "Authorized Main Admin record not found" });
           return;
         }
+        if (existing?.user_id === req.user.user_id) {
+          res.status(400).json({ error: "Cannot revoke your own account." });
+          return;
+        }
         const nextStatus = existing.status === "Revoked" ? (existing.user_id ? "Activated" : "Authorized") : "Revoked";
         db.prepare("UPDATE authorized_main_admins SET status=? WHERE LOWER(email)=?").run(nextStatus, cleanEmail);
         if (existing.user_id) {
+          db.prepare("DELETE FROM sessions WHERE user_id=?").run(existing.user_id);
           db.prepare("UPDATE users SET status=? WHERE id=?").run(nextStatus === "Revoked" ? "Inactive" : "Active", existing.user_id);
         }
         res.json({ success: true, email: cleanEmail, status: nextStatus });
@@ -2435,6 +2437,10 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
         const { email } = req.body;
         const cleanEmail = String(email || "").trim().toLowerCase();
         const existing = db.prepare("SELECT * FROM authorized_main_admins WHERE LOWER(email)=?").get(cleanEmail) as any;
+        if (existing?.user_id === req.user.user_id) {
+          res.status(400).json({ error: "Cannot revoke your own account." });
+          return;
+        }
         if (existing?.user_id) {
           db.prepare("DELETE FROM sessions WHERE user_id=?").run(existing.user_id);
           db.prepare("DELETE FROM users WHERE id=? AND username != 'admin'").run(existing.user_id);
@@ -2452,52 +2458,53 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
           return;
         }
         const cleanUsername = String(username || cleanEmail.split("@")[0] || "main_admin").trim().toLowerCase();
-        const shouldActivate = provision_now !== false && Boolean(password || true);
-        const pwHash = hashPassword(password || "admin123");
-        let userId: string | null = null;
-
-        if (shouldActivate) {
-          const existing = db.prepare("SELECT id FROM users WHERE LOWER(email)=? OR LOWER(username)=?").get(cleanEmail, cleanUsername) as any;
-          userId = existing?.id || `usr-admin-${crypto.randomUUID().slice(0, 6)}`;
-          if (existing) {
-            db.prepare(`
-              UPDATE users SET name=?, email=?, company=?, role='Admin', status='Active', stakeholder_type='Main Admin' WHERE id=?
-            `).run(admin_name, cleanEmail, company_name, userId);
-          } else {
+        const shouldActivate = provision_now !== false;
+        if (!cleanUsername || (shouldActivate && !validPassword(password))) {
+          res.status(400).json({ error: "Enter a username and at least 12 password characters." });
+          return;
+        }
+        if (loginTaken(cleanUsername, cleanEmail)) {
+          res.status(409).json({ error: "An account already uses this username or email." });
+          return;
+        }
+        const userId = shouldActivate ? crypto.randomUUID() : null;
+        accountWrite(() => {
+          if (shouldActivate) {
+            const pwHash = hashPassword(password);
             db.prepare(`
               INSERT INTO users (id, username, name, password_hash, role, email, company, trade, status, stakeholder_type, created_by_admin, created_at, must_change_password)
-              VALUES (?, ?, ?, ?, 'Admin', ?, ?, 'All MEP Disciplines', 'Active', 'Main Admin', 'Our Company (Platform Owner)', ?, 0)
+              VALUES (?, ?, ?, ?, 'Admin', ?, ?, 'All MEP Disciplines', 'Active', 'Main Admin', 'Our Company (Platform Owner)', ?, 1)
             `).run(userId, cleanUsername, admin_name, pwHash, cleanEmail, company_name, nowIso);
           }
-        }
 
-        const authId = `auth-adm-${crypto.randomUUID().slice(0, 6)}`;
-        db.prepare(`
-          INSERT INTO authorized_main_admins (
-            id, email, admin_name, company_name, plan, status, username, user_id, authorized_by, notes, created_at, activated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Our Company (Platform Owner)', ?, ?, ?)
-          ON CONFLICT(email) DO UPDATE SET
-            admin_name=excluded.admin_name,
-            company_name=excluded.company_name,
-            plan=excluded.plan,
-            status=excluded.status,
-            username=excluded.username,
-            user_id=COALESCE(excluded.user_id, authorized_main_admins.user_id),
-            notes=excluded.notes,
-            activated_at=COALESCE(excluded.activated_at, authorized_main_admins.activated_at)
-        `).run(
-          authId,
-          cleanEmail,
-          admin_name,
-          company_name,
-          plan || "Enterprise",
-          shouldActivate ? "Activated" : "Authorized",
-          cleanUsername,
-          userId,
-          notes || "Authorized by Our Company via Email ID — permitted to create Employee, Client/Employer & Subcontractor accounts.",
-          nowIso,
-          shouldActivate ? nowIso : null
-        );
+          const authId = `auth-adm-${crypto.randomUUID().slice(0, 6)}`;
+          db.prepare(`
+            INSERT INTO authorized_main_admins (
+              id, email, admin_name, company_name, plan, status, username, user_id, authorized_by, notes, created_at, activated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Our Company (Platform Owner)', ?, ?, ?)
+            ON CONFLICT(email) DO UPDATE SET
+              admin_name=excluded.admin_name,
+              company_name=excluded.company_name,
+              plan=excluded.plan,
+              status=excluded.status,
+              username=excluded.username,
+              user_id=COALESCE(excluded.user_id, authorized_main_admins.user_id),
+              notes=excluded.notes,
+              activated_at=COALESCE(excluded.activated_at, authorized_main_admins.activated_at)
+          `).run(
+            authId,
+            cleanEmail,
+            admin_name,
+            company_name,
+            plan || "Enterprise",
+            shouldActivate ? "Activated" : "Authorized",
+            cleanUsername,
+            userId,
+            notes || "Authorized by Our Company via Email ID — permitted to create Employee, Client/Employer & Subcontractor accounts.",
+            nowIso,
+            shouldActivate ? nowIso : null
+          );
+        });
 
         res.status(201).json({
           success: true,
@@ -2515,7 +2522,11 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, in exactly this
     }
   });
 
-  app.get("/api/admin/authorized-main-admins", authRequired, (_req: Request, res: Response) => {
+  app.get("/api/admin/authorized-main-admins", authRequired, (req: Request, res: Response) => {
+    if (req.user?.role !== "Admin") {
+      res.status(403).json({ error: "Administrator access required" });
+      return;
+    }
     try {
       const rows = db.prepare("SELECT * FROM authorized_main_admins ORDER BY created_at DESC").all().map(rowToDict);
       res.json(rows);

@@ -33,6 +33,10 @@ async function login(username: string, password = "ChangeMe123!") {
     body: JSON.stringify({ username, password }),
   });
   const data = (await res.json()) as any;
+  if (data.must_change_password) {
+    const change = await apiJson("PUT", "/api/me/password", data.token, { current_password: password, new_password: crypto.randomUUID() });
+    if (change.status !== 200) throw Error("Password change failed");
+  }
   return { status: res.status, token: data.token, user: data.user || data };
 }
 

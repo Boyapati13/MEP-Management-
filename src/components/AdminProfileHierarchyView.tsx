@@ -19,6 +19,18 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
   onNavigate,
   onOpenCreateProject,
 }) => {
+  if (user?.role !== 'Admin') {
+    return <section className="rounded-xl border bg-white p-5 space-y-2" aria-label="Profile">
+      <h1 className="text-xl font-semibold">{user?.name}</h1>
+      <p>{user?.role} · @{user?.username}</p>
+      {user?.email && <p>{user.email}</p>}
+      {user?.company && <p>{user.company}</p>}
+    </section>;
+  }
+  return <AdminHierarchy selectedProject={selectedProject} user={user} onNavigate={onNavigate} onOpenCreateProject={onOpenCreateProject} />;
+};
+
+const AdminHierarchy: React.FC<AdminProfileHierarchyViewProps> = ({selectedProject, user, onNavigate, onOpenCreateProject}) => {
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -60,6 +72,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
   const [staffForm, setStaffForm] = useState({
     name: '',
     username: '',
+    password: '',
     role: 'ProjectManager',
     email: '',
     phone: '',
@@ -136,6 +149,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
       setStaffForm({
         name: '',
         username: '',
+        password: '',
         role: 'ProjectManager',
         email: '',
         phone: '',
@@ -279,7 +293,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
 
   const handleToggleUserStatus = async (u: any) => {
     try {
-      await api.put(`/api/users/${u.id}/toggle-status`, {});
+      await api.post(`/api/users/${u.id}/toggle-status`, {});
       setNotice({
         type: 'success',
         text: `Updated status for "${u.name}" (${u.email || u.username}).`,
@@ -871,7 +885,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
       {/* Modal: Add Project Manager or Site Supervisor */}
       {showAddStaff && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <form onSubmit={handleCreateStaff} className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
+          <form onSubmit={handleCreateStaff} className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-slate-900 text-base">Add Project Manager or Site Supervisor</h3>
               <button type="button" onClick={() => setShowAddStaff(false)} className="text-slate-400 hover:text-slate-700">
@@ -887,7 +901,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
                 >
                   <option value="ProjectManager">Project Manager</option>
-                  <option value="SiteEngineer">Site Supervisor / Site Engineer</option>
+                  <option value="SiteSupervisor">Site Supervisor</option>
                 </select>
               </div>
               <div>
@@ -925,7 +939,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
               <div>
                 <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Email</label>
                 <input
-                  value={staffForm.email}
+                  required type="email" value={staffForm.email}
                   onChange={e => setStaffForm(s => ({ ...s, email: e.target.value }))}
                   placeholder="name@company.com"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
@@ -941,13 +955,20 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                 />
               </div>
             </div>
+            <label className="block text-xs font-semibold">
+              Temporary password (12 or more characters)
+              <input required type="password" autoComplete="new-password" minLength={12}
+                value={staffForm.password} onChange={e => setStaffForm(s => ({ ...s, password: e.target.value }))}
+                className="mt-1 w-full p-2 border rounded-xl" />
+            </label>
             <div>
               <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Assign to Project</label>
               <select
-                value={staffForm.project_id}
+                required value={staffForm.project_id}
                 onChange={e => setStaffForm(s => ({ ...s, project_id: e.target.value }))}
                 className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
               >
+                <option value="">Select a project</option>
                 {allProjects.map((p: any) => (
                   <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
@@ -1267,7 +1288,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                   type="password"
                   value={mainAdminForm.password}
                   onChange={e => setMainAdminForm(s => ({ ...s, password: e.target.value }))}
-                  placeholder="Default: admin123 (or set custom)"
+                  required={mainAdminForm.provision_now} autoComplete="new-password" minLength={12} placeholder="Temporary password (12+ characters)"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
                 />
               </div>
@@ -1384,7 +1405,7 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                   type="password"
                   value={stakeholderForm.password}
                   onChange={e => setStakeholderForm(s => ({ ...s, password: e.target.value }))}
-                  placeholder="Default: admin123"
+                  required autoComplete="new-password" minLength={12} placeholder="Temporary password (12+ characters)"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
                 />
               </div>
@@ -1398,7 +1419,8 @@ export const AdminProfileHierarchyView: React.FC<AdminProfileHierarchyViewProps>
                   {stakeholderForm.stakeholder_type === 'Employee (Internal)' ? (
                     <>
                       <option value="ProjectManager">Project Manager</option>
-                      <option value="SiteEngineer">Site Supervisor / Site Engineer</option>
+                      <option value="SiteSupervisor">Site Supervisor</option>
+                      <option value="SiteEngineer">Site Engineer</option>
                       <option value="CommercialManager">Commercial Manager / QS</option>
                       <option value="QAQC">QA/QC &amp; Commissioning Engineer</option>
                       <option value="SafetyOfficer">HSE Safety Officer</option>

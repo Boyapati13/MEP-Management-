@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ main ]
     paths:
+      - 'server/accountPolicy.ts'
+      - 'server/controllers/**'
+      - 'src/components/RequiredPasswordChange.tsx'
+      - 'tests/test_panel_chat.mjs'
       - 'scripts/FieldHub.cs'
       - 'scripts/build_windows_exe.cjs'
       - 'scripts/backup_sqlite.ts'

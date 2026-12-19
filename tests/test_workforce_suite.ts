@@ -13,7 +13,10 @@ import os from 'node:os';
 const TEST_PORT = 3198;
 const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
 
-function req(options: { path: string; method?: string; body?: any; token?: string | null }): Promise<{ status: number; body: any; headers: any }> {
+import { provisionFixtures } from './provisionFixture';
+const req = provisionFixtures(sendRequest);
+
+function sendRequest(options: { path: string; method?: string; body?: any; token?: string | null }): Promise<{ status: number; body: any; headers: any }> {
   return new Promise((resolve, reject) => {
     const data = options.body ? JSON.stringify(options.body) : null;
     const r = http.request({
@@ -327,10 +330,10 @@ async function runWorkforceSuite() {
     await req({ path: `/api/projects/${projectA}/companies`, method: 'POST', token: adminToken, body: { company_id: companyBRes.body.id, role_in_project: 'Subcontractor' } });
 
     const subUserRes = await createUser(adminToken, {
-      username: 'sub-a', name: 'Subcontractor A User', password: 'SubPass123!', role: 'Subcontractor',
+      username: 'sub-a', name: 'Subcontractor A User', password: 'SubPass123!!', role: 'Subcontractor',
       company_id: companyARes.body.id, company: 'Electrical Sub A', project_ids: [projectA]
     });
-    const subToken = (await login('sub-a','SubPass123!')).body.token;
+    const subToken = (await login('sub-a','SubPass123!!')).body.token;
     const companyBWorker = await req({
       path: '/api/workers', method: 'POST', token: adminToken,
       body: { project_id: projectA, site_id: siteA, company_id: companyBRes.body.id, name: 'HVAC Company B Worker', employee_id: 'A-B-01', trade: 'HVAC' }

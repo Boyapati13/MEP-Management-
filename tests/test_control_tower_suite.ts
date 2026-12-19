@@ -15,7 +15,10 @@ import os from 'node:os';
 
 const TEST_PORT = 3197;
 
-function req(options: { path: string; method?: string; body?: any; token?: string | null }): Promise<{ status: number; body: any; headers: any }> {
+import { provisionFixtures } from './provisionFixture';
+const req = provisionFixtures(sendRequest);
+
+function sendRequest(options: { path: string; method?: string; body?: any; token?: string | null }): Promise<{ status: number; body: any; headers: any }> {
   return new Promise((resolve, reject) => {
     const data = options.body ? JSON.stringify(options.body) : null;
     const r = http.request({
@@ -179,7 +182,7 @@ async function run() {
     const workerUserRes = await req({
       path: '/api/users',
       method: 'POST',
-      body: { username: 'hvac_worker_1', password: 'password123', name: 'John Ductman', role: 'Worker', email: 'john@mep.com', project_ids: [projectId] },
+      body: { username: 'hvac_worker_1', password: 'password123!', name: 'John Ductman', role: 'Worker', email: 'john@mep.com', project_ids: [projectId] },
       token: adminToken
     });
     assert(workerUserRes.status === 201, 'Worker user account created');
@@ -223,7 +226,7 @@ async function run() {
     const workerLoginRes = await req({
       path: '/api/auth/login',
       method: 'POST',
-      body: { username: 'hvac_worker_1', password: 'password123' }
+      body: { username: 'hvac_worker_1', password: 'password123!' }
     });
     assert(workerLoginRes.status === 200, 'Worker authenticated');
     const workerToken = workerLoginRes.body.token;

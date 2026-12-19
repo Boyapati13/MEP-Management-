@@ -17,9 +17,12 @@ binding = json.loads(os.getenv("ERP_TEST_BINDING", "{}"))
 native = not binding
 
 
-def call(path, body, token="", status=200):
+def call(path, body, token="", status=200, method=None):
+    if path == "users" and body:
+        body = dict(body, password=secrets.token_hex(18))
     req = urllib.request.Request(
         base + "/api/" + path,
+        method=method,
         data=json.dumps(body).encode() if body is not None else None,
         headers={
             "Content-Type": "application/json",
@@ -38,6 +41,11 @@ def call(path, body, token="", status=200):
         response.status,
         result.get("error"),
     )
+    if path == "users" and response.status == 201:
+        session = call("login", dict(username=body["username"], password=body["password"]))
+        assert session["must_change_password"]
+        call("me/password", dict(current_password=body["password"], new_password=password),
+             session["token"], method="PUT")
     return result
 
 
@@ -743,6 +751,55 @@ with tempfile.TemporaryDirectory() as temp:
                     "document.documentElement.scrollWidth <= innerWidth"
                 )
                 print("PASS browser")
+                if native:
+                    page.set_viewport_size({"width": 1450, "height": 920})
+                    page.get_by_text("Settings", exact=True).first.click()
+                    page.get_by_text("Users", exact=True).first.click()
+                    page.get_by_role("button", name="Create user").first.click()
+                    form = page.locator("form").filter(has=page.get_by_label("Account role"))
+                    form.locator("input").first.fill("Test Supervisor")
+                    form.locator("input[type=email]").fill("lead@example.test")
+                    form.get_by_placeholder("Auto from email").fill("test_lead")
+                    form.locator("input[type=password]").fill(password)
+                    roles = form.get_by_label("Account role")
+                    assert set(roles.locator("option").evaluate_all("opts => opts.map(o => o.value)")) == {
+                        "SiteSupervisor", "SiteEngineer", "Worker", "CommercialManager",
+                        "ProjectManager", "QAQC", "SafetyOfficer", "Subcontractor", "Client", "Consultant"
+                    }
+                    roles.select_option("SiteSupervisor")
+                    form.get_by_label("Project scope").select_option(pid)
+                    with page.expect_response("**/api/admin/assign-hierarchy") as submission:
+                        form.locator("button[type=submit]").click()
+                    assert submission.value.status == 201
+                    page.get_by_text("@test_lead", exact=True).wait_for()
+                    phone = browser.new_page(viewport={"width": 390, "height": 840})
+                    phone.set_default_timeout(6000)
+                    phone.goto(base)
+                    phone.locator("#mep-login-username").fill("test_lead")
+                    phone.locator("#mep-login-password").fill(password)
+                    phone.locator("#mep-login-password").press("Enter")
+                    phone.get_by_role("heading", name="Change your password").wait_for()
+                    phone.locator("input[autocomplete=current-password]").fill(password)
+                    personal = secrets.token_hex(18)
+                    phone.locator("input[autocomplete=new-password]").fill(personal)
+                    with phone.expect_response("**/api/me/password") as changed:
+                        phone.get_by_role("button", name="Change password").click()
+                    assert changed.value.ok
+                    phone.locator("input[autocomplete=new-password]").wait_for(state="detached")
+                    signed = call("login", dict(username="lead@example.test", password=personal))
+                    assert signed["role"] == "SiteSupervisor" and not signed["must_change_password"]
+                    row = page.get_by_role("row").filter(has_text="@test_lead")
+                    row.get_by_role("button", name="Reset password").click()
+                    dialog = page.get_by_role("dialog", name="Reset password")
+                    dialog.get_by_label("Temporary password").fill(password)
+                    dialog.get_by_role("button", name="Reset password").click()
+                    row.get_by_text("Password change due").wait_for()
+                    call("me", None, signed["token"], 401)
+                    row.get_by_role("button", name="Suspend").click()
+                    row.get_by_role("button", name="Activate").click()
+                    row.get_by_role("button", name="Suspend").wait_for()
+                    assert call("login", dict(username="test_lead", password=password))["must_change_password"]
+                    print("PASS supervisor creation, mobile activation, email login, password reset and suspension")
                 browser.close()
 
     with server([binding]) as fresh:
