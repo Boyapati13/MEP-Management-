@@ -166,11 +166,12 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         res.status(409).json({error:"Approve the material request before issuing a single purchase order"});return;
       }
       const boqItem = mr.boq_item_id
-        ? (db.prepare('SELECT * FROM boq_items WHERE id = ?').get(mr.boq_item_id) as any)
+        ? (db.prepare('SELECT * FROM boq_items WHERE id = ? AND project_id = ?').get(mr.boq_item_id,mr.project_id) as any)
         : mr.boq_reference
         ? (db.prepare('SELECT * FROM boq_items WHERE project_id = ? AND item_number = ?').get(mr.project_id, mr.boq_reference) as any)
         : null;
 
+      if (mr.boq_item_id && !boqItem) {res.status(409).json({error:"Review the project BOQ link"});return;}
       const materialName = mr.material || mr.item || boqItem?.description || 'MEP Material';
       const specText = mr.specification || mr.spec || mr.description || boqItem?.specification || `${mr.discipline || 'MEP'} Specification`;
       const qty = Number(body.quantity ?? mr.quantity ?? boqItem?.tender_quantity ?? 1);
@@ -227,8 +228,8 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         expectedDelivery,
         expectedDelivery,
         mr.boq_item_id || boqItem?.id || null,
-        mr.work_package_id || null,
-        body.task_id || null,
+        projectPackage(db,mr.project_id,body.task_id || mr.task_id,mr.work_package_id),
+        body.task_id || mr.task_id || null,
         poCurrency,
         poTaxRate,
         poTaxAmount,
@@ -296,7 +297,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       });
     } catch (err: any) {
       if (open) db.exec("ROLLBACK");
-      res.status(500).json({ error: err.message });
+      res.status(err.status || 500).json({ error: err.message });
     }
   });
 
@@ -725,21 +726,28 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
             AND movement_type=? AND trim(reference_no)=? COLLATE NOCASE`).get(item.id,type,ref),
             "Movement reference already recorded",409);
         }
+        let movementCost=Number(item.unit_cost || 0);
         if (issuing) {
           check(qty<=Number(item.current_stock),"Insufficient stock on hand",400);
         } else {
           const balance = db.prepare(`SELECT round(coalesce(sum(CASE
-            WHEN movement_type='OUT_ISSUE' THEN quantity WHEN ${crewReturns} THEN -quantity ELSE 0 END),0),9) outstanding
+            WHEN movement_type='OUT_ISSUE' THEN quantity WHEN ${crewReturns} THEN -quantity ELSE 0 END),0),9) outstanding,
+            sum(CASE WHEN movement_type='OUT_ISSUE' THEN quantity*unit_cost
+              WHEN ${crewReturns} THEN -quantity*unit_cost ELSE 0 END) value
             FROM stock_movements WHERE project_id=? AND inventory_item_id=?`).get(item.project_id,item.id);
           check(qty<=Number(balance?.outstanding),"Return exceeds the quantity still issued to crews",409);
+          // Value crew returns at the average of outstanding issues, independent of later purchases.
+          movementCost=Number(balance?.value)/Number(balance?.outstanding);
+          check(Number.isFinite(movementCost) && movementCost>=0,"Review the value of outstanding crew issues",409);
         }
         const now = new Date().toISOString();
         const movement = crypto.randomUUID();
-        db.prepare("UPDATE inventory_items SET current_stock=ROUND(current_stock+?,9), last_updated=? WHERE id=?")
-          .run(issuing ? -qty : qty,now,item.id);
+        const costAfter=issuing ? movementCost : (Number(item.current_stock)*Number(item.unit_cost||0)+qty*movementCost)/(Number(item.current_stock)+qty);
+        db.prepare("UPDATE inventory_items SET current_stock=ROUND(current_stock+?,9),unit_cost=?,last_updated=? WHERE id=?")
+          .run(issuing ? -qty : qty,costAfter,now,item.id);
         db.prepare(`INSERT INTO stock_movements(id,project_id,inventory_item_id,movement_type,quantity,unit_cost,
           work_package_id,task_id,issued_to,reference_no,notes,created_by,created_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(movement,item.project_id,item.id,type,qty,Number(item.unit_cost || 0),
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(movement,item.project_id,item.id,type,qty,movementCost,
             issuing ? projectPackage(db,item.project_id,body.task_id,body.work_package_id) : null,issuing && body.task_id || null,issuing && body.issued_to || null,
             ref || movement,body.notes || (issuing ? null : "Returned unused material to site store"),user.name || user.user_id,now);
         writeAudit(user.user_id,"inventory_items",item.id,item.project_id,action,item,{quantity:qty,reference_no:ref || movement});

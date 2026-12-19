@@ -29,6 +29,32 @@ static class FieldHub {
             }
         } catch {return false;}
     }
+    static int CheckLocalInstall(string dir,string url,string password) {
+        using(var client=new WebClient()){
+            client.Proxy=null;
+            client.Headers[HttpRequestHeader.ContentType]="application/json";
+            var auth=Json.Deserialize<Dictionary<string,object>>(client.UploadString(url+"/api/login",Json.Serialize(new {username="admin",password=password})));
+            client.Headers[HttpRequestHeader.Authorization]="Bearer "+(string)auth["token"];
+            client.Headers[HttpRequestHeader.ContentType]="application/json";
+            var summary=Json.Deserialize<Dictionary<string,object>>(client.UploadString(url+"/api/erp/work",Json.Serialize(new {action="summary"})));
+            if(!summary.ContainsKey("counts"))return 4;
+        }
+        // Confirm that the scheduled process completed with the embedded runtime.
+        string folder=Path.Combine(dir,"backups");
+        for(int i=0;i<60;i++){
+            if(Directory.Exists(folder) && Directory.GetFiles(folder,"*.db.sha256").Length>0){
+                var psi=new ProcessStartInfo(Path.Combine(dir,"runtime","node.exe"),"runtime/backup.cjs --verify");
+                psi.WorkingDirectory=dir;psi.CreateNoWindow=true;psi.UseShellExecute=false;
+                psi.EnvironmentVariables["BACKUP_DIR"]=folder;
+                using(var check=Process.Start(psi)){
+                    if(check.WaitForExit(15000))return check.ExitCode;
+                    check.Kill();return 5;
+                }
+            }
+            Thread.Sleep(250);
+        }
+        return 6;
+    }
     static void Extract(string dir) {
         Directory.CreateDirectory(Path.Combine(dir,"runtime"));
         foreach(var name in new[]{"node.exe","node-LICENSE.txt"}) {
@@ -110,7 +136,7 @@ static class FieldHub {
             server=Process.Start(psi);
             for(int i=0;i<100 && !server.HasExited;i++){
                 if(Ready(url) && !server.HasExited) {
-                    if(test) return File.Exists(database)?0:3;
+                    if(test) return File.Exists(database)?CheckLocalInstall(dir,url,password):3;
                     File.WriteAllText(flag,"Local mode. Use --cloud to open the hosted workspace.");
                     Open(url);return 0;
                 }

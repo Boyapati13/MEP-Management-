@@ -88,6 +88,7 @@ New business modules are on hold. FieldHub provides the interface and session. T
 - [x] Compare active transfer orders, signed receipt quantities and warehouse and project postings. Rebuild only derived reservations. Block ambiguous evidence. Keep cancelled dispatch reversals separate from crew returns.
 - [x] Test one request, commercial review and project order flow in Chromium in native and connected modes. Carry net order value into stock at receipt and cap linked quantity-based supplier approvals by receipts. Display crew usage separately from forecast costs.
 - [x] Exercise packaged SQLite backup, corruption rejection, session invalidation and recovery on disposable files.
-- [ ] Verify the actual Windows launcher on Windows, including an upgrade of a copy of an existing local database. No automatic migration between databases.
+- [x] Compile and start the native x64 executable on a Windows runner with its own runtime and a disposable database. Exercise task selection in browser time entry in both configurations and verify the average value of crew returns after later price changes.
+- [ ] Verify upgrade on a copy of the specific company database and test its external file recovery. No automatic migration between databases.
 - [ ] Resolve remaining independent business identities, historic duplicate and unlinked supplier records, non-project RFQs and order approvals, native ledger and external posting paths. Historical warehouse balances and externally posted documents need reconciliation with the company source. Do not infer identity by name alone.
 - [ ] Test recovery of actual company backups, including external PostgreSQL and attachments, with access to the environment. The hosted backend remains offline following trial expiry.

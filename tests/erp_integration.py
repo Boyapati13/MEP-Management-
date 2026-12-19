@@ -371,6 +371,7 @@ with tempfile.TemporaryDirectory() as temp:
         if native:
             call("worker_time_allocations", allocation, other_token, 403)
             assert not call("worker_time_allocations", None, other_token)
+            call("worker_time_allocations/options?project_id="+pid,None,other_token,403)
         counts = work("summary")["counts"]
         assert counts["customers"] >= 1 and counts["quotes"] >= 1
         assert counts["tasks"] == counts["people"] == 1
@@ -621,12 +622,15 @@ with tempfile.TemporaryDirectory() as temp:
                 page.get_by_role("button", name="New time entry").click()
                 dialog = page.locator("dialog[open]")
                 dialog.locator("select[name=worker_id]").select_option("tech")
+                dialog.locator("select[name=task_id]").select_option(task_id)
                 dialog.locator("input[name=work_date]").fill("2026-12-02")
                 dialog.locator("input[name=hours]").fill("3.25")
                 dialog.get_by_role("button", name="Save", exact=True).click()
                 dialog.wait_for(state="hidden")
                 page.locator(".fh-erp td").filter(has_text="3.25").first.wait_for()
-                assert work("read")["views"]["timesheets"][0]["hours"] == 3.25
+                saved=work("read")["views"]["timesheets"][0]
+                assert saved["hours"] == 3.25 and saved["work_package"]=="Duct installation"
+                assert saved["task"]=="Air balancing"
                 print("PASS one workforce time entry through FieldHub")
                 if native:
                     menu.select_option("postings")

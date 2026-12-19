@@ -130,7 +130,7 @@ const sections: Record<string, [string, LucideIcon, string][]> = {
     ["timesheets", Clock3, "Timesheets"],
   ],
 };
-const editPages = {packages:"work-packages",projects:"projects",tasks:"tasks",people:"workers",attendance:"workforce",leave:"leave",inventory:"warehouse",transfers:"warehouse",projectStock:"inventory",projectOrders:"procurement",timesheets:"workforce"} as const;
+const editPages = {packages:"work-packages",projects:"projects",tasks:"tasks",people:"workers",attendance:"workforce",leave:"leave",inventory:"warehouse",transfers:"warehouse",projectStock:"inventory",projectOrders:"procurement",projectBills:"boq",timesheets:"workforce"} as const;
 sections["Linked system · read only"] = Object.values(sections).flat()
   .filter(([key])=>Object.hasOwn(editPages,key))
   .map(([key,icon,label])=>["archive_"+key,icon,"Linked · "+label]);
@@ -236,6 +236,11 @@ export default function ErpWorkspace({
     [notice, notify] = useState("");
   const [stock, setStock] = useState<React.ComponentProps<typeof WarehouseCatalogue>["items"]>([]);
   const [lines, setLines] = useState([0]);
+  const [choices,setChoices]=useState<{
+    project:string;
+    people:Array<{id:string;name:string;employee_id:string;trade:string}>;
+    tasks:Array<{id:string;title:string;wbs_code:string;package:string}>;
+  }>();
   const modal = useRef<HTMLDialogElement>(null),
     palette = useRef<HTMLDialogElement>(null);
   function api(action: string, data: object = {}, _company?: number) {
@@ -290,6 +295,16 @@ export default function ErpWorkspace({
     setPartner("");
     setPrice("");
     setLines([0]);
+    if(k==="timesheets") {
+      if(!project){setError("Select a FieldHub project first.");return}
+      run(async()=>{
+        const result=await fieldHub.get<NonNullable<typeof choices>>("/api/worker_time_allocations/options?project_id="+encodeURIComponent(project.id));
+        setChoices({...result,project:project.id});
+        open(k);
+        modal.current?.showModal();
+      });
+      return;
+    }
     open(k);
     modal.current?.showModal();
   }
@@ -979,7 +994,7 @@ export default function ErpWorkspace({
           </div>
         ) : (
           <form
-            key={form}
+            key={form+"-"+(choices?.project||"")}
             onSubmit={(e) => {
               e.preventDefault();
               const fields = new FormData(e.currentTarget);
@@ -992,7 +1007,8 @@ export default function ErpWorkspace({
               } : data;
               run(async () => {
                 if(form==="timesheets") {
-                  await fieldHub.post("/api/worker_time_allocations",{...data, project_id:project?.id});
+                  if(!project || project.id!==choices?.project) throw Error("Project changed. Reopen the time entry.");
+                  await fieldHub.post("/api/worker_time_allocations",{...data, project_id:project.id});
                 } else await api(
                   form,
                   form === "projects" ? { ...data, ref: project?.id } : payload,
@@ -1024,8 +1040,15 @@ export default function ErpWorkspace({
               <p>{project?.name || "Select a FieldHub project first."}</p>
               <label>Employee<select name="worker_id" required defaultValue="">
                 <option value="">Select employee</option>
-                {(v.people || []).map(r=><option key={r.id} value={display(r.worker_ref)}>
-                  {[r.name,r.employee_id,r.project].filter(Boolean).join(" · ")}
+                {choices?.people.map(r=><option key={r.id} value={r.id}>
+                  {[r.name,r.employee_id,r.trade].filter(Boolean).join(" · ")}
+                </option>)}
+              </select></label>
+              {choices?.people.length===0 && <p role="status">No employees available for this project. Check Employees and Assignments.</p>}
+              <label>Project task<select name="task_id" defaultValue="">
+                <option value="">General project time</option>
+                {choices?.tasks.map(t=><option key={t.id} value={t.id}>
+                  {[t.wbs_code,t.title,t.package].filter(Boolean).join(" · ")}
                 </option>)}
               </select></label>
               <label>Work date<input type="date" name="work_date" required/></label>

@@ -93,12 +93,23 @@ export async function sharedExcel(org: string, key: Register) {
   return { file: Buffer.from(bytes).toString("base64") };
 }
 
+const timeMember = `${worker} AND $pid IN (${project}) AND
+   (w.project_id IS NULL OR w.project_id=$pid OR EXISTS (
+      SELECT 1 FROM worker_assignments a WHERE a.worker_id=w.id AND a.project_id=$pid AND a.status='Active'))`;
+
 export function companyTimeAccess(org: string, pid: string, wid: string) {
-  return !!db
-    .prepare(
-      `SELECT 1 FROM workers w WHERE w.id=$wid AND ${worker}
-    AND $pid IN (${project}) AND (w.project_id IS NULL OR w.project_id=$pid
-      OR EXISTS(SELECT 1 FROM worker_assignments a WHERE a.worker_id=w.id AND a.project_id=$pid AND a.status='Active'))`,
-    )
-    .get({ $org: org, $wid: wid, $pid: pid });
+  return !!db.prepare(`SELECT 1 FROM workers w WHERE w.id=$wid AND ${timeMember}`)
+    .get({$org:org,$wid:wid,$pid:pid});
+}
+
+// Form choices use the selected project, independent of the 200-row register window.
+export function timeOptions(org:string,pid:string) {
+  const values={$org:org,$pid:pid};
+  const people=db.prepare(`SELECT w.id,w.name,w.employee_id,w.trade FROM workers w
+    WHERE ${timeMember} ORDER BY w.name,w.employee_id,w.id`).all(values);
+  const tasks=db.prepare(`SELECT t.id,t.title,t.wbs_code,wp.name package FROM tasks t
+    LEFT JOIN work_packages wp ON wp.id=t.work_package_id AND wp.project_id=t.project_id
+    WHERE t.project_id=$pid AND t.project_id IN (${project}) AND coalesce(t.is_summary,0)=0
+    ORDER BY t.wbs_code,t.title,t.id`).all(values);
+  return {people,tasks};
 }

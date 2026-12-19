@@ -1,5 +1,5 @@
 import { attendanceWorker, projectPackage } from "../services/recordLinks";
-import { companyTimeAccess, workerTimeScope } from "../routes/sharedRegisters";
+import { companyTimeAccess, workerTimeScope, timeOptions } from "../routes/sharedRegisters";
 import { transaction, owner } from "../routes/siteStores";
 import { Express } from "express";
 import crypto from "crypto";
@@ -1518,6 +1518,15 @@ export function registerWorkforceController(app: Express): void {
   });
 
   // --- TASK / WORK PACKAGE / BOQ COST-CODE TIME ALLOCATIONS ---
+  app.get('/api/worker_time_allocations/options',authRequired,(req,res)=>{
+    const org=owner(req), pid=req.query.project_id;
+    res.set('Cache-Control','no-store');
+    if(!org || req.user!.role!=='Admin' || typeof pid!=='string' || !hasProjectAccess(req.user!,pid)
+      || !db.prepare('SELECT 1 FROM project_companies WHERE project_id=? AND company_id=?').get(pid,org)){
+      res.status(403).json({error:'Select a project linked to your company'}); return;
+    }
+    res.json(timeOptions(org,pid));
+  });
   app.get('/api/worker_time_allocations', authRequired, (req, res) => {
     if (!canView(req.user!, 'workforce')) { res.status(403).json({ error: 'No access' }); return; }
     const { project_id, worker_id, work_date, work_package_id, task_id } = req.query as any;
