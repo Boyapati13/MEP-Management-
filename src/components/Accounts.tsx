@@ -44,14 +44,14 @@ export function Accounts({project}:{project:string}){
     {note&&<p role="status">{note}</p>}
     {book&&<fieldset disabled={busy} className="space-y-4 min-w-0 mt-4">
       <dl className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        {Object.entries({Revenue:book.revenue,'Locked wages':book.wages,'Warehouse issues':book.stock,'Approved bills excl. VAT':book.direct,'Forecast cost':book.cost,'Projected profit':book.profit}).map(([label,n])=>
+        {Object.entries({Revenue:book.revenue,'Locked wages':book.wages,'Net warehouse transfers':book.stock,'Crew usage (informational)':book.consumed,'Approved bills excl. VAT':book.direct,'Forecast cost':book.cost,'Projected profit':book.profit}).map(([label,n])=>
           <div key={label}><dt className="text-xs">{label}</dt><dd className="font-semibold">{money(n as number|null)}</dd></div>)}
         <div><dt>Projected margin</dt><dd>{book.profit!=null&&book.revenue>0?(100*book.profit/book.revenue).toFixed(1)+'%':'—'}</dd></div>
       </dl>
       {book.mixed&&<p role="alert">Mixed currencies. Reconcile before forecasting.</p>}
       {!book.revenue&&<p>Set the contract value to calculate margin. Approved variations are included.</p>}
       {book.cost!=null&&book.budget>0&&book.cost>book.budget&&<p role="alert">Forecast exceeds budget by {money(book.cost-book.budget)}.</p>}
-      <p>Use direct project bills only. Exclude central stock purchases already charged through warehouse issues. Enter all other actual costs and remaining commitments once, including outstanding orders. Payments reduce balances only.</p>
+      <p>Crew usage shows issued materials less crew returns. It is not added again to forecast cost. Use direct project bills only. Exclude central stock purchases already charged through warehouse issues. Enter all other actual costs and remaining commitments once, including outstanding orders. Payments reduce balances only.</p>
       {book.authorise&&<form key={f?.version||0} className="store-row" onSubmit={e=>{e.preventDefault();save('forecast',{...values(e.currentTarget),version:f?.version||0})}}>
         <label>Other actual costs<input required name="other" type="number" step=".01" min="0" defaultValue={f?decimal(f.other):''}/></label>
         <label>Cost to complete<input required name="remaining" type="number" step=".01" min="0" defaultValue={f?decimal(f.remaining):''}/></label>

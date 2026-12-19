@@ -7,7 +7,10 @@ interface RequestOptions {
   token?: string | null;
 }
 
-function req({ path, method = 'GET', body = null, token = null }: RequestOptions): Promise<{ status: number; body: any; headers: any }> {
+import { provisionFixtures } from './provisionFixture';
+const req = provisionFixtures(sendRequest);
+
+function sendRequest({ path, method = 'GET', body = null, token = null }: RequestOptions): Promise<{ status: number; body: any; headers: any }> {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : null;
     const options = {

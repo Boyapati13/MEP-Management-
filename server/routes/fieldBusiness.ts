@@ -1,3 +1,4 @@
+import { checkSupplierInvoice } from "../services/recordLinks";
 import {isShared, sharedViews, sharedExcel, operationalSummary} from "./sharedRegisters";
 import { createHash } from "node:crypto";
 import type { Request } from "express";
@@ -217,6 +218,8 @@ export async function fieldBusiness(req: Request, action: string, data: Data) {
       if (kind === "pipeline") values.created_day = now.slice(0,10);
       if (source === null && ["quotes","orders","invoices","bills","pipeline"].includes(kind))
         values.reference = field(data.reference,true);
+      if(kind==="bills" && Array.isArray(values.partner_id))
+        checkSupplierInvoice(db,org,values.partner_id[1],String(values.reference||""));
       const key = identity(kind,values);
       if (source === null) check(
         !db.prepare("SELECT 1 FROM business_identities WHERE scope=? AND kind=? AND digest=?").get(scope,kind,key),

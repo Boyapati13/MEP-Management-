@@ -46,6 +46,10 @@ async function login(username: string, password: string): Promise<string> {
   if (r.status !== 200 || !r.data?.token) {
     throw new Error(`Login failed for ${username}: ${r.status} ${JSON.stringify(r.data)}`);
   }
+  if (r.data.must_change_password) {
+    const changed = await apiReq('PUT', '/api/me/password', r.data.token, { current_password: password, new_password: crypto.randomUUID() });
+    if (changed.status !== 200) throw Error('Password change failed');
+  }
   return r.data.token;
 }
 

@@ -7,7 +7,10 @@ interface RequestOptions {
   token?: string | null;
 }
 
-function req({ path, method = 'GET', body = null, token = null }: RequestOptions): Promise<{ status: number; body: any; headers: any }> {
+import { provisionFixtures } from './provisionFixture';
+const req = provisionFixtures(sendRequest);
+
+function sendRequest({ path, method = 'GET', body = null, token = null }: RequestOptions): Promise<{ status: number; body: any; headers: any }> {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : null;
     const options = {
@@ -351,7 +354,7 @@ async function runV11Tests() {
 
     // 6. PM User (Assigned to Project A & Project B)
     const pmUsername = `pm_user_${RUN_ID}`;
-    const pmPassword = `Pm${RUN_ID}!pw`;
+    const pmPassword = `PmUser${RUN_ID}!pw`;
     const createPmUser = await req({
       path: '/api/users', method: 'POST', token: adminToken,
       body: {

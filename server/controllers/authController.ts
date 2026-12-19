@@ -1,3 +1,4 @@
+import { accountWrite, validPassword, loginTaken } from "../accountPolicy";
 import { erpEnabled } from "../routes/erp";
 import { Express } from "express";
 import crypto from "crypto";
@@ -316,8 +317,8 @@ export function registerAuthController(app: Express): void {
       res.status(400).json({ error: "current_password and new_password are required" });
       return;
     }
-    if (String(new_password).length < 8) {
-      res.status(400).json({ error: "New password must be at least 8 characters." });
+    if (!validPassword(new_password) || new_password === current_password) {
+      res.status(400).json({ error: "Choose a different password with at least 12 characters." });
       return;
     }
     const user = db.prepare("SELECT * FROM users WHERE id=?").get(req.user!.user_id) as any;
@@ -325,6 +326,8 @@ export function registerAuthController(app: Express): void {
       res.status(401).json({ error: "Current password is incorrect." });
       return;
     }
+    const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+    db.prepare("DELETE FROM sessions WHERE user_id=? AND token<>?").run(user.id, token);
     db.prepare("UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?").run(hashPassword(new_password), user.id);
     writeAudit(req.user!.user_id, "users", user.id, "SYSTEM", "CHANGE_OWN_PASSWORD");
     res.json({ ok: true });
@@ -431,12 +434,11 @@ export function registerAuthController(app: Express): void {
       res.status(400).json({ error: "Email ID, admin_name, organization_name, and password are required" });
       return;
     }
-    if (String(password).length < 6) {
-      res.status(400).json({ error: "Password must be at least 6 characters." });
+    if (!validPassword(password)) {
+      res.status(400).json({ error: "Password must be at least 12 characters." });
       return;
     }
-    const existingByEmailOrUser = db.prepare("SELECT * FROM users WHERE LOWER(username)=? OR ( ? != '' AND LOWER(email)=? )").get(finalUsername, cleanEmail, cleanEmail) as any;
-
+    const existingByEmailOrUser = loginTaken(finalUsername, cleanEmail);
     if (existingByEmailOrUser || preAuth?.user_id || preAuth?.status === "Activated") {
       res.status(409).json({ error: "An account already uses this email or username." });
       return;
@@ -449,9 +451,9 @@ export function registerAuthController(app: Express): void {
     const maxUsers = chosenPlan === "Starter" ? 15 : chosenPlan === "Professional" ? 75 : 500;
     const maxProjects = chosenPlan === "Starter" ? 5 : chosenPlan === "Professional" ? 25 : 100;
 
-    try {
+    accountWrite(() => {
       db.prepare(
-        `INSERT OR IGNORE INTO organizations (id, name, slug, plan, subscription_status, max_users, max_projects, country, default_currency, tax_label, default_tax_rate, created_at)
+        `INSERT INTO organizations (id, name, slug, plan, subscription_status, max_users, max_projects, country, default_currency, tax_label, default_tax_rate, created_at)
          VALUES (?, ?, ?, ?, 'Active', ?, ?, ?, ?, 'VAT', 0, ?)`
       ).run(
         orgId,
@@ -464,15 +466,13 @@ export function registerAuthController(app: Express): void {
         currency || "EUR",
         now
       );
-    } catch {}
 
-    db.prepare(
-      `INSERT INTO users (id, username, password_hash, name, role, email, company, status, stakeholder_type, organization_id, created_at)
-       VALUES (?, ?, ?, ?, 'Admin', ?, ?, 'Active', 'Main Admin', ?, ?)`
-    ).run(userId, finalUsername, hashPassword(password), finalAdminName, cleanEmail, finalOrgName, orgId, now);
+      db.prepare(
+        `INSERT INTO users (id, username, password_hash, name, role, email, company, status, stakeholder_type, organization_id, created_at, must_change_password)
+       VALUES (?, ?, ?, ?, 'Admin', ?, ?, 'Active', 'Main Admin', ?, ?, 1)`
+      ).run(userId, finalUsername, hashPassword(password), finalAdminName, cleanEmail, finalOrgName, orgId, now);
 
-    if (cleanEmail) {
-      try {
+      if (cleanEmail) {
         db.prepare(`
           INSERT INTO authorized_main_admins (id, email, admin_name, company_name, plan, status, username, user_id, authorized_by, notes, created_at, activated_at)
           VALUES (?, ?, ?, ?, ?, 'Activated', ?, ?, 'Our Company (Platform Owner)', 'Activated via Main Admin Email ID', ?, ?)
@@ -484,10 +484,10 @@ export function registerAuthController(app: Express): void {
             user_id=excluded.user_id,
             activated_at=excluded.activated_at
         `).run(`auth-adm-${crypto.randomUUID().slice(0, 6)}`, cleanEmail, finalAdminName, finalOrgName, chosenPlan, finalUsername, userId, now, now);
-      } catch {}
-    }
+      }
 
-    writeAudit(req.user!.user_id, "organizations", orgId, "SYSTEM", "ACTIVATE_MAIN_ADMIN", null, { organization_name: finalOrgName, email: cleanEmail, plan: chosenPlan });
+      writeAudit(req.user!.user_id, "organizations", orgId, "SYSTEM", "ACTIVATE_MAIN_ADMIN", null, { organization_name: finalOrgName, email: cleanEmail, plan: chosenPlan });
+    });
 
     res.status(201).json({
       ok: true,
@@ -500,6 +500,7 @@ export function registerAuthController(app: Express): void {
         company: finalOrgName,
         role: "Admin",
         organization_id: orgId,
+        must_change_password: true,
         permissions: ROLE_PERMS.Admin,
       },
       organization: db.prepare("SELECT * FROM organizations WHERE id=?").get(orgId),

@@ -128,3 +128,25 @@ Upgrade the private engine with the documented upgrade command **before** switch
 - The private engine's reservation table protects new FieldHub submissions. It does not reconstruct every old transaction or protect edits made directly in other software. Certain historical contacts, products and referenced documents are checked separately. Do not post the same purchase to both the project books and the ERP.
 - A crew movement reference identifies an issue or return for an item. The form generates one per opening. Keep this value on retries. Older clients that omit the reference cannot reliably identify independent retries. Crew returns are limited by the outstanding quantity across all crews for that item. Project-to-warehouse returns still require the original signed delivery.
 - Closing payroll writes the labour cost in the same transaction. Reconcile any overlapping old periods before attempting to lock another one. The native monthly journal and Talexio are separate from the project cost entry.
+
+## Consolidation candidate 1.6.2
+
+FieldHub renders the dashboard and business forms. The server verifies the FieldHub session and controls access to the optional private engine. A project order is created in Material Orders by submitting a request, reviewing it, entering the supplier and net order amount and approving it. Receipt links from either side refer to that order. A linked supplier bill for an order with quantity can be approved up to the net value received. Crew usage is informational because billed purchases and company warehouse transfers already contribute to the forecast. An RFQ in the connected engine is still a separate commercial document.
+
+Use Warehouse to check reservation differences. The system compares open orders with signed receipt quantities and the two stock postings before acceptance or delivery. An administrator can rebuild derived reservations where evidence agrees. Investigate reported conflicts before continuing. This procedure never edits physical quantities, financial documents or historical receipts.
+
+### Windows local workstation
+
+The x64 launcher bundles Node.js, its licence, the FieldHub native server, UI, database migrations, PDF dependencies and backup utility. The normal Windows .NET Framework and a browser are required. On first launch choose the shared server or local records. The local option prompts for an administrator password on a new database. Sign in as admin. Local runs on 127.0.0.1 port 3000 and uses %LOCALAPPDATA%\\MEP-FieldHub. Stop the previous local server before replacing the program. Use --local or --cloud to select a mode explicitly. Each local database is independent. A team using shared records must point at one running hosted server. The launcher does not bundle Odoo or PostgreSQL.
+
+Local startup and hourly checks schedule a verified SQLite snapshot when the last one is at least 24 hours old. Default retention is 14 days. Copy backups and matching .sha256 files to protected storage on another device. For a recovery drill stop the local server and use PowerShell in the extracted folder. Substitute an actual backup file. The second command writes to a new database and clears its sessions.
+
+```powershell
+Set-Location "$env:LOCALAPPDATA\MEP-FieldHub"
+.\runtime\node.exe .\runtime\backup.cjs --verify
+$env:MEP_DB_PATH = "$PWD\recovery-test.db"
+.\runtime\node.exe .\runtime\backup.cjs --restore ".\backups\<backup>.db"
+Remove-Item Env:MEP_DB_PATH
+```
+
+These backups cover the FieldHub database only. Back up external documents, credentials, connected databases and filestores separately.
