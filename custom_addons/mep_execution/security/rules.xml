@@ -1,0 +1,47 @@
+<odoo>
+  <record id="rule_mep_dailylog" model="ir.rule">
+    <field name="name">Daily logs scope</field>
+    <field name="model_id" ref="model_mep_dailylog"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+  <record id="rule_mep_snag" model="ir.rule">
+    <field name="name">Snags scope</field>
+    <field name="model_id" ref="model_mep_snag"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+  <record id="rule_mep_rfi" model="ir.rule">
+    <field name="name">RFIs scope</field>
+    <field name="model_id" ref="model_mep_rfi"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+  <record id="rule_mep_submittal" model="ir.rule">
+    <field name="name">Submittals scope</field>
+    <field name="model_id" ref="model_mep_submittal"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+  <record id="rule_mep_ncr" model="ir.rule">
+    <field name="name">Nonconformances scope</field>
+    <field name="model_id" ref="model_mep_ncr"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+  <record id="rule_mep_incident" model="ir.rule">
+    <field name="name">Safety incidents scope</field>
+    <field name="model_id" ref="model_mep_incident"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+  <record id="rule_mep_risk" model="ir.rule">
+    <field name="name">Risk register scope</field>
+    <field name="model_id" ref="model_mep_risk"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+  <record id="rule_mep_commissioning" model="ir.rule">
+    <field name="name">Commissioning scope</field>
+    <field name="model_id" ref="model_mep_commissioning"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+  <record id="rule_mep_handover" model="ir.rule">
+    <field name="name">Handover packages scope</field>
+    <field name="model_id" ref="model_mep_handover"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+</odoo>

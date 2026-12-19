@@ -1,0 +1,69 @@
+<odoo>
+  <record id="mep_document_list" model="ir.ui.view">
+    <field name="name">mep.document.list</field>
+    <field name="model">mep.document</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="category"/>
+        <field name="revision"/>
+        <field name="date_added"/>
+        <field name="visibility"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_document_form" model="ir.ui.view">
+    <field name="name">mep.document.form</field>
+    <field name="model">mep.document</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_publish" string="Publish to client" type="object" groups="mep_core.group_Admin,mep_core.group_ProjectManager,mep_core.group_CommercialManager" invisible="visibility == 'client'"/>
+          <button name="action_withdraw" string="Withdraw" type="object" invisible="visibility != 'client'"/>
+        </header>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="category"/>
+            <field name="revision"/>
+            <field name="date_added"/>
+            <field name="visibility"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+          <group>
+            <field name="attachment_name"/>
+            <field name="attachment_data" filename="attachment_name"/>
+            <field name="markup"/>
+          </group>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="mep_document_kanban" model="ir.ui.view">
+    <field name="name">mep.document.kanban</field>
+    <field name="model">mep.document</field>
+    <field name="arch" type="xml">
+      <kanban>
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="category"/>
+            <field name="revision"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_document_action" model="ir.actions.act_window">
+    <field name="name">Drawings and documents</field>
+    <field name="res_model">mep.document</field>
+    <field name="view_mode">list,kanban,form</field>
+  </record>
+  <menuitem id="mep_document_menu" parent="mep_core.root" action="mep_document_action" sequence="1"/>
+</odoo>

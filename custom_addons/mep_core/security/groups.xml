@@ -1,0 +1,63 @@
+<odoo>
+  <record model="ir.module.category" id="category">
+    <field name="name">FieldHub</field>
+  </record>
+  <record model="res.groups" id="group_member">
+    <field name="name">FieldHub participant</field>
+  </record>
+  <record model="res.groups" id="group_Admin">
+    <field name="name">Admin</field>
+    <field name="category_id" ref="category"/>
+    <field name="implied_ids" eval="[(4,ref('group_member')),(4,ref('project.group_project_user')), (4,ref('project.group_project_manager'))]"/>
+  </record>
+  <record model="res.groups" id="group_ProjectManager">
+    <field name="name">ProjectManager</field>
+    <field name="category_id" ref="category"/>
+    <field name="implied_ids" eval="[(4,ref('group_member')),(4,ref('project.group_project_user'))]"/>
+  </record>
+  <record model="res.groups" id="group_SiteEngineer">
+    <field name="name">SiteEngineer</field>
+    <field name="category_id" ref="category"/>
+    <field name="implied_ids" eval="[(4,ref('group_member')),(4,ref('project.group_project_user'))]"/>
+  </record>
+  <record model="res.groups" id="group_CommercialManager">
+    <field name="name">CommercialManager</field>
+    <field name="category_id" ref="category"/>
+    <field name="implied_ids" eval="[(4,ref('group_member')),(4,ref('project.group_project_user'))]"/>
+  </record>
+  <record model="res.groups" id="group_QAQC">
+    <field name="name">QAQC</field>
+    <field name="category_id" ref="category"/>
+    <field name="implied_ids" eval="[(4,ref('group_member')),(4,ref('project.group_project_user'))]"/>
+  </record>
+  <record model="res.groups" id="group_SafetyOfficer">
+    <field name="name">SafetyOfficer</field>
+    <field name="category_id" ref="category"/>
+    <field name="implied_ids" eval="[(4,ref('group_member')),(4,ref('project.group_project_user'))]"/>
+  </record>
+  <record model="res.groups" id="group_Subcontractor">
+    <field name="name">Subcontractor</field>
+    <field name="category_id" ref="category"/>
+    <field name="implied_ids" eval="[(4,ref('group_member')),(4,ref('base.group_portal'))]"/>
+  </record>
+  <record model="res.groups" id="group_Consultant">
+    <field name="name">Consultant</field>
+    <field name="category_id" ref="category"/>
+    <field name="implied_ids" eval="[(4,ref('group_member')),(4,ref('base.group_portal'))]"/>
+  </record>
+  <record model="res.groups" id="group_Client">
+    <field name="name">Client</field>
+    <field name="category_id" ref="category"/>
+    <field name="implied_ids" eval="[(4,ref('group_member')),(4,ref('base.group_portal'))]"/>
+  </record>
+  <record model="res.groups" id="group_Worker">
+    <field name="name">Worker</field>
+    <field name="category_id" ref="category"/>
+    <field name="implied_ids" eval="[(4,ref('group_member')),(4,ref('project.group_project_user'))]"/>
+  </record>
+  <record model="res.groups" id="group_SiteSupervisor">
+    <field name="name">SiteSupervisor</field>
+    <field name="category_id" ref="category"/>
+    <field name="implied_ids" eval="[(4,ref('group_member')),(4,ref('project.group_project_user'))]"/>
+  </record>
+</odoo>

@@ -1,0 +1,61 @@
+# FieldHub on Odoo Community 18
+
+Architecture decision before implementation, December 2026. Target upstream 270ca7910a473bba2769a0ae1916f7eae42d4096. Use PostgreSQL via the Odoo ORM. The existing TypeScript application and its SQLite store remain separate until an operator deliberately switches clients. Never write into both stores during cutover.
+
+* mep_core owns project membership, role groups, publication controls, document binaries, the client register and the import boundary.
+* mep_commercial links project, quotation and purchase records to quantities and controlled variations.
+* mep_execution uses project-scoped field registers, chatter, and a local drawing editor.
+* mep_workforce adds site verification and period controls to native attendance.
+* mep_ai_brain keeps engineering references local and adds explicitly invoked Gemini requests.
+* mep_mobile_bridge adapts selected FieldHub requests to ORM calls under the authenticated identity.
+* mep_suite installs the six components together.
+
+Odoo ir.rule filters ORM queries, including generated SQL. It does not configure PostgreSQL row-level security. Never grant app users database credentials. Restrict native project administration and user provisioning to trusted administrators.
+
+## Install on a disposable instance first
+
+This is a parallel Odoo 18 Community port. Install only on version 18. The archive includes the custom addons and tools. Supply Odoo Community and PostgreSQL separately. Use the same Python environment as odoo-bin. Install upstream requirements first, then run these commands from the extracted directory with ODOO_HOME, ODOO_CONF and ODOO_DB set. Use an unprivileged PostgreSQL owner and a private configuration file with database settings and a random master password.
+
+```bash
+python -m pip install openpyxl python-docx
+addons="$ODOO_HOME/addons,$PWD/custom_addons"
+python "$ODOO_HOME/odoo-bin" -c "$ODOO_CONF" -d "$ODOO_DB" --addons-path="$addons" --without-demo=all -i mep_suite --stop-after-init
+python "$ODOO_HOME/odoo-bin" -c "$ODOO_CONF" -d "$ODOO_DB" --addons-path="$addons" --http-interface=127.0.0.1
+```
+
+Set the base administrator password before exposing any network interface. In Settings → Users give the migration operator Settings and FieldHub Admin. Give each other user exactly one FieldHub role and the appropriate internal or portal user type. Review inherited native groups before granting access to Sales, Purchase or Attendance. FieldHub does not take away existing native permissions. Only enable the intended company. Create a project with an explicit company, assign FieldHub members and restrict native project visibility. Projects without members retain native project access rules. Client, Consultant and Subcontractor are deliberately read-only on the published registers. SiteSupervisor and Worker are included alongside the requested nine roles. Review the ACL CSVs and global rules in each security directory before onboarding users. Portal access is at /my/fieldhub.
+
+## Rehearse a cutover
+
+1. Stop legacy writes. Make a consistent SQLite backup including committed WAL data using SQLite's backup command. Separately back up external files and the target PostgreSQL database and matching Odoo filestore. Restore these copies into isolated systems and check their contents before proceeding.
+2. Run the first command below. It reads six tables and checks references and inline attachments. Inspect TABLES in the script for the exact field allowlist. Check printed counts against the source. It loads the whole snapshot in memory. Test large files against the target request and memory limits.
+3. For the second command supply ODOO_URL (HTTPS or HTTP loopback), ODOO_DB, ODOO_LOGIN and ODOO_API_KEY from a private environment. Use a temporary API key for the operator. Keep the same source ID and namespace option for retries. Namespace prefixes legacy logins to avoid collisions such as admin.
+4. Compare counts, attachments, project members, contract quantities and daily notes. Login credentials, sessions and publication status are excluded. Review roles, reset credentials and activate approved users individually. Republish approved documents explicitly. Revoke the temporary key.
+5. The receipt stores the source digest and ID mappings. An identical replay is skipped. Changed data under the same ID is rejected. To roll back, stop the target and restore the matching pre-import database and filestore together, then resume the legacy service. Never retry under a new ID in the same populated database.
+
+```bash
+python migrate_sqlite_to_odoo.py mep_pm.db --source dli --namespace-logins
+python migrate_sqlite_to_odoo.py mep_pm.db --source dli --namespace-logins --apply
+```
+
+## Operating notes
+
+- Use the BOQ importer with UTF-8 CSV or the active XLSX sheet, maximum 8 MB and 10,000 rows. Start with item_number,description,unit,tender_quantity,tender_rate. A variation must pass review and approval and have a confirmed linked purchase order before advancing to PO. Paid is a workflow state only. It does not post payments.
+- Save a PDF in Documents first. Open the saved file, draw and save the marked first sheet separately. Replacing the source clears that sheet. Any edit withdraws publication. Use a separate portal account to verify visibility.
+- Assign an active employee to a site and link the employee to the login. GPS relies on device-provided coordinates. Close open shifts before locking a UTC period. Locking applies to site-linked attendance and is permanent through the UI. Extra hours over eight per shift are indicative. Keep Talexio for payroll.
+- Engineering references and planning work locally. Review extracted text and select candidates before creating tasks. Scans require preprocessing. For optional remote requests install google-genai in a compatible environment and set GEMINI_API_KEY and optionally GEMINI_MODEL. Leave the key absent until outbound project data has been authorised. Review model suggestions with a qualified engineer.
+- The backend title, login, favicon, promotion footer and selected portal surfaces use FieldHub. Review other native screens, reports, mail templates and upsell prompts before distribution.
+
+## Mobile HTTP contract
+
+Route /api to the same Odoo instance and restrict database selection at the proxy. Use TLS, request size limits and login throttling. Send JSON POST /api/auth/login with username and password. Use the returned token as Authorization Bearer for GET /api/me and POST /api/auth/logout. Credentials expire after eight hours. MFA challenges require browser sign-in. Mobile sessions are private with no direct model ACL by design.
+
+See REGISTERS in mep_mobile_bridge/controllers/api.py for field mappings. Registers support collection GET with project_id and offset (500 maximum per page), GET by ID, POST, PUT by ID and DELETE by ID subject to permissions. Supported resources include projects, tasks, documents, change_orders, boq, dailylogs, punchlist, rfis, submittals, ncrs, safety_incidents, risks, commissioning, handover, sites and site_instructions. Additional operations include publish/withdraw, change transitions, instruction stages and attendance GPS punches. IDs are Odoo IDs. This is a subset of the original TypeScript contract. Keep existing clients on their original server until device testing and route parity are complete.
+
+## Verification
+
+Run the install command above against a fresh database with --test-tags /mep_suite added. For upgrades use -u with all seven addon names. For the two optional HTTP scripts use a disposable loopback database with a local admin login, FieldHub Admin role and temporary password in ODOO_API_KEY (the mobile and browser tests need password authentication). Set FIELDHUB_TEST_DISPOSABLE=1 and the other ODOO variables above. Run python tests/odoo18_smoke.py then python tests/odoo18_browser.py. The browser check needs Playwright, Chromium and reportlab. Optionally point ERP_CHROME to a Chromium executable. Both tests create records. Never point them at production.
+
+## Notices
+
+Addon manifests declare LGPL-3. See licenses for upstream notices. The local PDF.js scripts come from public/vendor/pdfjs under Apache-2.0. jsPDF 4.2.1 comes from public/vendor/jspdf with its MIT notice and bundled notices retained inline. Engineering data is derived from the repository's mep_brain.ts. Preserve the upstream copyright and licence notices when redistributing. No Enterprise code is included.

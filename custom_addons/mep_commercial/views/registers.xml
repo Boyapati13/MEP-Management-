@@ -1,0 +1,148 @@
+<odoo>
+  <record id="mep_boq_item_list" model="ir.ui.view">
+    <field name="name">mep.boq.item.list</field>
+    <field name="model">mep.boq.item</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="item_number"/>
+        <field name="unit"/>
+        <field name="tender_quantity"/>
+        <field name="tender_rate"/>
+        <field name="tender_amount"/>
+        <field name="revised_quantity"/>
+        <field name="installed_quantity"/>
+        <field name="claimed_quantity"/>
+        <field name="certified_quantity"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_boq_item_form" model="ir.ui.view">
+    <field name="name">mep.boq.item.form</field>
+    <field name="model">mep.boq.item</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_import" type="object" string="Import quantities"/>
+        </header>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="item_number"/>
+            <field name="unit"/>
+            <field name="tender_quantity"/>
+            <field name="tender_rate"/>
+            <field name="tender_amount"/>
+            <field name="revised_quantity"/>
+            <field name="installed_quantity"/>
+            <field name="claimed_quantity"/>
+            <field name="certified_quantity"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+          <group>
+            <field name="document_id"/>
+            <field name="discipline"/>
+            <field name="system"/>
+            <field name="building"/>
+            <field name="floor"/>
+            <field name="area"/>
+          </group>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="mep_boq_item_kanban" model="ir.ui.view">
+    <field name="name">mep.boq.item.kanban</field>
+    <field name="model">mep.boq.item</field>
+    <field name="arch" type="xml">
+      <kanban>
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="item_number"/>
+            <field name="unit"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_boq_item_action" model="ir.actions.act_window">
+    <field name="name">Bills of quantities</field>
+    <field name="res_model">mep.boq.item</field>
+    <field name="view_mode">list,kanban,form</field>
+  </record>
+  <menuitem id="mep_boq_item_menu" parent="mep_core.root" action="mep_boq_item_action" sequence="17"/>
+  <record id="mep_change_order_list" model="ir.ui.view">
+    <field name="name">mep.change.order.list</field>
+    <field name="model">mep.change.order</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="number"/>
+        <field name="cost_impact"/>
+        <field name="state"/>
+        <field name="visibility"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_change_order_form" model="ir.ui.view">
+    <field name="name">mep.change.order.form</field>
+    <field name="model">mep.change.order</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_publish" string="Publish to client" type="object" groups="mep_core.group_Admin,mep_core.group_ProjectManager,mep_core.group_CommercialManager" invisible="visibility == 'client'"/>
+          <button name="action_withdraw" string="Withdraw" type="object" invisible="visibility != 'client'"/>
+          <button name="action_next" type="object" string="Advance" class="btn-primary"/>
+        </header>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="number"/>
+            <field name="cost_impact"/>
+            <field name="state"/>
+            <field name="visibility"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+          <group>
+            <field name="sale_id"/>
+            <field name="purchase_id"/>
+          </group>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="mep_change_order_kanban" model="ir.ui.view">
+    <field name="name">mep.change.order.kanban</field>
+    <field name="model">mep.change.order</field>
+    <field name="arch" type="xml">
+      <kanban>
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="number"/>
+            <field name="cost_impact"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_change_order_action" model="ir.actions.act_window">
+    <field name="name">Variations</field>
+    <field name="res_model">mep.change.order</field>
+    <field name="view_mode">list,kanban,form</field>
+  </record>
+  <menuitem id="mep_change_order_menu" parent="mep_core.root" action="mep_change_order_action" sequence="37"/>
+</odoo>

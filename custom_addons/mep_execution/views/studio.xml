@@ -1,0 +1,13 @@
+<odoo>
+  <record id="drawing_studio" model="ir.ui.view">
+    <field name="name">document.studio</field>
+    <field name="model">mep.document</field>
+    <field name="inherit_id" ref="mep_core.mep_document_form"/>
+    <field name="arch" type="xml">
+      <field name="markup" position="replace"/>
+      <xpath expr="//sheet" position="inside">
+        <field name="markup" widget="mep_markup" nolabel="1"/>
+      </xpath>
+    </field>
+  </record>
+</odoo>

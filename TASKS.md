@@ -111,3 +111,11 @@ New business modules are on hold. FieldHub provides the interface and session. T
 - [ ] Verify real devices, customer backups, external messaging delivery and production service availability independently from the test fixtures.
 - [x] Verified the first local administrator reaches the dashboard, can open licensing from Settings > Profile and return. FIELDHUB_TEST_NAVIGATION=1 covered 45 administrator screens in Chromium on an empty test project.
 - [x] Rechecked the merged real-time client and server after completing first-login rotation for the six users. All 19 client checks and 18 live-server checks passed locally.
+
+## 2026-12-19 · FieldHub Community 18 port
+
+- [x] Added mep_suite and six custom addons, migration CLI, local PDF assets and operating instructions under custom_addons. Target Odoo Community 18.0 at 270ca7910a473bba2769a0ae1916f7eae42d4096. Existing TypeScript runtime remains unchanged.
+- [x] Disposable PostgreSQL clean install and upgrade tests each passed 8/8. Verified XML-RPC sample import and identical replay, mobile sign-in, read, publication, edit withdrawal, snag creation and logout. Chromium saved a marked PDF sheet through OWL.
+- [ ] Reconcile all legacy fields, stage rules, AI features and Capacitor endpoints against the TypeScript service. Test Gemini with approved credentials and device builds with MFA. Expand first-sheet markup to multipage editing.
+- [ ] Audit native screens and branding, each role/action pair, company boundaries, inherited access, private file access and concurrent period locking. Review practical payroll rules and accounting integration. ORM ir.rule is distinct from database RLS.
+- [ ] Rehearse a full-volume SQLite cutover and verified restore, including external attachments, legacy data outside the six mapped tables and reconciliation of record totals. No production data was imported. Do not switch live traffic until these checks pass.

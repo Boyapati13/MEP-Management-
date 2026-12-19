@@ -1,0 +1,17 @@
+<odoo>
+  <record id="rule_mep_site" model="ir.rule">
+    <field name="name">Project sites scope</field>
+    <field name="model_id" ref="model_mep_site"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+  <record id="rule_mep_instruction" model="ir.rule">
+    <field name="name">Site instructions scope</field>
+    <field name="model_id" ref="model_mep_instruction"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])]) + ([('assigned_worker_id.user_id','=',user.id)] if user.has_group('mep_core.group_Worker') else [])</field>
+  </record>
+  <record id="rule_mep_period" model="ir.rule">
+    <field name="name">Payroll periods scope</field>
+    <field name="model_id" ref="model_mep_period"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+</odoo>

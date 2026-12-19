@@ -1,0 +1,12 @@
+<odoo>
+  <record id="rule_mep_boq_item" model="ir.rule">
+    <field name="name">Bills of quantities scope</field>
+    <field name="model_id" ref="model_mep_boq_item"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])])</field>
+  </record>
+  <record id="rule_mep_change_order" model="ir.rule">
+    <field name="name">Variations scope</field>
+    <field name="model_id" ref="model_mep_change_order"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])]) + ([('visibility','=','client')] if user.share else [])</field>
+  </record>
+</odoo>

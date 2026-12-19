@@ -1,0 +1,523 @@
+<odoo>
+  <record id="mep_dailylog_list" model="ir.ui.view">
+    <field name="name">mep.dailylog.list</field>
+    <field name="model">mep.dailylog</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="date"/>
+        <field name="weather"/>
+        <field name="crew"/>
+        <field name="stage"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_dailylog_form" model="ir.ui.view">
+    <field name="name">mep.dailylog.form</field>
+    <field name="model">mep.dailylog</field>
+    <field name="arch" type="xml">
+      <form>
+        <header/>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="date"/>
+            <field name="weather"/>
+            <field name="crew"/>
+            <field name="stage"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+        </sheet>
+        <chatter/>
+      </form>
+    </field>
+  </record>
+  <record id="mep_dailylog_kanban" model="ir.ui.view">
+    <field name="name">mep.dailylog.kanban</field>
+    <field name="model">mep.dailylog</field>
+    <field name="arch" type="xml">
+      <kanban>
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="date"/>
+            <field name="weather"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_dailylog_action" model="ir.actions.act_window">
+    <field name="name">Daily logs</field>
+    <field name="res_model">mep.dailylog</field>
+    <field name="view_mode">list,kanban,form</field>
+  </record>
+  <menuitem id="mep_dailylog_menu" parent="mep_core.root" action="mep_dailylog_action" sequence="11"/>
+  <record id="mep_snag_list" model="ir.ui.view">
+    <field name="name">mep.snag.list</field>
+    <field name="model">mep.snag</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="location"/>
+        <field name="priority"/>
+        <field name="stage"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_snag_form" model="ir.ui.view">
+    <field name="name">mep.snag.form</field>
+    <field name="model">mep.snag</field>
+    <field name="arch" type="xml">
+      <form>
+        <header/>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="location"/>
+            <field name="priority"/>
+            <field name="stage"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+          <field name="photo" widget="image"/>
+        </sheet>
+        <chatter/>
+      </form>
+    </field>
+  </record>
+  <record id="mep_snag_kanban" model="ir.ui.view">
+    <field name="name">mep.snag.kanban</field>
+    <field name="model">mep.snag</field>
+    <field name="arch" type="xml">
+      <kanban default_group_by="location">
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="location"/>
+            <field name="priority"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_snag_action" model="ir.actions.act_window">
+    <field name="name">Snags</field>
+    <field name="res_model">mep.snag</field>
+    <field name="view_mode">kanban,list,form</field>
+  </record>
+  <menuitem id="mep_snag_menu" parent="mep_core.root" action="mep_snag_action" sequence="26"/>
+  <record id="mep_rfi_list" model="ir.ui.view">
+    <field name="name">mep.rfi.list</field>
+    <field name="model">mep.rfi</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="due_date"/>
+        <field name="stage"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_rfi_form" model="ir.ui.view">
+    <field name="name">mep.rfi.form</field>
+    <field name="model">mep.rfi</field>
+    <field name="arch" type="xml">
+      <form>
+        <header/>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="due_date"/>
+            <field name="stage"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+        </sheet>
+        <chatter/>
+      </form>
+    </field>
+  </record>
+  <record id="mep_rfi_kanban" model="ir.ui.view">
+    <field name="name">mep.rfi.kanban</field>
+    <field name="model">mep.rfi</field>
+    <field name="arch" type="xml">
+      <kanban>
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="due_date"/>
+            <field name="stage"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_rfi_action" model="ir.actions.act_window">
+    <field name="name">RFIs</field>
+    <field name="res_model">mep.rfi</field>
+    <field name="view_mode">list,kanban,form</field>
+  </record>
+  <menuitem id="mep_rfi_menu" parent="mep_core.root" action="mep_rfi_action" sequence="39"/>
+  <record id="mep_submittal_list" model="ir.ui.view">
+    <field name="name">mep.submittal.list</field>
+    <field name="model">mep.submittal</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="due_date"/>
+        <field name="stage"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_submittal_form" model="ir.ui.view">
+    <field name="name">mep.submittal.form</field>
+    <field name="model">mep.submittal</field>
+    <field name="arch" type="xml">
+      <form>
+        <header/>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="due_date"/>
+            <field name="stage"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+        </sheet>
+        <chatter/>
+      </form>
+    </field>
+  </record>
+  <record id="mep_submittal_kanban" model="ir.ui.view">
+    <field name="name">mep.submittal.kanban</field>
+    <field name="model">mep.submittal</field>
+    <field name="arch" type="xml">
+      <kanban>
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="due_date"/>
+            <field name="stage"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_submittal_action" model="ir.actions.act_window">
+    <field name="name">Submittals</field>
+    <field name="res_model">mep.submittal</field>
+    <field name="view_mode">list,kanban,form</field>
+  </record>
+  <menuitem id="mep_submittal_menu" parent="mep_core.root" action="mep_submittal_action" sequence="52"/>
+  <record id="mep_ncr_list" model="ir.ui.view">
+    <field name="name">mep.ncr.list</field>
+    <field name="model">mep.ncr</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="location"/>
+        <field name="due_date"/>
+        <field name="stage"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_ncr_form" model="ir.ui.view">
+    <field name="name">mep.ncr.form</field>
+    <field name="model">mep.ncr</field>
+    <field name="arch" type="xml">
+      <form>
+        <header/>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="location"/>
+            <field name="due_date"/>
+            <field name="stage"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+        </sheet>
+        <chatter/>
+      </form>
+    </field>
+  </record>
+  <record id="mep_ncr_kanban" model="ir.ui.view">
+    <field name="name">mep.ncr.kanban</field>
+    <field name="model">mep.ncr</field>
+    <field name="arch" type="xml">
+      <kanban>
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="location"/>
+            <field name="due_date"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_ncr_action" model="ir.actions.act_window">
+    <field name="name">Nonconformances</field>
+    <field name="res_model">mep.ncr</field>
+    <field name="view_mode">list,kanban,form</field>
+  </record>
+  <menuitem id="mep_ncr_menu" parent="mep_core.root" action="mep_ncr_action" sequence="66"/>
+  <record id="mep_incident_list" model="ir.ui.view">
+    <field name="name">mep.incident.list</field>
+    <field name="model">mep.incident</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="location"/>
+        <field name="date"/>
+        <field name="stage"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_incident_form" model="ir.ui.view">
+    <field name="name">mep.incident.form</field>
+    <field name="model">mep.incident</field>
+    <field name="arch" type="xml">
+      <form>
+        <header/>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="location"/>
+            <field name="date"/>
+            <field name="stage"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+        </sheet>
+        <chatter/>
+      </form>
+    </field>
+  </record>
+  <record id="mep_incident_kanban" model="ir.ui.view">
+    <field name="name">mep.incident.kanban</field>
+    <field name="model">mep.incident</field>
+    <field name="arch" type="xml">
+      <kanban>
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="location"/>
+            <field name="date"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_incident_action" model="ir.actions.act_window">
+    <field name="name">Safety incidents</field>
+    <field name="res_model">mep.incident</field>
+    <field name="view_mode">list,kanban,form</field>
+  </record>
+  <menuitem id="mep_incident_menu" parent="mep_core.root" action="mep_incident_action" sequence="80"/>
+  <record id="mep_risk_list" model="ir.ui.view">
+    <field name="name">mep.risk.list</field>
+    <field name="model">mep.risk</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="priority"/>
+        <field name="due_date"/>
+        <field name="stage"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_risk_form" model="ir.ui.view">
+    <field name="name">mep.risk.form</field>
+    <field name="model">mep.risk</field>
+    <field name="arch" type="xml">
+      <form>
+        <header/>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="priority"/>
+            <field name="due_date"/>
+            <field name="stage"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+        </sheet>
+        <chatter/>
+      </form>
+    </field>
+  </record>
+  <record id="mep_risk_kanban" model="ir.ui.view">
+    <field name="name">mep.risk.kanban</field>
+    <field name="model">mep.risk</field>
+    <field name="arch" type="xml">
+      <kanban>
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="priority"/>
+            <field name="due_date"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_risk_action" model="ir.actions.act_window">
+    <field name="name">Risk register</field>
+    <field name="res_model">mep.risk</field>
+    <field name="view_mode">list,kanban,form</field>
+  </record>
+  <menuitem id="mep_risk_menu" parent="mep_core.root" action="mep_risk_action" sequence="94"/>
+  <record id="mep_commissioning_list" model="ir.ui.view">
+    <field name="name">mep.commissioning.list</field>
+    <field name="model">mep.commissioning</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="location"/>
+        <field name="ready"/>
+        <field name="stage"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_commissioning_form" model="ir.ui.view">
+    <field name="name">mep.commissioning.form</field>
+    <field name="model">mep.commissioning</field>
+    <field name="arch" type="xml">
+      <form>
+        <header/>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="location"/>
+            <field name="ready"/>
+            <field name="stage"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+        </sheet>
+        <chatter/>
+      </form>
+    </field>
+  </record>
+  <record id="mep_commissioning_kanban" model="ir.ui.view">
+    <field name="name">mep.commissioning.kanban</field>
+    <field name="model">mep.commissioning</field>
+    <field name="arch" type="xml">
+      <kanban>
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="location"/>
+            <field name="ready"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_commissioning_action" model="ir.actions.act_window">
+    <field name="name">Commissioning</field>
+    <field name="res_model">mep.commissioning</field>
+    <field name="view_mode">list,kanban,form</field>
+  </record>
+  <menuitem id="mep_commissioning_menu" parent="mep_core.root" action="mep_commissioning_action" sequence="109"/>
+  <record id="mep_handover_list" model="ir.ui.view">
+    <field name="name">mep.handover.list</field>
+    <field name="model">mep.handover</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="project_id"/>
+        <field name="due_date"/>
+        <field name="document_id"/>
+        <field name="stage"/>
+      </list>
+    </field>
+  </record>
+  <record id="mep_handover_form" model="ir.ui.view">
+    <field name="name">mep.handover.form</field>
+    <field name="model">mep.handover</field>
+    <field name="arch" type="xml">
+      <form>
+        <header/>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="project_id"/>
+            <field name="due_date"/>
+            <field name="document_id"/>
+            <field name="stage"/>
+            <field name="trade"/>
+            <field name="notes"/>
+          </group>
+        </sheet>
+        <chatter/>
+      </form>
+    </field>
+  </record>
+  <record id="mep_handover_kanban" model="ir.ui.view">
+    <field name="name">mep.handover.kanban</field>
+    <field name="model">mep.handover</field>
+    <field name="arch" type="xml">
+      <kanban>
+        <templates>
+          <t t-name="card">
+            <strong>
+              <field name="name"/>
+            </strong>
+            <field name="project_id"/>
+            <field name="due_date"/>
+            <field name="document_id"/>
+          </t>
+        </templates>
+      </kanban>
+    </field>
+  </record>
+  <record id="mep_handover_action" model="ir.actions.act_window">
+    <field name="name">Handover packages</field>
+    <field name="res_model">mep.handover</field>
+    <field name="view_mode">list,kanban,form</field>
+  </record>
+  <menuitem id="mep_handover_menu" parent="mep_core.root" action="mep_handover_action" sequence="123"/>
+</odoo>
