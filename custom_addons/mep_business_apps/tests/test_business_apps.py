@@ -1,0 +1,226 @@
+import base64
+import io
+from datetime import datetime
+
+from odoo import Command, fields
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import TransactionCase, tagged
+
+
+@tagged("post_install", "-at_install")
+class TestFieldHubBusinessApps(TransactionCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.env.user.write(
+            {
+                "groups_id": [
+                    Command.link(cls.env.ref("mep_core.group_Admin").id),
+                    Command.link(
+                        cls.env.ref("mep_business_apps.group_hr_manager").id
+                    ),
+                ]
+            }
+        )
+
+    def test_resource_schedule_prevents_overlap(self):
+        employee = self.env["hr.employee"].create(
+            {"name": "Dispatch worker", "user_id": self.env.uid}
+        )
+        start = datetime(2026, 12, 1, 9)
+        first, overlapping = self.env["mep.service.dispatch"].create(
+            [
+                {
+                    "name": "First service",
+                    "kind": "field_service",
+                    "partner_id": self.env["res.partner"].create(
+                        {"name": "First service customer"}
+                    ).id,
+                    "employee_id": employee.id,
+                    "date_start": start,
+                    "date_end": datetime(2026, 12, 1, 10),
+                },
+                {
+                    "name": "Overlapping appointment",
+                    "kind": "appointment",
+                    "partner_id": self.env["res.partner"].create(
+                        {"name": "Appointment customer"}
+                    ).id,
+                    "employee_id": employee.id,
+                    "date_start": datetime(2026, 12, 1, 9, 30),
+                    "date_end": datetime(2026, 12, 1, 10, 30),
+                },
+            ]
+        )
+        first.action_schedule()
+        self.assertTrue(first.calendar_event_id)
+        self.assertEqual(first.calendar_event_id.user_id, employee.user_id)
+        with self.assertRaises(ValidationError):
+            overlapping.action_schedule()
+        self.assertEqual(first.state, "scheduled")
+        self.assertEqual(overlapping.state, "draft")
+
+    def test_appraisal_lifecycle_and_referral_deduplication(self):
+        employee = self.env["hr.employee"].create(
+            {"name": "Review employee", "user_id": self.env.uid}
+        )
+        appraisal = self.env["mep.employee.appraisal"].create(
+            {
+                "name": "Annual review",
+                "employee_id": employee.id,
+                "reviewer_id": self.env.uid,
+                "period_start": "2026-01-01",
+                "period_end": "2026-12-31",
+            }
+        )
+        appraisal.action_open_self_review()
+        appraisal.write({"self_rating": "4", "self_summary": "Completed goals."})
+        appraisal.action_submit_self_review()
+        appraisal.write(
+            {"manager_rating": "5", "manager_summary": "Strong delivery."}
+        )
+        appraisal.action_complete()
+        self.assertEqual(appraisal.state, "done")
+
+        employee_user = self.env["res.users"].create(
+            {
+                "name": "Appraisal owner",
+                "login": "appraisal_owner",
+                "groups_id": [Command.set([self.env.ref("mep_core.group_Worker").id])],
+            }
+        )
+        employee.user_id = employee_user
+        self.assertEqual(
+            self.env["mep.employee.appraisal"]
+            .with_user(employee_user)
+            .search([("id", "=", appraisal.id)])
+            .ids,
+            appraisal.ids,
+        )
+        with self.assertRaises(AccessError):
+            appraisal.with_user(employee_user).read(["manager_summary"])
+        unrelated_user = self.env["res.users"].create(
+            {
+                "name": "Unrelated worker",
+                "login": "unrelated_worker",
+                "groups_id": [Command.set([self.env.ref("mep_core.group_Worker").id])],
+            }
+        )
+        self.assertFalse(
+            self.env["mep.employee.appraisal"]
+            .with_user(unrelated_user)
+            .search([("id", "=", appraisal.id)])
+        )
+
+        job = self.env["hr.job"].create(
+            {"name": "Referred engineer", "company_id": self.env.company.id}
+        )
+        referral_model = self.env["mep.employee.referral"]
+        referral = referral_model.create(
+            {
+                "name": "Candidate One",
+                "email": "candidate@example.test",
+                "job_id": job.id,
+                "referrer_id": employee.id,
+            }
+        )
+        self.assertEqual(
+            referral_model.with_user(employee_user)
+            .search([("id", "=", referral.id)])
+            .ids,
+            referral.ids,
+        )
+        with self.assertRaises(ValidationError):
+            referral_model.create(
+                {
+                    "name": "Candidate Duplicate",
+                    "email": "CANDIDATE@example.test",
+                    "job_id": job.id,
+                    "referrer_id": employee.id,
+                }
+            )
+        self.assertFalse(
+            referral_model.with_user(unrelated_user).search(
+                [("id", "=", referral.id)]
+            )
+        )
+
+    def test_campaign_uses_only_sandbox_transport(self):
+        partner = self.env["res.partner"].create(
+            {"name": "Sandbox recipient", "email": "recipient@example.test"}
+        )
+        campaign = self.env["mep.campaign"].create(
+            {
+                "name": "Sandbox launch",
+                "channel": "email",
+                "partner_ids": [Command.set([partner.id])],
+                "body": "Preview only",
+            }
+        )
+        campaign.action_prepare()
+        campaign.action_send_test()
+        self.assertEqual(campaign.state, "done")
+        message = campaign.outbox_ids
+        self.assertEqual(message.state, "test_delivered")
+        self.assertEqual(message.provider_reference, "sandbox")
+        scheduled_campaign = self.env["mep.campaign"].create(
+            {
+                "name": "Scheduled sandbox launch",
+                "channel": "email",
+                "trigger": "scheduled",
+                "run_at": fields.Datetime.subtract(fields.Datetime.now(), minutes=1),
+                "partner_ids": [Command.set([partner.id])],
+                "body": "Scheduled preview only",
+            }
+        )
+        scheduled_campaign.action_prepare()
+        self.assertEqual(self.env["mep.campaign"].process_scheduled_campaigns(), 1)
+        self.assertEqual(scheduled_campaign.state, "done")
+        self.assertEqual(scheduled_campaign.outbox_ids.state, "test_delivered")
+
+    def test_assigned_employee_can_complete_scheduled_work(self):
+        worker = self.env["res.users"].create(
+            {
+                "name": "Assigned worker",
+                "login": "assigned_worker",
+                "groups_id": [Command.set([self.env.ref("mep_core.group_Worker").id])],
+            }
+        )
+        employee = self.env["hr.employee"].create(
+            {"name": "Assigned worker", "user_id": worker.id}
+        )
+        dispatch = self.env["mep.service.dispatch"].create(
+            {
+                "name": "Scheduled visit",
+                "kind": "field_service",
+                "partner_id": self.env["res.partner"].create(
+                    {"name": "Visit customer"}
+                ).id,
+                "employee_id": employee.id,
+                "date_start": datetime(2026, 12, 2, 9),
+                "date_end": datetime(2026, 12, 2, 10),
+            }
+        )
+        dispatch.action_schedule()
+        dispatch.with_user(worker).action_start()
+        dispatch.with_user(worker).action_complete()
+        self.assertEqual(dispatch.state, "done")
+
+    def test_workbook_generates_xlsx(self):
+        workbook = self.env["mep.workbook"].create(
+            {
+                "name": "Warehouse report",
+                "source": "stock_movements",
+                "company_id": self.env.company.id,
+                "date_start": fields.Date.today(),
+                "date_end": fields.Date.today(),
+            }
+        )
+        workbook.action_generate()
+        content = base64.b64decode(workbook.file_data)
+        self.assertTrue(content.startswith(b"PK"))
+        from openpyxl import load_workbook
+
+        book = load_workbook(io.BytesIO(content), data_only=False)
+        self.assertEqual(book.active["A2"].value, "Transfer")
+        self.assertEqual(workbook.file_name, "Warehouse_report.xlsx")

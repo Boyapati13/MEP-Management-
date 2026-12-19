@@ -8,7 +8,8 @@ Architecture decision before implementation, December 2026. Target upstream 270c
 * mep_workforce adds site verification and period controls to native attendance.
 * mep_ai_brain keeps engineering references local and adds explicitly invoked Gemini requests.
 * mep_mobile_bridge adapts selected FieldHub requests to ORM calls under the authenticated identity.
-* mep_suite installs the six components together. The OCA knowledge repository provides `document_page`/`document_knowledge`; the Odoo Enterprise-only module named `knowledge` is not used.
+* mep_business_apps adds employee scheduling for appointments, field service and project assignments; private appraisal and referral lifecycles; scheduled multi-channel campaign previews; and XLSX operational reports.
+* mep_suite installs the six original components and mep_business_apps together. The OCA knowledge repository provides `document_page`/`document_knowledge`; the Odoo Enterprise-only module named `knowledge` is not used.
 
 Odoo ir.rule filters ORM queries, including generated SQL. It does not configure PostgreSQL row-level security. Never grant app users database credentials. Restrict native project administration and user provisioning to trusted administrators.
 
@@ -42,6 +43,7 @@ python migrate_sqlite_to_odoo.py mep_pm.db --source fieldhub-legacy --namespace-
 - Use the BOQ importer with UTF-8 CSV or the active XLSX sheet, maximum 8 MB and 10,000 rows. Start with item_number,description,unit,tender_quantity,tender_rate. A variation must pass review and approval and have a confirmed linked purchase order before advancing to PO. Paid is a workflow state only. It does not post payments.
 - Save a PDF in Documents first. Open the saved file, draw and save the marked first sheet separately. Replacing the source clears that sheet. Any edit withdraws publication. Use a separate portal account to verify visibility.
 - Assign an active employee to a site and link the employee to the login. GPS relies on device-provided coordinates. Close open shifts before approving a payroll period. Payroll uses verified site attendance, approved paid leave, employee compensation profiles and configured accounting accounts. Review jurisdiction-specific statutory profiles before use; no statutory rates are preconfigured.
+- Business Apps scheduling prevents overlapping assignments per employee and provides draft, scheduled, in-progress, completed and cancelled states. HR appraisals expose manager ratings only to HR/Admin; referrals are private to the referrer and HR and are deduplicated by job and normalized email. Campaigns use a sandbox transport that records previews only; no email, SMS, WhatsApp or social post is sent externally. Spreadsheet reports export project analytic activity, payroll summaries or warehouse movements as XLSX; this is not an interactive formula editor or an Enterprise spreadsheet replacement.
 - Engineering references and planning work locally. Review extracted text and select candidates before creating tasks. Scans require preprocessing. For optional remote requests install google-genai in a compatible environment and set GEMINI_API_KEY and optionally GEMINI_MODEL. Leave the key absent until outbound project data has been authorised. Review model suggestions with a qualified engineer.
 - The backend title, login, favicon, promotion footer and selected portal surfaces use FieldHub. Review other native screens, reports, mail templates and upsell prompts before distribution.
 

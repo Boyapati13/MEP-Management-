@@ -1,0 +1,101 @@
+<odoo>
+  <record id="appraisal_list" model="ir.ui.view">
+    <field name="name">mep.employee.appraisal.list</field>
+    <field name="model">mep.employee.appraisal</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="employee_id"/>
+        <field name="reviewer_id"/>
+        <field name="period_start"/>
+        <field name="period_end"/>
+        <field name="state"/>
+      </list>
+    </field>
+  </record>
+  <record id="appraisal_form" model="ir.ui.view">
+    <field name="name">mep.employee.appraisal.form</field>
+    <field name="model">mep.employee.appraisal</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_open_self_review" string="Open self-assessment" type="object" invisible="state != 'draft'" groups="mep_business_apps.group_hr_manager,mep_core.group_Admin"/>
+          <button name="action_submit_self_review" string="Submit self-assessment" type="object" class="btn-primary" invisible="state != 'self_review'"/>
+          <button name="action_complete" string="Complete review" type="object" class="btn-primary" invisible="state != 'manager_review'" groups="mep_business_apps.group_hr_manager,mep_core.group_Admin"/>
+          <field name="state" widget="statusbar" statusbar_visible="draft,self_review,manager_review,done"/>
+        </header>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="employee_id"/>
+            <field name="reviewer_id"/>
+            <field name="period_start"/>
+            <field name="period_end"/>
+          </group>
+          <group string="Employee self-assessment">
+            <field name="self_rating"/>
+            <field name="self_summary"/>
+          </group>
+          <group string="Manager review" groups="mep_business_apps.group_hr_manager,mep_core.group_Admin">
+            <field name="manager_rating"/>
+            <field name="manager_summary"/>
+          </group>
+          <chatter/>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="appraisal_action" model="ir.actions.act_window">
+    <field name="name">Employee appraisals</field>
+    <field name="res_model">mep.employee.appraisal</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="referral_list" model="ir.ui.view">
+    <field name="name">mep.employee.referral.list</field>
+    <field name="model">mep.employee.referral</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="job_id"/>
+        <field name="referrer_id"/>
+        <field name="email"/>
+        <field name="state"/>
+      </list>
+    </field>
+  </record>
+  <record id="referral_form" model="ir.ui.view">
+    <field name="name">mep.employee.referral.form</field>
+    <field name="model">mep.employee.referral</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_submit" string="Submit referral" type="object" class="btn-primary" invisible="state != 'draft'"/>
+          <button name="action_start_screening" string="Start screening" type="object" invisible="state not in ('submitted', 'screening') or state == 'screening'" groups="mep_business_apps.group_hr_manager,mep_core.group_Admin"/>
+          <button name="action_schedule_interview" string="Schedule interview" type="object" invisible="state not in ('submitted', 'screening') or state == 'interview'" groups="mep_business_apps.group_hr_manager,mep_core.group_Admin"/>
+          <button name="action_hire" string="Mark hired" type="object" invisible="state in ('draft', 'hired', 'rejected')" groups="mep_business_apps.group_hr_manager,mep_core.group_Admin"/>
+          <button name="action_reject" string="Reject" type="object" invisible="state in ('draft', 'hired', 'rejected')" groups="mep_business_apps.group_hr_manager,mep_core.group_Admin"/>
+          <field name="state" widget="statusbar" statusbar_visible="draft,submitted,screening,interview,hired"/>
+        </header>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="email"/>
+            <field name="job_id"/>
+            <field name="referrer_id"/>
+            <field name="reward_amount" groups="mep_business_apps.group_hr_manager,mep_core.group_Admin"/>
+          </group>
+          <field name="notes"/>
+          <chatter/>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="referral_action" model="ir.actions.act_window">
+    <field name="name">Employee referrals</field>
+    <field name="res_model">mep.employee.referral</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <menuitem id="people_root" name="People" parent="mep_core.root" sequence="50" groups="mep_core.group_Admin,mep_business_apps.group_hr_manager,mep_core.group_member"/>
+  <menuitem id="appraisal_menu" name="Appraisals" parent="people_root" action="appraisal_action" sequence="10" groups="mep_core.group_Admin,mep_business_apps.group_hr_manager,mep_core.group_member"/>
+  <menuitem id="referral_menu" name="Referrals" parent="people_root" action="referral_action" sequence="20" groups="mep_core.group_Admin,mep_business_apps.group_hr_manager,mep_core.group_member"/>
+</odoo>

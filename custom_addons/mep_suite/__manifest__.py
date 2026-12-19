@@ -30,6 +30,7 @@
         "mep_workforce",
         "mep_ai_brain",
         "mep_mobile_bridge",
+        "mep_business_apps",
     ],
     "data": [],
     "installable": True,

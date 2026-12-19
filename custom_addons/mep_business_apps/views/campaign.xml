@@ -1,0 +1,73 @@
+<odoo>
+  <record id="campaign_list" model="ir.ui.view">
+    <field name="name">mep.campaign.list</field>
+    <field name="model">mep.campaign</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="channel"/>
+        <field name="transport"/>
+        <field name="trigger"/>
+        <field name="run_at"/>
+        <field name="outbox_count"/>
+        <field name="state"/>
+      </list>
+    </field>
+  </record>
+  <record id="campaign_form" model="ir.ui.view">
+    <field name="name">mep.campaign.form</field>
+    <field name="model">mep.campaign</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_prepare" string="Prepare" type="object" invisible="state != 'draft'"/>
+          <button name="action_send_test" string="Send to sandbox" type="object" class="btn-primary" invisible="state != 'ready'"/>
+          <button name="action_cancel" string="Cancel" type="object" invisible="state not in ('draft', 'ready')"/>
+          <field name="state" widget="statusbar" statusbar_visible="draft,ready,done"/>
+        </header>
+        <sheet>
+          <div class="alert alert-warning" role="alert">
+            Sandbox only: no email, SMS, WhatsApp, or social network is contacted.
+          </div>
+          <group>
+            <field name="name"/>
+            <field name="channel"/>
+            <field name="trigger"/>
+            <field name="run_at" invisible="trigger != 'scheduled'"/>
+            <field name="partner_ids" widget="many2many_tags"/>
+          </group>
+          <field name="body" placeholder="Campaign message..."/>
+          <chatter/>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="campaign_action" model="ir.actions.act_window">
+    <field name="name">Campaign automation</field>
+    <field name="res_model">mep.campaign</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="outbox_list" model="ir.ui.view">
+    <field name="name">mep.message.outbox.list</field>
+    <field name="model">mep.message.outbox</field>
+    <field name="arch" type="xml">
+      <list create="0" edit="0" delete="0">
+        <field name="create_date"/>
+        <field name="campaign_id"/>
+        <field name="partner_id"/>
+        <field name="channel"/>
+        <field name="recipient"/>
+        <field name="state"/>
+        <field name="provider_reference"/>
+      </list>
+    </field>
+  </record>
+  <record id="outbox_action" model="ir.actions.act_window">
+    <field name="name">Sandbox message log</field>
+    <field name="res_model">mep.message.outbox</field>
+    <field name="view_mode">list</field>
+  </record>
+  <menuitem id="marketing_root" name="Marketing" parent="mep_core.root" sequence="60" groups="mep_core.group_Admin,mep_core.group_CommercialManager"/>
+  <menuitem id="campaign_menu" name="Campaign automation" parent="marketing_root" action="campaign_action" sequence="10"/>
+  <menuitem id="outbox_menu" name="Sandbox message log" parent="marketing_root" action="outbox_action" sequence="20"/>
+</odoo>
