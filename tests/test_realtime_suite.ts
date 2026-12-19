@@ -37,12 +37,17 @@ const task = (token: string, project_id: string, title: string) => call('/api/ta
     const c = await call('/api/users', 'POST', { username: u, name: `${role} ${tag}`, password: pw, role, project_ids: projects }, adm);
     if (c.body?.id) users.push(c.body.id);
     const l = await call('/api/login', 'POST', { username: u, password: pw });
+    if (!l.body?.must_change_password) throw Error('Expected first login challenge for ' + role);
+    const changed = await call('/api/me/password', 'PUT', {
+      current_password: pw, new_password: crypto.randomUUID(),
+    }, l.body.token);
+    if (changed.status !== 200) throw Error('Could not activate ' + role);
     return { id: c.body?.id as string, token: l.body?.token as string, created: c.status === 201 };
   };
   const pmA = await mk('ProjectManager', 'a', [pA]), pmB = await mk('ProjectManager', 'b', [pB]);
   const se = await mk('SiteEngineer', 'a', [pA]), sup = await mk('SiteSupervisor', 'a', [pA]);
   const cl = await mk('Client', 'a', [pA]), sub = await mk('Subcontractor', 'a', [pA]);
-  ok([pmA, pmB, se, cl, sub].every(u => u.created && u.token), 'fixture users created and logged in');
+  ok([pmA, pmB, se, sup, cl, sub].every(u => u.created && u.token), 'fixture users created and logged in');
 
   console.log('Section 1: stream authentication');
   const noAuth = openStream('/api/events/stream'); await sleep(300);

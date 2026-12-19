@@ -110,3 +110,4 @@ New business modules are on hold. FieldHub provides the interface and session. T
 - [x] Disable inbound Octo messages when OCTO_INGEST_TOKEN is missing. Test the disabled and configured paths with disposable credentials. The bridge and server need the same configured secret.
 - [ ] Verify real devices, customer backups, external messaging delivery and production service availability independently from the test fixtures.
 - [x] Verified the first local administrator reaches the dashboard, can open licensing from Settings > Profile and return. FIELDHUB_TEST_NAVIGATION=1 covered 45 administrator screens in Chromium on an empty test project.
+- [x] Rechecked the merged real-time client and server after completing first-login rotation for the six users. All 19 client checks and 18 live-server checks passed locally.
