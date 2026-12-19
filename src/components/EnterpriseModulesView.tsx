@@ -126,7 +126,7 @@ export const EnterpriseModulesView: React.FC<EnterpriseModuleProps> = ({
         />
       );
     case 'procurement':
-      return <ProcurementWorkspace key={selectedProject} selectedProject={selectedProject} currency={currency} />;
+      return <ProcurementWorkspace approve={['Admin','ProjectManager','CommercialManager'].includes(user?.role)} key={selectedProject} selectedProject={selectedProject} currency={currency} />;
     case 'inventory':
       return activeProject ? <InventoryWarehouseWorkspace manage={['Admin','CommercialManager','ProjectManager'].includes(user?.role)} key={selectedProject} selectedProject={selectedProject} job={activeProject.code||activeProject.name} /> : <p>Select a job for site inventory.</p>;
     case 'documents':
@@ -1114,11 +1114,13 @@ const BoqAndJobCostingWorkspace: React.FC<{
 /* ============================================================================
  * 2. PROCUREMENT & PROGRAMME IMPACT WORKSPACE
  * ========================================================================== */
-const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string }> = ({ selectedProject, currency }) => {
+const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string; approve:boolean }> = ({ selectedProject, currency, approve }) => {
   const [orders, setOrders] = useState<any[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
   const [boqItems, setBoqItems] = useState<any[]>([]);
-  const [showAddPo, setShowAddPo] = useState(false);
+  const [review, setReview] = useState<any>(null);
+  const [savingPo, setSavingPo] = useState(false);
+  const [orderError, setOrderError] = useState('');
   const [showAddMr, setShowAddMr] = useState(false);
   const [query,setQuery] = useState('');
   const [orderStatus,setOrderStatus] = useState('');
@@ -1135,14 +1137,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
     received_date: new Date().toISOString().slice(0, 10),
   });
   const [receiptNotice, setReceiptNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [poForm, setPoForm] = useState({
-    po_number: '',
-    vendor: '',
-    description: '',
-    amount: 0,
-    delivery_date: '',
-    status: 'Submitted',
-  });
+  const [poForm,setPoForm]=useState({po_number:'',vendor:'',amount:'',delivery_date:''});
   const [mrForm, setMrForm] = useState({
     boq_item_id: '',
     boq_reference: '',
@@ -1153,7 +1148,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
     quantity: 1,
     unit: 'Set',
     required_date: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
-    supplier: 'Approved MEP Vendor',
+    supplier: '',
   });
 
   const loadProcurement = useCallback(async () => {
@@ -1187,17 +1182,21 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
 
   const handleCreatePo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedProject) return;
-    await procurementApi.createOrder({
-      project_id: selectedProject,
-      ...poForm,
-      expected_delivery: poForm.delivery_date || undefined,
-      expected_delivery_date: poForm.delivery_date || undefined,
-      amount: Number(poForm.amount),
-    });
-    setShowAddPo(false);
-    setPoForm({ po_number: '', vendor: '', description: '', amount: 0, delivery_date: '', status: 'Submitted' });
-    loadProcurement();
+    if (!selectedProject || !review || savingPo) return;
+    setSavingPo(true);
+    setOrderError('');
+    try {
+      const result=await api.post<any>(`/api/material_requests/${review.id}/create-po`, {
+        po_number:poForm.po_number, vendor:poForm.vendor, amount:Number(poForm.amount),
+        expected_delivery:poForm.delivery_date,
+        review:{project:selectedProject,currency,status:review.status,material:review.material,
+          specification:review.specification,quantity:review.quantity,unit:review.unit}
+      });
+      setReceiptNotice({type:'success',text:'Approved and issued '+result.purchase_order.po_number});
+      setReview(null);
+      await loadProcurement();
+    } catch(error:any){setOrderError(error.message)}
+    finally{setSavingPo(false)}
   };
 
   const handleSelectBoqForMr = (boqId: string) => {
@@ -1229,6 +1228,7 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
     await api.post('/api/material_requests', {
       project_id: selectedProject,
       ...mrForm,
+      status:'Submitted',
       item: mrForm.material,
       spec: mrForm.specification,
       description: mrForm.specification,
@@ -1238,11 +1238,10 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
     loadProcurement();
   };
 
-  const handleConvertMrToPo = async (mrId: string) => {
-    try {
-      await api.post(`/api/material_requests/${mrId}/create-po`, {});
-      loadProcurement();
-    } catch {}
+  const reviewOrder = (mr:any) => {
+    setOrderError('');
+    setPoForm({po_number:'',vendor:mr.supplier||'',amount:'',delivery_date:mr.required_date||''});
+    setReview(mr);
   };
 
   const openReceiveModal = (kind: 'mr' | 'po', item: any) => {
@@ -1312,12 +1311,6 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition-colors"
           >
             <Plus size={15} /> Request material
-          </button>
-          <button
-            onClick={() => setShowAddPo(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-colors"
-          >
-            <Plus size={15} /> New order
           </button>
         </div>
       </div>
@@ -1496,20 +1489,20 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
                       <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${statusCls}`}>
                         {mr.status || 'Draft'}
                       </span>
-                      <button
+                      {mr.po_id && mr.status!=='Received' && <button
                         type="button"
                         onClick={() => openReceiveModal('mr', mr)}
                         className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold shadow-sm transition-colors"
                       >
                         Receive / Missing
-                      </button>
-                      {mr.status !== 'Ordered' && mr.status !== 'Received' && (
+                      </button>}
+                      {approve && ['Draft','Submitted','Pending','Requested','Approved'].includes(mr.status) && !mr.po_id && !mr.po_number && (
                         <button
                           type="button"
-                          onClick={() => handleConvertMrToPo(mr.id)}
+                          onClick={() => reviewOrder(mr)}
                           className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold shadow-sm transition-colors"
                         >
-                          Convert to PO
+                          Review order
                         </button>
                       )}
                     </div>
@@ -1809,12 +1802,12 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
         </div>
       )}
 
-      {showAddPo && (
+      {review && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <form onSubmit={handleCreatePo} className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-slate-900 text-base">Issue Purchase Order</h3>
-              <button type="button" onClick={() => setShowAddPo(false)} className="text-slate-400 hover:text-slate-700">
+              <h3 className="font-bold text-slate-900 text-base">Review purchase order</h3>
+              <button type="button" onClick={() => setReview(null)} className="text-slate-400 hover:text-slate-700">
                 <X size={18} />
               </button>
             </div>
@@ -1822,10 +1815,9 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
               <div>
                 <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">PO Number</label>
                 <input
-                  required
+                  aria-label="PO number" placeholder="Automatic"
                   value={poForm.po_number}
                   onChange={e => setPoForm(s => ({ ...s, po_number: e.target.value }))}
-                  placeholder="PO-2026-041"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
                 />
               </div>
@@ -1833,30 +1825,23 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
                 <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Vendor / Supplier</label>
                 <input
                   required
-                  value={poForm.vendor}
+                  aria-label="Order supplier" value={poForm.vendor}
                   onChange={e => setPoForm(s => ({ ...s, vendor: e.target.value }))}
                   placeholder="Daikin Applied / Schneider"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
                 />
               </div>
             </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Equipment Description</label>
-              <input
-                required
-                value={poForm.description}
-                onChange={e => setFormDescription(poForm, setPoForm, e.target.value)}
-                placeholder="Chillers, Main LV Switchgear, Fire Pumps"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
-              />
-            </div>
+            <p>{review.material} · {review.quantity} {review.unit}</p>
+            <p className="text-sm">{review.specification}</p>
+            {orderError && <p role="alert">{orderError}</p>}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">Order Value {currency && ' (' + currency + ')'}</label>
                 <input
                   type="number"
-                  value={poForm.amount}
-                  onChange={e => setPoForm(s => ({ ...s, amount: Number(e.target.value) }))}
+                  aria-label="Net order value" step="0.01" required min="0.01" value={poForm.amount}
+                  onChange={e => setPoForm(s => ({ ...s, amount: e.target.value }))}
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
                 />
               </div>
@@ -1871,11 +1856,11 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowAddPo(false)} className="px-4 py-2 text-xs font-semibold text-slate-600">
+              <button type="button" onClick={() => setReview(null)} className="px-4 py-2 text-xs font-semibold text-slate-600">
                 Cancel
               </button>
-              <button type="submit" className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">
-                Create PO
+              <button type="submit" disabled={savingPo} className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">
+                Approve and issue order
               </button>
             </div>
           </form>
@@ -1884,10 +1869,6 @@ const ProcurementWorkspace: React.FC<{ selectedProject: string; currency: string
     </div>
   );
 };
-
-function setFormDescription(state: any, setter: any, description: string) {
-  setter({ ...state, description });
-}
 
 /* ============================================================================
  * 2B. SITE INVENTORY & WAREHOUSE MANAGEMENT WORKSPACE

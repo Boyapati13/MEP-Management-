@@ -1,3 +1,4 @@
+import { attendanceWorker, projectPackage } from "../services/recordLinks";
 import { companyTimeAccess, workerTimeScope } from "../routes/sharedRegisters";
 import { transaction, owner } from "../routes/siteStores";
 import { Express } from "express";
@@ -1439,7 +1440,7 @@ export function registerWorkforceController(app: Express): void {
     const effEnd = period_end || end_date;
     if (!project_id || !effStart || !effEnd) { res.status(400).json({ error: 'project_id, period_start, period_end required' }); return; }
     if (!hasProjectAccess(req.user!, project_id)) { res.status(403).json({ error: 'No project access' }); return; }
-    const rows = db.prepare(`SELECT w.id as worker_id, w.name as worker_name, w.trade, w.employee_id, SUM(a.regular_hours) as total_regular_hours, SUM(a.overtime_hours) as total_overtime_hours, COUNT(a.id) as days_worked FROM attendance a JOIN workers w ON (w.id=a.worker_id OR w.user_id=a.user_id) WHERE a.project_id=? AND a.work_date>=? AND a.work_date<=? AND a.punch_out IS NOT NULL GROUP BY w.id ORDER BY w.name`).all(project_id, effStart, effEnd);
+    const rows = db.prepare(`SELECT w.id as worker_id, w.name as worker_name, w.trade, w.employee_id, SUM(a.regular_hours) as total_regular_hours, SUM(a.overtime_hours) as total_overtime_hours, COUNT(a.id) as days_worked FROM attendance a JOIN workers w ON ${attendanceWorker} WHERE a.project_id=? AND a.work_date>=? AND a.work_date<=? AND a.punch_out IS NOT NULL GROUP BY w.id ORDER BY w.name`).all(project_id, effStart, effEnd);
     res.json({ project_id, period_start: effStart, period_end: effEnd, workers: rows });
   });
 
@@ -1548,7 +1549,7 @@ export function registerWorkforceController(app: Express): void {
 
   app.post('/api/worker_time_allocations', authRequired, (req, res) => {
     if (!canView(req.user!, 'workforce')) { res.status(403).json({ error: 'No access' }); return; }
-    const { project_id, attendance_id, worker_id, work_date, work_package_id, task_id, boq_item_id, hours, cost_code, notes } = req.body;
+    const { project_id, worker_id, work_date, task_id, boq_item_id, hours, cost_code, notes } = req.body;
     const numHours = Number(hours);
     if (!project_id || !worker_id || !Number.isFinite(numHours) || numHours <= 0) {
       res.status(400).json({ error: 'project_id, worker_id, and positive hours required' });
@@ -1567,16 +1568,22 @@ export function registerWorkforceController(app: Express): void {
         !Number.isFinite(Date.parse(effDate)) || !new Date(effDate).toISOString().startsWith(effDate) || numHours>24) {
       res.status(422).json({error:'Enter a valid work date and up to 24 hours'}); return;
     }
-    for (const [table, ref] of [['tasks',task_id],['boq_items',boq_item_id],['work_packages',work_package_id],['attendance',attendance_id]]) {
-      if (ref && !db.prepare('SELECT 1 FROM '+table+' WHERE id=? AND project_id=?').get(ref,project_id)) {
-        res.status(422).json({error:'Invalid project reference'}); return;
-      }
+    const work_package_id = projectPackage(db,project_id,task_id,req.body.work_package_id);
+    if(boq_item_id && !db.prepare('SELECT 1 FROM boq_items WHERE id=? AND project_id=?').get(boq_item_id,project_id)) {
+      res.status(422).json({error:'Invalid project BOQ item'}); return;
     }
+    const attendance=db.prepare(`SELECT a.id FROM attendance a JOIN workers w ON ${attendanceWorker}
+      WHERE a.project_id=? AND w.id=? AND a.work_date=? AND (? IS NULL OR a.id=?) LIMIT 2`)
+      .all(project_id,worker_id,effDate,req.body.attendance_id||null,req.body.attendance_id||null);
+    if(req.body.attendance_id && !attendance.length) {
+      res.status(422).json({error:'Attendance must match this employee, project and date'}); return;
+    }
+    const attendance_id=attendance.length===1 ? attendance[0].id : null;
     const saved=transaction(()=>{
       const previous=db.prepare(`SELECT hours,project_id,task_id,attendance_id,work_package_id,boq_item_id,cost_code,notes
         FROM worker_time_allocations WHERE worker_id=? AND work_date=? AND status IS NOT 'Rejected'`).all(worker_id,effDate);
       if(previous.some(r=>r.hours===numHours && r.project_id===project_id && r.task_id===(task_id||null)
-        && r.attendance_id===(attendance_id||null) && r.work_package_id===(work_package_id||null)
+        && (!r.attendance_id || !attendance_id || r.attendance_id===attendance_id) && r.work_package_id===(work_package_id||null)
         && r.boq_item_id===(boq_item_id||null) && r.cost_code===(cost_code||null) && r.notes===(notes||null))) return false;
       if(previous.reduce((sum,r)=>sum+Number(r.hours),numHours)>24.000001) return false;
       db.prepare(
@@ -1626,7 +1633,7 @@ export function registerWorkforceController(app: Express): void {
               ROUND(SUM(COALESCE(a.regular_hours, 0)), 2) as regular_hours,
               ROUND(SUM(CASE WHEN a.ot_status='Approved' THEN COALESCE(a.overtime_hours, 0) ELSE 0 END), 2) as approved_overtime_hours
        FROM attendance a
-       JOIN workers w ON (w.id=a.worker_id OR w.user_id=a.user_id)
+       JOIN workers w ON ${attendanceWorker}
        LEFT JOIN companies c ON c.id = w.company_id
        WHERE ${where}
        GROUP BY COALESCE(c.id, 'direct'), w.trade

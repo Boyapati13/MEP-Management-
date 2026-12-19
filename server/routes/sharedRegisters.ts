@@ -1,3 +1,4 @@
+import {attendanceWorker} from "../services/recordLinks";
 import { db } from "../db/connection";
 import { workbook } from "../../src/utils/sheets";
 
@@ -18,24 +19,32 @@ const registers = {
     i.min_stock_level,i.storage_location ${stock}`,
   projects: `SELECT rowid id,name,client,status,start_date,end_date
     FROM projects WHERE id IN (${project})`,
+  packages: `SELECT wp.rowid id,wp.code,wp.name,p.name project,wp.status,wp.target_date,
+    count(t.id) tasks,coalesce(sum(CASE WHEN t.progress=100 OR t.status='Completed' THEN 1 ELSE 0 END),0) completed
+    FROM work_packages wp JOIN projects p ON p.id=wp.project_id
+    LEFT JOIN tasks t ON t.work_package_id=wp.id AND t.project_id=wp.project_id
+    WHERE wp.project_id IN (${project}) GROUP BY wp.id`,
   tasks: `SELECT t.rowid id,t.title name,p.name project,t.end date_deadline,t.status state,t.progress,
-    t.trade,t.assignee FROM tasks t JOIN projects p ON t.project_id=p.id WHERE p.id IN (${project})`,
+    t.trade,t.assignee,wp.name work_package FROM tasks t JOIN projects p ON t.project_id=p.id LEFT JOIN work_packages wp ON wp.id=t.work_package_id AND wp.project_id=p.id WHERE p.id IN (${project})`,
   people: `SELECT w.rowid id,w.id worker_ref,w.name,w.employee_id,w.trade,w.status,p.name project
     FROM workers w LEFT JOIN projects p ON w.project_id=p.id AND p.id IN (${project}) WHERE ${worker}`,
-  attendance: `SELECT a.rowid id,a.worker,p.name project,a.work_date,a.punch_in,a.punch_out,a.status
-    FROM attendance a JOIN projects p ON p.id=a.project_id JOIN users u ON a.user_id=u.id
-    WHERE u.company_id=$org AND a.project_id IN (${project})`,
+  attendance: `SELECT a.rowid id,coalesce(w.name,a.worker) worker,p.name project,a.work_date,a.punch_in,a.punch_out,a.status
+    FROM attendance a JOIN projects p ON p.id=a.project_id LEFT JOIN users u ON a.user_id=u.id LEFT JOIN workers w ON ${attendanceWorker}
+    WHERE (${worker} OR (w.id IS NULL AND u.company_id=$org)) AND a.project_id IN (${project})`,
   leave: `SELECT l.rowid id,u.name,p.name project,l.start_date,l.end_date,l.days_requested,l.status
     FROM leave_requests l JOIN users u ON u.id=l.user_id JOIN projects p ON p.id=l.project_id
     WHERE u.company_id=$org AND l.project_id IN (${project})`,
-  timesheets: `SELECT a.rowid id,w.name,p.name project,a.work_date,t.title task,a.hours,a.status
+  timesheets: `SELECT a.rowid id,w.name,p.name project,a.work_date,t.title task,wp.name work_package,a.hours,a.status,at.punch_in,at.punch_out
     FROM worker_time_allocations a JOIN workers w ON w.id=a.worker_id JOIN projects p ON p.id=a.project_id
-    LEFT JOIN tasks t ON t.id=a.task_id AND t.project_id=p.id WHERE ${worker} AND a.project_id IN (${project})`,
+    LEFT JOIN tasks t ON t.id=a.task_id AND t.project_id=p.id
+    LEFT JOIN work_packages wp ON wp.id=coalesce(a.work_package_id,t.work_package_id) AND wp.project_id=p.id
+    LEFT JOIN attendance at ON at.id=a.attendance_id AND at.project_id=p.id AND at.work_date=a.work_date
+      AND (at.worker_id=w.id OR (at.worker_id IS NULL AND at.user_id=w.user_id)) WHERE ${worker} AND a.project_id IN (${project})`,
   transfers: `SELECT o.rowid id,o.id name,p.name project,o.job_ref,o.destination,o.recipient,o.state,o.created_at
     FROM site_orders o JOIN projects p ON p.id=o.project_id WHERE o.owner=$org AND p.id IN (${project})`,
   projectStock: `SELECT i.rowid id,p.name project,i.sku,i.material,i.unit,i.current_stock,i.storage_location
     FROM inventory_items i JOIN projects p ON i.project_id=p.id WHERE p.id IN (${project})`,
-  projectOrders: `SELECT o.rowid id,o.po_number name,p.name project,o.vendor,o.description,o.amount,p.currency,o.status
+  projectOrders: `SELECT o.rowid id,o.po_number name,p.name project,o.vendor,o.description,o.amount,o.currency,o.status
     FROM purchase_orders o JOIN projects p ON p.id=o.project_id WHERE p.id IN (${project})`,
   projectBills: `SELECT b.rowid id,b.number name,p.name project,b.supplier,b.due,b.state,b.currency,
     (b.net+b.vat)/100.0 gross,coalesce((SELECT sum(cents) FROM vendor_payments WHERE bill=b.id),0)/100.0 paid

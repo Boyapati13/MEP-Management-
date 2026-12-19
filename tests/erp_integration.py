@@ -356,7 +356,13 @@ with tempfile.TemporaryDirectory() as temp:
                            status="Open", start="2026-12-01", end="2026-12-05", progress=0), admin)
         with sqlite3.connect(db) as conn:
             conn.execute("INSERT INTO workers(id,name,company_id,project_id) VALUES('tech','Installer',?,?)", (org,pid))
-        allocation = dict(worker_id="tech",project_id=pid,work_date="2026-12-01",hours=2.5)
+            task_id = conn.execute("SELECT id FROM tasks WHERE project_id=? AND title='Air balancing'",(pid,)).fetchone()[0]
+            conn.execute("INSERT INTO work_packages(id,project_id,name,code,discipline) VALUES('duct',?,'Duct installation','D-01','HVAC')",(pid,))
+            conn.execute("UPDATE tasks SET work_package_id='duct' WHERE id=?",(task_id,))
+            conn.execute("INSERT INTO attendance(id,project_id,user_id,worker_id,worker,work_date,punch_in,punch_out) VALUES('punch',?,?,'tech','Previous name','2026-12-01','08:00','13:00')",(pid,user))
+        allocation = dict(worker_id="tech",project_id=pid,work_date="2026-12-01",hours=2.5,task_id=task_id)
+        call("worker_time_allocations", dict(allocation,work_package_id="wrong"), admin,409)
+        call("worker_time_allocations", dict(allocation,attendance_id="punch",work_date="2026-12-03"), admin,422)
         call("worker_time_allocations", allocation, admin)
         assert call("worker_time_allocations?project_id="+pid, None, admin)[0]["hours"] == 2.5
         call("worker_time_allocations", allocation, admin, 409)
@@ -374,6 +380,10 @@ with tempfile.TemporaryDirectory() as temp:
             assert not call("erp/work", {"action":"read"},other_token)["views"]["people"]
         views = work("read")["views"]
         assert views["tasks"][0]["name"] == "Air balancing"
+        assert views["packages"][0]["tasks"] == 1
+        assert views["attendance"][0]["worker"] == "Installer"
+        assert views["timesheets"][0]["punch_in"] == "08:00"
+        assert views["tasks"][0]["work_package"] == views["timesheets"][0]["work_package"] == "Duct installation"
         assert views["timesheets"][0]["name"] == "Installer" and views["timesheets"][0]["hours"] == 2.5
         print("PASS shared project, worker, hours, Excel and dashboard")
         assert any(
@@ -518,6 +528,20 @@ with tempfile.TemporaryDirectory() as temp:
                 print("PASS one login, dashboard to live tasks and back")
                 page.locator("#sidebar-project-select").select_option(pid)
                 page.get_by_text("Commercial", exact=True).first.click()
+                page.get_by_text("Material Orders",exact=True).first.click()
+                page.get_by_role("button", name="Request material", exact=True).click()
+                page.get_by_placeholder("Chilled Water Air Handling Unit").fill("Isolation valve")
+                page.get_by_placeholder("Full technical specification",exact=False).fill("DN25 PN16")
+                page.get_by_role("button", name="Submit Material Request").click()
+                page.get_by_role("button", name="Review order",exact=True).click()
+                page.get_by_label("Order supplier").fill("Malta Mechanical")
+                page.get_by_label("Net order value").fill("75.35")
+                page.get_by_role("button", name="Approve and issue order").click()
+                page.get_by_text("Approved and issued PO-",exact=False).first.wait_for()
+                issued=work("read")["views"]["projectOrders"]
+                assert len(issued)==1 and issued[0]["amount"]==75.35
+                assert issued[0]["vendor"]=="Malta Mechanical"
+                print("PASS single reviewed request to purchase order and shared register")
                 if native:
                     worker = call(
                         "users",

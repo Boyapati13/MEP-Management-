@@ -79,3 +79,15 @@ See [installation and API notes](erp/README.md) and [real service tests](tests/e
 - [x] Test native and Community 20 in Chromium on disposable databases. Verify project links, time entry and duplicate rejection, company scope, Excel, catalogue imports, warehouse issue and return.
 - [ ] Reconcile historical commercial records and supplier documents before switching engines. FieldHub project orders and bills have no automatic link to supplier RFQs or vendor bills. No historic data was migrated.
 - [ ] Validate the production volume, backup and backend health before relying on live business data.
+
+## 1.6.2 consolidation candidate
+
+New business modules are on hold. FieldHub provides the interface and session. The private Community engine remains optional.
+
+- [x] Use FieldHub task and package IDs for allocations and crew issues. Link an unambiguous workday to attendance and reject inconsistent references.
+- [x] Compare active transfer orders, signed receipt quantities and warehouse and project postings. Rebuild only derived reservations. Block ambiguous evidence. Keep cancelled dispatch reversals separate from crew returns.
+- [x] Test one request, commercial review and project order flow in Chromium in native and connected modes. Carry net order value into stock at receipt and cap linked quantity-based supplier approvals by receipts. Display crew usage separately from forecast costs.
+- [x] Exercise packaged SQLite backup, corruption rejection, session invalidation and recovery on disposable files.
+- [ ] Verify the actual Windows launcher on Windows, including an upgrade of a copy of an existing local database. No automatic migration between databases.
+- [ ] Resolve remaining independent business identities, historic duplicate and unlinked supplier records, non-project RFQs and order approvals, native ledger and external posting paths. Historical warehouse balances and externally posted documents need reconciliation with the company source. Do not infer identity by name alone.
+- [ ] Test recovery of actual company backups, including external PostgreSQL and attachments, with access to the environment. The hosted backend remains offline following trial expiry.

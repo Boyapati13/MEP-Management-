@@ -1,3 +1,4 @@
+import {crewReturns,issuedOrder,checkSupplierInvoice} from "../services/recordLinks";
 import multer from 'multer';
 import {GoogleGenAI} from '@google/genai';
 import type {Express,Request} from 'express';
@@ -50,6 +51,10 @@ export function registerAccounts(app:Express){
       WHERE p.project_id=? AND p.status='Locked' GROUP BY e.currency`).all(pid) as any[];
     const materials=db.prepare(`SELECT currency,SUM(-quantity*unit_cost) total FROM warehouse_ledger WHERE project_id=? AND owner=?
       AND receipt_id IS NOT NULL AND (quantity<0 OR receipt_id LIKE 'RTN-%') GROUP BY currency`).all(pid,org) as any[];
+    // Crew consumption is an allocation of stock already costed through bills or transfers.
+    const usage=db.prepare(`SELECT SUM(CASE WHEN movement_type='OUT_ISSUE' THEN quantity*unit_cost
+      WHEN ${crewReturns} THEN -quantity*unit_cost ELSE 0 END) total
+      FROM stock_movements WHERE project_id=?`).get(pid);
     const changes=db.prepare("SELECT SUM(cost_impact) total FROM change_orders WHERE project_id=? AND lower(status)='approved'").get(pid) as any;
     const committed=bills.filter(b=>b.state==='Approved');
     const mixed=[...labour,...materials,...committed,...(forecast?[forecast]:[])].some(x=>x.currency!==job.currency);
@@ -58,7 +63,7 @@ export function registerAccounts(app:Express){
     const wages=cents(labour[0]?.total),stock=cents(materials[0]?.total);
     const direct=committed.reduce((s,b)=>s+b.net,0);
     const cost=forecast&&!mixed?wages+stock+direct+forecast.other+forecast.remaining:null;
-    res.json({bills,payments,orders,forecast,authorise,currency:job.currency,mixed,
+    res.json({consumed:cents(Number(usage?.total)),bills,payments,orders,forecast,authorise,currency:job.currency,mixed,
       revenue:job.contract_value>0?revenue:null,wages:mixed?null:wages,stock:mixed?null:stock,direct:mixed?null:direct,cost,
       budget:cents(job.budget),profit:cost!==null&&job.contract_value>0?revenue-cost:null});
   });
@@ -98,6 +103,7 @@ export function registerAccounts(app:Express){
       if(action==='draft'){
         const supplier=label(body.supplier),number=label(body.number),net=amount(body.net),vat=amount(body.vat),po=body.po||null;
         check(net>0 && ['Supplier','Subcontractor'].includes(body.kind),'Enter bill type and amount');
+        checkSupplierInvoice(db,org,supplier,number);
         if(po)check(typeof po==='string'&&db.prepare('SELECT id FROM purchase_orders WHERE id=? AND project_id=? AND currency=? AND vendor=? COLLATE NOCASE').get(po,pid,job.currency,supplier),'Purchase order, supplier or currency mismatch');
         check(!db.prepare(billsSql+" AND supplier=? AND number=? AND state!='Rejected'").get(pid,org,supplier,number),'Duplicate supplier invoice',409);
         const id=randomUUID();
@@ -110,10 +116,14 @@ export function registerAccounts(app:Express){
       check(b && b.currency===job.currency,'Bill unavailable',404);
       if(action==='approve'||action==='reject'){
         check(b.state==='Draft','Already reviewed',409);
+        if(action==='approve')checkSupplierInvoice(db,org,b.supplier,b.number,b.id);
         if(action==='approve'&&b.po){
           const order=db.prepare('SELECT * FROM purchase_orders WHERE id=? AND project_id=? AND currency=? AND vendor=? COLLATE NOCASE').get(b.po,pid,job.currency,b.supplier) as any;
           const used=db.prepare("SELECT SUM(net) total FROM vendor_bills WHERE po=? AND project_id=? AND state='Approved'").get(b.po,pid) as any;
-          check(order && !/cancel|reject|draft/i.test(order.status) && b.net+(used.total||0)<=Math.round(order.amount*100),'Check PO status and remaining net amount');
+          check(order && issuedOrder(order.status),'Check order approval and project currency');
+          const delivered=Number(db.prepare("SELECT sum(received_quantity) qty FROM site_material_receipts WHERE project_id=? AND po_id=?").get(pid,b.po)?.qty||0);
+          const fraction=b.kind==='Supplier' && order.quantity>0 ? Math.min(1,delivered/order.quantity) : 1;
+          check(b.net+(used.total||0)<=Math.round(order.amount*100*fraction),'Invoice exceeds received value or remaining order amount',409);
         }
         db.prepare('UPDATE vendor_bills SET state=?,reviewer=?,reviewed=? WHERE id=?').run(action==='approve'?'Approved':'Rejected',actor,now,b.id);
       }else{

@@ -1,3 +1,4 @@
+import {DatabaseSync} from "node:sqlite";
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -210,6 +211,22 @@ try {
   assert.equal((await onSite()).find(x=>x.sku==='W1').current_stock,4);
   assert.equal((await onSite()).find(x=>x.sku==='W2').current_stock,6);
   assert.equal((await transferred()).length,2);
+  const fixture=new DatabaseSync(join(temp,'test.db'));
+  fixture.prepare("DELETE FROM site_reservations WHERE order_id=?").run(order1.id);
+  const originalReceipt=fixture.prepare("SELECT id,quantities FROM site_receipts WHERE order_id=?").get(order1.id);
+  fixture.prepare("UPDATE site_receipts SET quantities='[9,9]' WHERE id=?").run(originalReceipt.id);
+  await assert.rejects(request("warehouse/reconcile",mobile,{}),/403/);
+  const held=await request("warehouse/reconcile",admin,{});
+  assert.equal(held.repaired,0);
+  assert.deepEqual(held.issues,[order1.id]);
+  fixture.prepare("UPDATE site_receipts SET quantities=? WHERE id=?").run(originalReceipt.quantities,originalReceipt.id);
+  assert.equal((await request('warehouse',admin)).reconciliation.differences,1);
+  assert.equal((await request("warehouse/reconcile",admin,{})).repaired,1);
+  assert.equal((await request("warehouse/reconcile",admin,{})).repaired,0);
+  assert.equal((await request('warehouse',admin)).items[0].reserved,2);
+  fixture.prepare("DELETE FROM site_reservations WHERE order_id=?").run(order1.id);
+  fixture.close();
+  console.log("PASS reconciliation blocks conflicting evidence, restores only derived reservations and replays safely");
   await assert.rejects(request(action+'receive',mobile,receipt));
   assert.equal((await request(action+'receive',mobile,{...receipt,version:3,quantities:receipt.quantities.map(q=>({...q,quantity:2}))})).state,'Delivered');
   const credited=await onSite();
@@ -237,6 +254,9 @@ try {
   const materials = await request('material_requests',admin,{project_id:id,material:"Test valve",specification:"A",quantity:10,unit:"pc",status:"Approved"});
   const convert="material_requests/"+materials.id+"/create-po";
   const issueBody={po_number:"PUR-100",unit_rate:10,vendor:"Valve supplier"};
+  const pendingRequest=await request('material_requests',admin,{project_id:id,material:"Unapproved",quantity:2,unit:"pc",status:"Draft"});
+  await assert.rejects(request("material_requests/"+pendingRequest.id+"/create-po",admin,issueBody),/409/);
+  await assert.rejects(request("material_requests/"+materials.id+"/receive",admin,{received_quantity:1,delivery_note_ref:"NO-ORDER"}),/409/);
   const firstPo=await request(convert,admin,issueBody);
   await assert.rejects(request("purchase_orders",admin,{project_id:id,po_number:" pur-100 ",vendor:"Supplier"}),/409/);
   const costsBefore=await request('costs?project_id='+id,admin);
@@ -245,11 +265,18 @@ try {
   const poReceipt="purchase_orders/"+firstPo.purchase_order.id+"/receive";
   const mrReceipt="material_requests/"+materials.id+"/receive";
   await request(poReceipt,admin,{received_quantity:4,delivery_note_ref:"NOTE-1"});
+  const matched=await request(books,admin,{...invoice,kind:"Supplier",number:"SUP-01",supplier:"Valve supplier",net:"100.00",vat:"18.00",po:firstPo.purchase_order.id});
+  const approveMatched={...approval,id:matched.id};
+  await assert.rejects(request(books,admin,approveMatched),/409/);
   await assert.rejects(request(mrReceipt,admin,{received_quantity:4,delivery_note_ref:" note-1 "}),/409/);
   await request(mrReceipt,admin,{received_quantity:6,delivery_note_ref:"NOTE-2"});
   const valves=(await onSite()).filter(row=>row.material.startsWith("Test valve"));
   assert.equal(valves.length,1);
   assert.equal(valves[0].current_stock,10);
+  assert.equal(valves[0].unit_cost,10);
+  await request(books,admin,approveMatched);
+  const approvedCost=await request(books,admin);
+  assert.equal(approvedCost.direct,20010);
   const crewStock="inventory/"+valves[0].id+"/";
   const issueCrew={quantity:3,reference_no:"ISS-A"};
   const returnCrew={quantity:1,reference_no:"RET-A"};
@@ -258,6 +285,10 @@ try {
   await request(crewStock+"issue",admin,issueCrew);
   await assert.rejects(request(crewStock+"issue",admin,{...issueCrew,reference_no:" iss-a "}),/409/);
   await request(crewStock+"return",admin,returnCrew);
+  const afterUsage=await request(books,admin);
+  assert.equal(afterUsage.consumed,2000);
+  assert.equal(afterUsage.cost,approvedCost.cost);
+  console.log("PASS approval, receipt valuation, matched supplier bill and crew usage without double counting");
   await assert.rejects(request(crewStock+"return",admin,returnCrew),/409/);
   await assert.rejects(request(crewStock+"return",admin,{quantity:3,reference_no:"RET-B"}),/409/);
   const returnedCrew=await request(crewStock+"return",admin,{quantity:2,reference_no:"RET-B"});
@@ -388,6 +419,10 @@ try {
   assert.equal(await mainBalance(),beforeReturn+1.5);
   assert.equal((await returnOptions()).options.find(i=>i.id===original.id).available,2.5);
   assert.equal((await request(returnPath,admin)).history.length,2);
+  const cable="inventory/"+(await onSite()).find(i=>i.sku==="W1").id+"/";
+  await request(cable+"issue",admin,{quantity:1,reference_no:"CABLE-I"});
+  await request(cable+"return",admin,{quantity:1,reference_no:"CABLE-R"});
+  assert.equal(await siteBalance(),4.5);
   console.log('PASS warehouse returns, receipt limits, in-transit balances, isolation, duplicate rejection and cancellation');
 } finally {
   if (server.exitCode === null) {

@@ -66,7 +66,7 @@ const sections: Record<string, [string, LucideIcon, string][]> = {
   Operations: [
     ["products", Package, "Products"],
     ["vendors", Truck, "Vendors"],
-    ["orders", ShoppingCart, "Purchasing"],
+    ["orders", ShoppingCart, "Supplier RFQs"],
     ["inventory", Boxes, "Warehouse stock"],
     ["projectStock", Boxes, "Project stock"],
     ["projectOrders", ShoppingCart, "Project orders"],
@@ -123,13 +123,14 @@ const sections: Record<string, [string, LucideIcon, string][]> = {
   Delivery: [
     ["projects", FolderKanban, "Projects"],
     ["tasks", ClipboardList, "Tasks"],
+    ["packages", FolderKanban, "Work packages"],
     ["people", Users, "Employees"],
     ["leave", CalendarDays, "Leave"],
     ["attendance", Clock3, "Attendance"],
     ["timesheets", Clock3, "Timesheets"],
   ],
 };
-const editPages = {projects:"projects",tasks:"tasks",people:"workers",attendance:"workforce",leave:"leave",inventory:"warehouse",transfers:"warehouse",projectStock:"inventory",projectOrders:"procurement",timesheets:"workforce"} as const;
+const editPages = {packages:"work-packages",projects:"projects",tasks:"tasks",people:"workers",attendance:"workforce",leave:"leave",inventory:"warehouse",transfers:"warehouse",projectStock:"inventory",projectOrders:"procurement",timesheets:"workforce"} as const;
 sections["Linked system · read only"] = Object.values(sections).flat()
   .filter(([key])=>Object.hasOwn(editPages,key))
   .map(([key,icon,label])=>["archive_"+key,icon,"Linked · "+label]);
