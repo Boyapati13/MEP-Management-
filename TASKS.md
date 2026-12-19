@@ -115,6 +115,7 @@ New business modules are on hold. FieldHub provides the interface and session. T
 ## 2026-12-19 · FieldHub Community 18 port
 
 - [x] Added mep_suite and six custom addons, migration CLI, local PDF assets and operating instructions under custom_addons. Target Odoo Community 18.0 at 270ca7910a473bba2769a0ae1916f7eae42d4096. Existing TypeScript runtime remains unchanged.
+- [x] Scope confidential XLSX reports to permitted companies, enforce parent access for direct linked-attachment downloads and escape formula-like spreadsheet text. Schema-preserving upgrade; isolated Odoo 18 regression tests passed 6 post-test methods with 0 failures and 0 errors. Existing company assignments and attachment records are retained.
 - [x] Disposable PostgreSQL clean install and upgrade tests each passed 8/8. Verified XML-RPC sample import and identical replay, mobile sign-in, read, publication, edit withdrawal, snag creation and logout. Chromium saved a marked PDF sheet through OWL.
 - [ ] Reconcile all legacy fields, stage rules, AI features and Capacitor endpoints against the TypeScript service. Test Gemini with approved credentials and device builds with MFA. Expand first-sheet markup to multipage editing.
 - [ ] Audit native screens and branding, each role/action pair, company boundaries, inherited access, private file access and concurrent period locking. Review practical payroll rules and accounting integration. ORM ir.rule is distinct from database RLS.

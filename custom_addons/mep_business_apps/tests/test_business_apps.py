@@ -3,7 +3,7 @@ import io
 from datetime import datetime
 
 from odoo import Command, fields
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, MissingError, ValidationError
 from odoo.tests import TransactionCase, tagged
 
 
@@ -224,3 +224,161 @@ class TestFieldHubBusinessApps(TransactionCase):
         book = load_workbook(io.BytesIO(content), data_only=False)
         self.assertEqual(book.active["A2"].value, "Transfer")
         self.assertEqual(workbook.file_name, "Warehouse_report.xlsx")
+
+    def test_workbook_company_access_and_formula_injection(self):
+        company_a = self.env.company
+        company_b = self.env["res.company"].create({"name": "Business Apps Company B"})
+        admin_group = self.env.ref("mep_core.group_Admin")
+        stock_group = self.env.ref("stock.group_stock_user")
+
+        def make_admin(name, login, companies):
+            return self.env["res.users"].create(
+                {
+                    "name": name,
+                    "login": login,
+                    "company_id": companies[0].id,
+                    "company_ids": [Command.set([company.id for company in companies])],
+                    "groups_id": [
+                        Command.set(
+                            [
+                                self.env.ref("base.group_user").id,
+                                admin_group.id,
+                                stock_group.id,
+                            ]
+                        )
+                    ],
+                }
+            )
+
+        user_a = make_admin("Company A Admin", "workbook_company_a", [company_a])
+        user_b = make_admin("Company B Admin", "workbook_company_b", [company_b])
+        multi_company_admin = make_admin(
+            "Multi-company Admin", "workbook_multi_company", [company_a, company_b]
+        )
+        employee = self.env["res.users"].create(
+            {
+                "name": "Ordinary employee",
+                "login": "workbook_employee",
+                "company_id": company_a.id,
+                "company_ids": [Command.set([company_a.id])],
+                "groups_id": [Command.set([self.env.ref("mep_core.group_Worker").id])],
+            }
+        )
+
+        def assert_denied(operation):
+            try:
+                operation()
+            except (AccessError, MissingError):
+                return
+            self.fail("An unauthorised report or attachment access was allowed.")
+
+        workbook_a = (
+            self.env["mep.workbook"]
+            .with_user(user_a)
+            .with_context(allowed_company_ids=[company_a.id])
+            .create(
+                {
+                    "name": "=HYPERLINK(\"https://example.invalid\",\"report\")",
+                    "source": "stock_movements",
+                    "company_id": company_a.id,
+                    "date_start": fields.Date.today(),
+                    "date_end": fields.Date.today(),
+                }
+            )
+        )
+        workbook_a.action_generate()
+        workbook_b = (
+            self.env["mep.workbook"]
+            .with_user(user_b)
+            .with_context(allowed_company_ids=[company_b.id])
+            .create(
+                {
+                    "name": "Company B report",
+                    "source": "stock_movements",
+                    "company_id": company_b.id,
+                    "date_start": fields.Date.today(),
+                    "date_end": fields.Date.today(),
+                }
+            )
+        )
+        workbook_b.action_generate()
+
+        workbook_model_a = self.env["mep.workbook"].with_user(user_a)
+        self.assertEqual(workbook_model_a.search([("id", "=", workbook_a.id)]).ids, workbook_a.ids)
+        self.assertFalse(workbook_model_a.search([("id", "=", workbook_b.id)]))
+        with self.assertRaises(AccessError):
+            workbook_model_a.with_context(
+                allowed_company_ids=[company_a.id]
+            ).create(
+                {
+                    "name": "Forbidden Company B report",
+                    "source": "stock_movements",
+                    "company_id": company_b.id,
+                    "date_start": fields.Date.today(),
+                    "date_end": fields.Date.today(),
+                }
+            )
+        self.assertTrue(
+            self.env["ir.binary"]
+            .with_user(user_a)
+            ._find_record(res_model="mep.workbook", res_id=workbook_a.id, field="file_data")
+        )
+        assert_denied(lambda: workbook_b.with_user(user_a).read(["name", "file_data"]))
+        assert_denied(
+            lambda: self.env["ir.binary"].with_user(user_a)._find_record(
+                res_model="mep.workbook", res_id=workbook_b.id, field="file_data"
+            )
+        )
+
+        attachment = self.env["ir.attachment"].sudo().search(
+            [
+                ("res_model", "=", "mep.workbook"),
+                ("res_id", "=", workbook_b.id),
+                ("res_field", "=", "file_data"),
+            ],
+            limit=1,
+        )
+        self.assertTrue(attachment)
+        assert_denied(
+            lambda: self.env["ir.binary"].with_user(user_a)._find_record(
+                res_model="ir.attachment", res_id=attachment.id, field="raw"
+            )
+        )
+        self.assertTrue(
+            self.env["ir.binary"]
+            .with_user(multi_company_admin)
+            ._find_record(res_model="mep.workbook", res_id=workbook_b.id, field="file_data")
+        )
+        self.assertFalse(
+            self.env["mep.workbook"]
+            .with_user(multi_company_admin)
+            .with_context(allowed_company_ids=[company_a.id])
+            .search([("id", "=", workbook_b.id)])
+        )
+        self.assertTrue(
+            self.env["ir.binary"]
+            .with_user(user_b)
+            ._find_record(res_model="ir.attachment", res_id=attachment.id, field="raw")
+        )
+        assert_denied(
+            lambda: self.env["ir.binary"].with_user(employee)._find_record(
+                res_model="mep.workbook", res_id=workbook_a.id, field="file_data"
+            )
+        )
+        assert_denied(
+            lambda: self.env["ir.binary"].with_user(employee)._find_record(
+                res_model="ir.attachment", res_id=attachment.id, field="raw"
+            )
+        )
+        with self.assertRaises(AccessError):
+            workbook_b.with_user(user_a).with_context(
+                allowed_company_ids=[company_b.id]
+            ).read(["name"])
+
+        from openpyxl import load_workbook
+
+        generated = load_workbook(
+            io.BytesIO(base64.b64decode(workbook_a.file_data)), data_only=False
+        )
+        self.assertEqual(generated.active["A1"].data_type, "s")
+        self.assertTrue(generated.active["A1"].value.startswith("'="))

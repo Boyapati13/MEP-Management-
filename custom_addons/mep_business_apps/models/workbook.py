@@ -40,16 +40,56 @@ class Workbook(models.Model):
         if not self.env.user.has_group("mep_core.group_Admin"):
             raise AccessError("Only FieldHub administrators can export business reports.")
 
+    def _check_company_access(self, operation="read"):
+        self.check_access(operation)
+        allowed_company_ids = set(self.env.companies.ids)
+        company_values = super(Workbook, self).read(["company_id"])
+        if any(
+            not values["company_id"]
+            or values["company_id"][0] not in allowed_company_ids
+            for values in company_values
+        ):
+            raise AccessError("You cannot access reports outside your allowed companies.")
+
     @api.model_create_multi
     def create(self, vals_list):
         self._require_report_access()
-        return super().create(vals_list)
+        allowed_company_ids = set(self.env.companies.ids)
+        values_list = []
+        for values in vals_list:
+            values = dict(values)
+            company_id = values.get("company_id") or self.env.company.id
+            if company_id not in allowed_company_ids:
+                raise AccessError("You cannot create reports outside your allowed companies.")
+            values["company_id"] = company_id
+            values_list.append(values)
+        return super().create(values_list)
+
+    def read(self, fields=None, load="_classic_read"):
+        if self:
+            self._check_company_access("read")
+        return super().read(fields=fields, load=load)
 
     def write(self, vals):
         self._require_report_access()
+        if self:
+            self._check_company_access("write")
         if "file_data" in vals or "generated_at" in vals:
             raise ValidationError("Use Generate XLSX to replace report output.")
+        if "company_id" in vals and vals["company_id"] not in self.env.companies.ids:
+            raise AccessError("You cannot move reports outside your allowed companies.")
         return super().write(vals)
+
+    def unlink(self):
+        if self:
+            self._check_company_access("unlink")
+        return super().unlink()
+
+    @staticmethod
+    def _safe_spreadsheet_value(value):
+        if isinstance(value, str) and value.lstrip(" \t\r\n\v\f\x00")[:1] in "=+-@":
+            return "'" + value
+        return value
 
     def _project_rows(self):
         line_model = self.env["account.analytic.line"]
@@ -131,6 +171,7 @@ class Workbook(models.Model):
 
     def action_generate(self):
         self.ensure_one()
+        self._check_company_access("read")
         self._require_report_access()
         from openpyxl import Workbook as XlsxWorkbook
         from openpyxl.styles import Font, PatternFill
@@ -156,13 +197,13 @@ class Workbook(models.Model):
         workbook = XlsxWorkbook()
         sheet = workbook.active
         sheet.title = "FieldHub"
-        sheet.append([self.name])
+        sheet.append([self._safe_spreadsheet_value(self.name)])
         sheet.append(headings)
         for cell in sheet[2]:
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = PatternFill("solid", fgColor="244062")
         for row in row_method():
-            sheet.append(row)
+            sheet.append([self._safe_spreadsheet_value(value) for value in row])
         if total_column and sheet.max_row > 2:
             column = chr(ord("A") + total_column - 1)
             sheet.append([""] * (total_column - 1) + ["Total"])
