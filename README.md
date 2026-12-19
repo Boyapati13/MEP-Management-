@@ -348,7 +348,7 @@ These are worth addressing before any production/internet-facing deployment. Ear
 - **In-app notifications.** New `notifications` table plus a generic hook in the shared `PUT /api/:table/:id` handler: whenever a record's status changes to something "decision-worthy" (Approved, Rejected, Answered, Completed, Closed, Rectified, Certified), the record's creator (looked up via the existing `record_owners` table - no new per-table columns needed) gets a notification, unless they made the change themselves. Also fires when a record's `assigned_to` changes. Surfaced via a bell icon with an unread-count badge, polling every 45 seconds, plus `GET /api/notifications`, `PUT /api/notifications/:id/read`, and `PUT /api/notifications/read-all`.
 
 **Fixed this round (visual/UX audit, done via actual screenshots - see below):**
-- Removed leftover hardcoded "DLI / OPERATIONS PLATFORM" placeholder branding from the login screen.
+- Removed legacy operations-platform placeholder branding from the login screen.
 - Fixed the notification bell (added last round) rendering as a bare, unstyled text link - replaced with a real SVG icon in a proper button, fixed `.user-chip`'s layout (wasn't actually `flex`, so `margin-left:auto` was silently doing nothing), and fixed the dropdown's position (first guess overlapped the sidebar header).
 - Added a proper empty-state treatment (bordered panel, message, call-to-action button) to the shared table renderer used by most modules, plus the Dashboard and Projects views. Previously these just showed a sparse line of text above a large empty void.
 - Found and fixed `renderProjects` rendering a bare `<table>` with zero empty-state handling at all - worse than every other view.

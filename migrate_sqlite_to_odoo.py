@@ -57,7 +57,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", type=Path)
     parser.add_argument(
-        "--source", required=True, help="Stable source identifier, e.g. dli"
+        "--source", required=True, help="Stable source identifier, e.g. fieldhub-legacy"
     )
     parser.add_argument(
         "--namespace-logins",

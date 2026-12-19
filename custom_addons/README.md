@@ -8,19 +8,18 @@ Architecture decision before implementation, December 2026. Target upstream 270c
 * mep_workforce adds site verification and period controls to native attendance.
 * mep_ai_brain keeps engineering references local and adds explicitly invoked Gemini requests.
 * mep_mobile_bridge adapts selected FieldHub requests to ORM calls under the authenticated identity.
-* mep_suite installs the six components together.
+* mep_suite installs the six components together. The OCA knowledge repository provides `document_page`/`document_knowledge`; the Odoo Enterprise-only module named `knowledge` is not used.
 
 Odoo ir.rule filters ORM queries, including generated SQL. It does not configure PostgreSQL row-level security. Never grant app users database credentials. Restrict native project administration and user provisioning to trusted administrators.
 
 ## Install on a disposable instance first
 
-This is a parallel Odoo 18 Community port. Install only on version 18. The archive includes the custom addons and tools. Supply Odoo Community and PostgreSQL separately. Use the same Python environment as odoo-bin. Install upstream requirements first, then run these commands from the extracted directory with ODOO_HOME, ODOO_CONF and ODOO_DB set. Use an unprivileged PostgreSQL owner and a private configuration file with database settings and a random master password.
+This is a parallel Odoo 18 Community port. Install only on version 18. Run `scripts/pull_full_stack.sh` on Linux/macOS or `scripts/pull_full_stack.ps1` on Windows to check out the shallow `18.0` upstream branches and install their Python requirements into `runtime/venv`. Keep these runtime checkouts and data outside Git. Set `ODOO_HOME` to `runtime/odoo`, `ODOO_PYTHON` to `runtime/venv/bin/python` (or `runtime/venv/Scripts/python.exe` on Windows), and set ODOO_CONF and ODOO_DB. Use an unprivileged PostgreSQL owner and a private configuration file with database settings and a random master password.
 
 ```bash
-python -m pip install openpyxl python-docx
-addons="$ODOO_HOME/addons,$PWD/custom_addons"
-python "$ODOO_HOME/odoo-bin" -c "$ODOO_CONF" -d "$ODOO_DB" --addons-path="$addons" --without-demo=all -i mep_suite --stop-after-init
-python "$ODOO_HOME/odoo-bin" -c "$ODOO_CONF" -d "$ODOO_DB" --addons-path="$addons" --http-interface=127.0.0.1
+addons="$ODOO_HOME/addons,$PWD/oca_addons/sign,$PWD/oca_addons/account-financial-reporting,$PWD/oca_addons/reporting-engine,$PWD/oca_addons/server-ux,$PWD/oca_addons/helpdesk,$PWD/oca_addons/knowledge,$PWD/oca_addons/server-tools,$PWD/custom_addons"
+"$ODOO_PYTHON" "$ODOO_HOME/odoo-bin" -c "$ODOO_CONF" -d "$ODOO_DB" --addons-path="$addons" --without-demo=all -i mep_suite --stop-after-init
+"$ODOO_PYTHON" "$ODOO_HOME/odoo-bin" -c "$ODOO_CONF" -d "$ODOO_DB" --addons-path="$addons" --http-interface=127.0.0.1
 ```
 
 Set the base administrator password before exposing any network interface. In Settings → Users give the migration operator Settings and FieldHub Admin. Give each other user exactly one FieldHub role and the appropriate internal or portal user type. Review inherited native groups before granting access to Sales, Purchase or Attendance. FieldHub does not take away existing native permissions. Only enable the intended company. Create a project with an explicit company, assign FieldHub members and restrict native project visibility. Projects without members retain native project access rules. Client, Consultant and Subcontractor are deliberately read-only on the published registers. SiteSupervisor and Worker are included alongside the requested nine roles. Review the ACL CSVs and global rules in each security directory before onboarding users. Portal access is at /my/fieldhub.
@@ -34,15 +33,15 @@ Set the base administrator password before exposing any network interface. In Se
 5. The receipt stores the source digest and ID mappings. An identical replay is skipped. Changed data under the same ID is rejected. To roll back, stop the target and restore the matching pre-import database and filestore together, then resume the legacy service. Never retry under a new ID in the same populated database.
 
 ```bash
-python migrate_sqlite_to_odoo.py mep_pm.db --source dli --namespace-logins
-python migrate_sqlite_to_odoo.py mep_pm.db --source dli --namespace-logins --apply
+python migrate_sqlite_to_odoo.py mep_pm.db --source fieldhub-legacy --namespace-logins
+python migrate_sqlite_to_odoo.py mep_pm.db --source fieldhub-legacy --namespace-logins --apply
 ```
 
 ## Operating notes
 
 - Use the BOQ importer with UTF-8 CSV or the active XLSX sheet, maximum 8 MB and 10,000 rows. Start with item_number,description,unit,tender_quantity,tender_rate. A variation must pass review and approval and have a confirmed linked purchase order before advancing to PO. Paid is a workflow state only. It does not post payments.
 - Save a PDF in Documents first. Open the saved file, draw and save the marked first sheet separately. Replacing the source clears that sheet. Any edit withdraws publication. Use a separate portal account to verify visibility.
-- Assign an active employee to a site and link the employee to the login. GPS relies on device-provided coordinates. Close open shifts before locking a UTC period. Locking applies to site-linked attendance and is permanent through the UI. Extra hours over eight per shift are indicative. Keep Talexio for payroll.
+- Assign an active employee to a site and link the employee to the login. GPS relies on device-provided coordinates. Close open shifts before approving a payroll period. Payroll uses verified site attendance, approved paid leave, employee compensation profiles and configured accounting accounts. Review jurisdiction-specific statutory profiles before use; no statutory rates are preconfigured.
 - Engineering references and planning work locally. Review extracted text and select candidates before creating tasks. Scans require preprocessing. For optional remote requests install google-genai in a compatible environment and set GEMINI_API_KEY and optionally GEMINI_MODEL. Leave the key absent until outbound project data has been authorised. Review model suggestions with a qualified engineer.
 - The backend title, login, favicon, promotion footer and selected portal surfaces use FieldHub. Review other native screens, reports, mail templates and upsell prompts before distribution.
 

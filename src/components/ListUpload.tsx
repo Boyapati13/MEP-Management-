@@ -21,7 +21,7 @@ export function ListUpload({projectId,siteStock=false,onDone}:{projectId?:string
   }
   return <details className="store-box">
     <summary className="cursor-pointer font-semibold">Bulk upload · {people?'Employees':siteStock?'Site inventory':'Warehouse stock'}</summary>
-    {people&&<p>Talexio reports can use Employee Code, Full Name, Job Title, Mobile Number and Work Email. Exclude bank, tax and salary fields.</p>}
+    {people&&<p>Employee roster files can use Employee Code, Full Name, Job Title, Mobile Number and Work Email. Exclude bank, tax and salary fields.</p>}
     <div className="store-row mt-3">
       <a className="underline" download={people?'employees.csv':siteStock?'site-stock.csv':'warehouse.csv'} href={'data:text/csv;charset=utf-8,'+encodeURIComponent(header+'\r\n')}>CSV template</a>
       <label className="store-btn">Choose Excel or CSV<input hidden type="file" accept=".xlsx,.csv,.tsv" disabled={busy}

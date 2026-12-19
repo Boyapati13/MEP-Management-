@@ -1,4 +1,3 @@
-from datetime import datetime, time
 from math import asin, cos, radians, sin, sqrt
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
@@ -35,52 +34,6 @@ class Site(models.Model):
         return 12742000 * asin(sqrt(min(1, h)))
 
 
-class Period(models.Model):
-    _name = "mep.period"
-    _inherit = "mep.scoped"
-    _description = "Payroll period (UTC)"
-
-    start = fields.Date(required=True)
-    end = fields.Date(required=True)
-    locked = fields.Boolean(default=False, readonly=True, copy=False)
-    _sql_constraints = [("dates", 'CHECK (start <= "end")', "Check payroll dates.")]
-
-    @api.model_create_multi
-    def create(self, vals_list):
-        return super().create([dict(vals, locked=False) for vals in vals_list])
-
-    def action_lock(self):
-        self.ensure_one()
-        self.check_access("write")
-        self.env.cr.execute(
-            "SELECT id FROM project_project WHERE id=%s FOR UPDATE",
-            [self.project_id.id],
-        )
-        if (
-            self.env["hr.attendance"]
-            .sudo()
-            .search_count(
-                [
-                    ("mep_site_id.project_id", "=", self.project_id.id),
-                    ("check_in", "<=", datetime.combine(self.end, time.max)),
-                    ("check_out", "=", False),
-                ]
-            )
-        ):
-            raise ValidationError("Close open attendance first.")
-        return super().write({"locked": True})
-
-    def write(self, vals):
-        if "locked" in vals or any(self.mapped("locked")):
-            raise ValidationError("Locked period or invalid lock change.")
-        return super().write(vals)
-
-    @api.ondelete(at_uninstall=False)
-    def _protect(self):
-        if any(self.mapped("locked")):
-            raise ValidationError("Locked periods cannot be deleted.")
-
-
 class Attendance(models.Model):
     _inherit = "hr.attendance"
 
@@ -98,14 +51,13 @@ class Attendance(models.Model):
 
     def _check_period(self):
         for row in self.filtered("mep_site_id"):
-            project = row.mep_site_id.project_id.id
-            self.env.cr.execute(
-                "SELECT id FROM project_project WHERE id=%s FOR UPDATE", [project]
-            )
             domain = [
-                ("project_id", "=", project),
+                ("company_id", "=", row.employee_id.company_id.id),
                 ("locked", "=", True),
                 ("end", ">=", row.check_in.date()),
+                "|",
+                ("project_id", "=", False),
+                ("project_id", "=", row.mep_site_id.project_id.id),
             ]
             if row.check_out:
                 domain.append(("start", "<=", row.check_out.date()))

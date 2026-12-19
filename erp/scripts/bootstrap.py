@@ -30,5 +30,6 @@ admin.write({"login": login, "password": secret, "tz": "Europe/Malta", "lang": "
 if company.chart_template != "mt" or company.currency_id != eur:
     raise ValueError("Company setup failed")
 params.set_str("orbit.initialized", "1")
+params.set_str("report.url", "http://127.0.0.1:8069")
 env.cr.commit()
 print("Orbit initialized", company.chart_template, company.currency_id.name)

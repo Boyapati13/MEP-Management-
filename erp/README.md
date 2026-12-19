@@ -4,7 +4,7 @@
 
 Sign in to FieldHub. Company administrators see totals on the main dashboard across their company projects. Select a total to open its register. Dashboard returns to the site overview. In Business ERP, choose Pipeline for sales analysis or Accounting and payroll for built-in postings. Private accounts only see their own commercial totals.
 
-Both configurations read the same FieldHub operational records. Select the current project in the sidebar before managing its schedule or stock. For time entry choose Timesheets, New time entry, the employee, date and hours. Save creates one pending FieldHub workforce allocation. Repeated identical submissions and totals above 24 hours per employee per day are rejected. Talexio remains the payroll system.
+Both configurations read the same FieldHub operational records. Select the current project in the sidebar before managing its schedule or stock. For time entry choose Timesheets, New time entry, the employee, date and hours. Save creates one pending FieldHub workforce allocation. Repeated identical submissions and totals above 24 hours per employee per day are rejected. Payroll is managed in the native MEP Workforce module.
 
 POST `/api/erp/work` with `{"action":"summary"}` returns authorised full counts. The read and Excel actions show the latest 200 per register. In connected mode update the private bridge together with the FieldHub server. Linked system registers are read-only, excluded from combined search and totals, and exportable under the corresponding `archive_` key. Project orders and project bills are project records. Reconcile them against supplier RFQs and vendor bills before posting. No automatic migration, stock combination or matching by name takes place.
 
@@ -83,12 +83,12 @@ Open Commercial → Business ERP → Overview with a company-linked administrato
 
 - **Accounts** posts draft EUR invoices and bills to a fixed internal journal. Enter a unique bank reference to record a payment already made, including a partial payment. The trial balance covers this journal only. It excludes historical opening balances and other FieldHub ledgers.
 - **Manufacturing** takes a unique batch reference, an existing finished SKU and total quantities of existing component SKUs. The posting consumes available stock and receives the output at component cost. The receipt updates the weighted unit cost. Enter quantities in each SKU’s own unit. Labour and overhead are excluded.
-- **Payroll** accepts regular and overtime hours and rates, other earnings, tax withheld and employee and employer contributions in EUR. Use reviewed Talexio values. Check the preview and post once per employee per calendar month. The posting creates internal liabilities only.
+- **Payroll** accepts regular and overtime hours and rates, other earnings, tax withheld and employee and employer contributions in EUR. Review configured employee rates and statutory profiles before approval. The MEP Workforce batch creates payslips, project labour costs and a balanced journal entry.
 - **Journal** shows the last 200 postings. Expand a payroll entry to download its confidential Excel breakdown. It is not a statutory payslip.
 
 POST /api/erp/postings accepts an authenticated JSON request with action read, preview, payroll, production, post or settle. Writes require confirmed=true. Payroll also requires the serialized preview. The server derives company and operator from the session. Journal amounts are integer cents. Posting tables are created additively on native startup. Test with python tests/erp_integration.py after building. Set ERP_CHROME to run the browser checks as well.
 
-## FieldHub Operations on Community 20
+## FieldHub Operations on Community 18
 
 The private engine installs the FieldHub Operations add-on and its dependencies on a fresh database. An existing engine requires the explicit upgrade above. The update adds product links and company tags for new surveys and campaigns. Existing untagged campaigns and surveys require manual ownership review before they can appear. Check the pinned version and run the update first on a disposable restore. Installing an add-on does not expose its full interface. Website publication, sending campaigns, charging cards and POS checkout are outside the FieldHub bridge.
 
@@ -122,12 +122,12 @@ The manifest inventory in legal/addons.csv covers the pinned source and the loca
 
 ## Duplicate prevention and upgrade checks
 
-Upgrade the private engine with the documented upgrade command **before** switching FieldHub to this build. The bridge version 20.0.1.2.0 adds a private creation-key table. Include this table with the rest of the PostgreSQL database when restoring. Never clear it to retry a submission. Native mode creates its identity registry and backfills existing source records on startup. If historical records collide, all originals stay in the database with a single reserved identity per scope. Review conflicts against original documents before deciding on corrections.
+Upgrade the private engine with the documented upgrade command **before** switching FieldHub to this build. The bridge version 18.0.1.2.0 adds a private creation-key table. Include this table with the rest of the PostgreSQL database when restoring. Never clear it to retry a submission. Native mode creates its identity registry and backfills existing source records on startup. If historical records collide, all originals stay in the database with a single reserved identity per scope. Review conflicts against original documents before deciding on corrections.
 
 - Enter the supplier invoice number or another stable business reference on orders, bills, quotations and invoices. Reuse it after a timeout. Matching references are checked within the document type and partner, even when amounts differ. Without a reference, matching line details on the same server date are treated as a repeat. Distinguish genuine repeat orders with different references. A conflict returns HTTP 409. Review saved records before trying again.
 - The private engine's reservation table protects new FieldHub submissions. It does not reconstruct every old transaction or protect edits made directly in other software. Certain historical contacts, products and referenced documents are checked separately. Do not post the same purchase to both the project books and the ERP.
 - A crew movement reference identifies an issue or return for an item. The form generates one per opening. Keep this value on retries. Older clients that omit the reference cannot reliably identify independent retries. Crew returns are limited by the outstanding quantity across all crews for that item. Project-to-warehouse returns still require the original signed delivery.
-- Closing payroll writes the labour cost in the same transaction. Reconcile any overlapping old periods before attempting to lock another one. The native monthly journal and Talexio are separate from the project cost entry.
+- Closing payroll writes the labour cost in the same transaction. Reconcile any overlapping old periods before attempting to approve another one. The batch links the payroll journal and project cost entries.
 
 ## Consolidation candidate 1.6.2
 

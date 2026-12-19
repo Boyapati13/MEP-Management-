@@ -12,4 +12,6 @@ access_mep_instruction_Subcontractor,mep_instruction_Subcontractor,model_mep_ins
 access_mep_instruction_Worker,mep_instruction_Worker,model_mep_instruction,mep_core.group_Worker,1,1,0,0
 access_mep_instruction_SiteSupervisor,mep_instruction_SiteSupervisor,model_mep_instruction,mep_core.group_SiteSupervisor,1,1,0,0
 access_mep_period_Admin,mep_period_Admin,model_mep_period,mep_core.group_Admin,1,1,1,1
-access_mep_period_CommercialManager,mep_period_CommercialManager,model_mep_period,mep_core.group_CommercialManager,1,1,1,0
+access_mep_period_Worker,mep_period_Worker,model_mep_period,mep_core.group_Worker,1,0,0,0
+access_mep_payslip_Admin,mep_payslip_Admin,model_mep_payslip,mep_core.group_Admin,1,1,1,1
+access_mep_payslip_Worker,mep_payslip_Worker,model_mep_payslip,mep_core.group_Worker,1,0,0,0

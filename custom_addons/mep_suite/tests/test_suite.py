@@ -134,12 +134,113 @@ class TestFieldHub(TransactionCase):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self.env["hr.attendance"].create(dict(vals, mep_latitude=37.1))
         row = self.env["hr.attendance"].create(vals)
+        employee.mep_hourly_rate = 10
+        plan = self.env["account.analytic.plan"].create(
+            {"name": "FieldHub payroll test"}
+        )
+        analytic = self.env["account.analytic.account"].create(
+            {
+                "name": "Site payroll test",
+                "plan_id": plan.id,
+                "company_id": self.env.company.id,
+            }
+        )
+        self.project.account_id = analytic
+        expense = self.env["account.account"].create(
+            {
+                "name": "Payroll wages test",
+                "code": "FH6000",
+                "account_type": "expense",
+                "company_ids": [Command.set([self.env.company.id])],
+            }
+        )
+        payable = self.env["account.account"].create(
+            {
+                "name": "Payroll payable test",
+                "code": "FH2100",
+                "account_type": "liability_current",
+                "company_ids": [Command.set([self.env.company.id])],
+            }
+        )
+        journal = self.env["account.journal"].create(
+            {
+                "name": "Payroll test",
+                "code": "FHPAY",
+                "type": "general",
+                "company_id": self.env.company.id,
+            }
+        )
         period = self.make(
-            "mep.period", locked=True, start="2026-01-01", end="2026-01-31"
+            "mep.period",
+            locked=True,
+            start="2026-01-01",
+            end="2026-01-31",
+            journal_id=journal.id,
+            wage_expense_account_id=expense.id,
+            salary_payable_account_id=payable.id,
+        )
+        self.assertEqual(row.worked_hours, 9)
+        self.assertEqual(employee.mep_hourly_rate, 10)
+        self.env["hr.employee"].create(
+            {
+                "name": "Payroll peer",
+                "company_id": self.env.company.id,
+                "mep_pay_structure": "monthly",
+                "mep_monthly_salary": 500,
+            }
+        )
+        self.assertEqual(
+            period._make_payslip(
+                employee, period._period_attendance(), self.env["hr.leave"]
+            )["gross"],
+            95,
         )
         self.assertFalse(period.locked)
         period.action_lock()
         self.assertTrue(period.locked)
+        self.assertEqual(period.state, "approved")
+        self.assertEqual(len(period.payslip_ids), 2)
+        payslip = period.payslip_ids.filtered(
+            lambda record: record.employee_id == employee
+        )
+        self.assertEqual(len(payslip), 1)
+        self.assertEqual(payslip.gross, 95)
+        self.assertEqual(payslip.net, 95)
+        self.assertEqual(payslip.move_id.state, "posted")
+        self.assertEqual(sum(payslip.move_id.line_ids.mapped("debit")), 595)
+        self.assertEqual(sum(payslip.move_id.line_ids.mapped("credit")), 595)
+        self.assertEqual(sum(payslip.analytic_line_ids.mapped("amount")), 95)
+        report_html, _ = self.env["ir.actions.report"]._render_qweb_html(
+            "mep_workforce.report_mep_payslip", payslip.ids
+        )
+        if isinstance(report_html, bytes):
+            report_html = report_html.decode()
+        self.assertIn("Employee Payslip", report_html)
+        worker_user = (
+            self.env["res.users"]
+            .with_context(no_reset_password=True)
+            .create(
+                {
+                    "name": "Payroll worker",
+                    "login": "payroll_worker",
+                    "groups_id": [
+                        Command.set([self.env.ref("mep_core.group_Worker").id])
+                    ],
+                }
+            )
+        )
+        employee.user_id = worker_user
+        worker_slips = self.env["mep.payslip"].with_user(worker_user).search(
+            [("id", "=", payslip.id)]
+        )
+        self.assertEqual(worker_slips.ids, payslip.ids)
+        self.assertEqual(
+            self.env["mep.period"]
+            .with_user(worker_user)
+            .search([("id", "=", period.id)])
+            .ids,
+            period.ids,
+        )
         with self.assertRaises(ValidationError):
             row.write({"check_out": False})
         with self.assertRaises(ValidationError):
