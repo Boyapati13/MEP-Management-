@@ -92,7 +92,7 @@ export const api = {
   post: <T>(path: string, body: any) => request<T>('POST', path, body),
   put: <T>(path: string, body: any) => request<T>('PUT', path, body),
   patch: <T>(path: string, body?: any) => request<T>('PATCH', path, body),
-  delete: <T>(path: string) => request<T>('DELETE', path),
+  delete: <T>(path: string, body?: unknown) => request<T>('DELETE', path, body),
 };
 
 // Auth
