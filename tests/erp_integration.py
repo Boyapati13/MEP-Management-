@@ -20,7 +20,7 @@ native = not binding
 def call(path, body, token="", status=200):
     req = urllib.request.Request(
         base + "/api/" + path,
-        data=json.dumps(body).encode(),
+        data=json.dumps(body).encode() if body is not None else None,
         headers={
             "Content-Type": "application/json",
             "Authorization": "Bearer " + token,
@@ -202,20 +202,12 @@ with tempfile.TemporaryDirectory() as temp:
             call("projects/" + pid + "/companies", {"company_id": org}, admin)
             project = work("projects", data)["id"]
             assert project == work("projects", data)["id"]
-            task = work("tasks", {"name": "Air balancing", "project": str(project)})[
-                "id"
-            ]
             work("tasks", {"name": "Air balancing", "project": project}, 409)
             views = work("read")["views"]
-            assert any(
-                p["id"] == project and p["name"] == "Valletta HVAC"
-                for p in views["projects"]
-            )
-            assert any(
-                t["id"] == task and t["project_id"][0] == project
-                for t in views["tasks"]
-            )
-            print("PASS account, role, company, project link, repeat and task")
+            assert any(r["id"] == project for r in views["archive_projects"])
+            assert [r["name"] for r in views["projects"]] == ["Valletta HVAC"]
+            assert work("excel", dict(view="archive_projects"))["file"].startswith("UEs")
+            print("PASS project linked once, reference export and duplicate route blocked")
             if os.getenv("FIELDHUB_TEST_OPERATIONS"):
                 extra = set(
                     "warehouses lots reorder scrap landed agreements boms centres workorders equipment maintenance repairs fleet services departments jobs applicants journals entries payments creditnotes pos sessions stores websites weborders events campaigns surveys".split()
@@ -272,14 +264,10 @@ with tempfile.TemporaryDirectory() as temp:
 
                 dept = add("departments", name="Service " + suffix)
                 add("jobs", name="Fitter " + suffix, department=dept)
-                emp = add("people", name="Installer " + suffix, department=dept)
-                hours = dict(
-                    name="Testing", project=project, employee=emp, date="2026-12-01"
-                )
-                work("timesheets", dict(hours, hours=25), 422)
-                logged = add("timesheets", **hours, hours=2.5)
-                work("timesheets", dict(hours, hours="2.50"), 409)
                 work("people", dict(name="Installer " + suffix, department=dept), 409)
+                work("timesheets", dict(hours=2.5, project=project), 409)
+                call("warehouse/receive", dict(id=ids[0], quantity=10, reference="REC-"+suffix), admin)
+                assert next(r for r in work("read")["views"]["inventory"] if r["sku"]=="WH_"+ids[0])["available"] == 110
                 asset = add("equipment", name="Tester " + suffix, serial=suffix)
                 ticket = add("maintenance", name="Calibrate", equipment=asset)
                 add("surveys", name="Handover " + suffix)
@@ -294,10 +282,6 @@ with tempfile.TemporaryDirectory() as temp:
                 work("manufacturing", dict(product=part, qty=1, bom=recipe), 422)
                 order_id = add("manufacturing", product=output, qty=3, bom=recipe)
                 refreshed = work("read")["views"]
-                assert any(
-                    r["id"] == logged and r["unit_amount"] == 2.5
-                    for r in refreshed["timesheets"]
-                )
                 assert any(
                     r["id"] == ticket and r["equipment_id"][0] == asset
                     for r in refreshed["maintenance"]
@@ -367,7 +351,31 @@ with tempfile.TemporaryDirectory() as temp:
         print(
             "PASS normalized identities and repeated documents, separate references accepted"
         )
+        import sqlite3
+        call("tasks", dict(project_id=pid, title="Air balancing", trade="HVAC",
+                           status="Open", start="2026-12-01", end="2026-12-05", progress=0), admin)
+        with sqlite3.connect(db) as conn:
+            conn.execute("INSERT INTO workers(id,name,company_id,project_id) VALUES('tech','Installer',?,?)", (org,pid))
+        allocation = dict(worker_id="tech",project_id=pid,work_date="2026-12-01",hours=2.5)
+        call("worker_time_allocations", allocation, admin)
+        assert call("worker_time_allocations?project_id="+pid, None, admin)[0]["hours"] == 2.5
+        call("worker_time_allocations", allocation, admin, 409)
+        call("worker_time_allocations", dict(allocation,hours=22), admin, 409)
+        call("worker_time_allocations", dict(allocation,hours=25), admin, 422)
+        if native:
+            call("worker_time_allocations", allocation, other_token, 403)
+            assert not call("worker_time_allocations", None, other_token)
+        counts = work("summary")["counts"]
+        assert counts["customers"] >= 1 and counts["quotes"] >= 1
+        assert counts["tasks"] == counts["people"] == 1
+        assert work("excel", dict(view="inventory"))["file"].startswith("UEs")
+        if native:
+            assert call("erp/work", {"action":"summary"},other_token)["counts"]["tasks"] == 0
+            assert not call("erp/work", {"action":"read"},other_token)["views"]["people"]
         views = work("read")["views"]
+        assert views["tasks"][0]["name"] == "Air balancing"
+        assert views["timesheets"][0]["name"] == "Installer" and views["timesheets"][0]["hours"] == 2.5
+        print("PASS shared project, worker, hours, Excel and dashboard")
         assert any(
             r["id"] == invoice and r["state"] == "draft" and r["amount_total"] == 1321.6
             for r in views["invoices"]
@@ -502,6 +510,12 @@ with tempfile.TemporaryDirectory() as temp:
                 page.locator("#mep-login-password").press("Enter")
                 page.wait_for_timeout(1300)
 
+                page.get_by_role("button", name="Project tasks").click()
+                assert page.get_by_label("ERP module").input_value() == "tasks"
+                page.get_by_text("Air balancing", exact=True).first.wait_for()
+                page.locator(".fh-erp header").get_by_role("button", name="Dashboard").click()
+                page.get_by_role("button", name="Warehouse items").wait_for()
+                print("PASS one login, dashboard to live tasks and back")
                 page.locator("#sidebar-project-select").select_option(pid)
                 page.get_by_text("Commercial", exact=True).first.click()
                 if native:
@@ -578,7 +592,20 @@ with tempfile.TemporaryDirectory() as temp:
                     ).first.wait_for()
                     print("PASS project dispatch and warehouse confirmation in browser")
                 page.get_by_text("Business ERP", exact=True).first.click()
+                menu = page.get_by_label("ERP module")
+                menu.select_option("timesheets")
+                page.get_by_role("button", name="New time entry").click()
+                dialog = page.locator("dialog[open]")
+                dialog.locator("select[name=worker_id]").select_option("tech")
+                dialog.locator("input[name=work_date]").fill("2026-12-02")
+                dialog.locator("input[name=hours]").fill("3.25")
+                dialog.get_by_role("button", name="Save", exact=True).click()
+                dialog.wait_for(state="hidden")
+                page.locator(".fh-erp td").filter(has_text="3.25").first.wait_for()
+                assert work("read")["views"]["timesheets"][0]["hours"] == 3.25
+                print("PASS one workforce time entry through FieldHub")
                 if native:
+                    menu.select_option("postings")
                     panel = page.locator(".posting")
                     panel.get_by_text("Trial balance · EUR").wait_for()
                     with page.expect_download() as downloaded:

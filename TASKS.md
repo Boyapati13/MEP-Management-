@@ -11,7 +11,7 @@
 
 - [x] Commercial → Business ERP in the existing React application. One browser login with a scoped personal credential held by the FieldHub server.
 - [x] Private Community 20 engine, PostgreSQL and Malta demo company. Verify active FieldHub company, mapped administrator, Odoo identity and allowed company. Reject client, wrong company, wrong actor and unassigned project.
-- [x] Link a company project, repeat safely and create an ERP task. The company and FieldHub project ID form the unique key.
+- [x] Link a company project, repeat safely and view FieldHub tasks. The company and FieldHub project ID form the unique key.
 - [x] Create and reload a customer in Chromium, including a narrow viewport. Exercise customer CSV preview and confirmation and quotation Excel download through the API.
 - [x] Opportunity to quotation, manager confirmation, draft invoice and duplicate rejection. Supplier RFQ creation. FieldHub warehouse and drawing regression checks.
 
@@ -71,3 +71,11 @@ See [installation and API notes](erp/README.md) and [real service tests](tests/e
 - [x] Run production build, TypeScript, migration (87), workforce (84), control tower (48), project master (68), lifecycle (66), panel and stock, BOQ generation, native ERP and Community ERP browser and API tests with disposable records.
 - [ ] Reconcile historical records with an authorised company backup before any merge or removal of business data. The migration keeps every old row. External ERP and project books still have separate transaction histories. Unreferenced business entries are harder to distinguish across dates.
 - [ ] Verify cloud service availability, complete CI and production restore rehearsal, validate the Windows and mobile packages, and approve a staged rollout. The hosted readiness endpoint returned 404 during this check. Do not equate development test results with production certification.
+
+## FieldHub 1.6.1 shared dashboard and operational records
+
+- [x] Use the existing FieldHub session and dashboard for administrator company totals, register navigation and return to project work. Retain the sales analysis inside Pipeline and built-in postings under Accounting and payroll.
+- [x] Read projects, tasks, employees, attendance, time, leave, warehouse balances, transfers, project stock, project orders and project bills from FieldHub in both modes. Keep accessible engine counterparts read-only and outside combined search and totals.
+- [x] Test native and Community 20 in Chromium on disposable databases. Verify project links, time entry and duplicate rejection, company scope, Excel, catalogue imports, warehouse issue and return.
+- [ ] Reconcile historical commercial records and supplier documents before switching engines. FieldHub project orders and bills have no automatic link to supplier RFQs or vendor bills. No historic data was migrated.
+- [ ] Validate the production volume, backup and backend health before relying on live business data.

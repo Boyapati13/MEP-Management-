@@ -1,3 +1,4 @@
+import {isShared, sharedViews, sharedExcel, operationalSummary} from "./sharedRegisters";
 import { createHash } from "node:crypto";
 import type { Request } from "express";
 import { db } from "../db/connection";
@@ -126,27 +127,7 @@ function list(scope: string, org: string) {
       ...JSON.parse(String(r.payload)),
     }));
   }
-  if (org) {
-    const query = (sql: string) =>
-      db
-        .prepare(sql + " ORDER BY 1 DESC LIMIT 200")
-        .all(org) as unknown as Row[];
-    views.inventory = query(
-      "SELECT rowid AS id,sku,material,unit,current_stock,min_stock_level,storage_location FROM warehouse_stock WHERE owner=?",
-    );
-    views.people = query(
-      "SELECT rowid AS id,name,employee_id,trade,status FROM workers WHERE company_id=?",
-    );
-    views.projects = query(
-      "SELECT rowid AS id,name,client,status,start_date,end_date FROM projects WHERE id IN (SELECT project_id FROM project_companies WHERE company_id=?)",
-    );
-    views.tasks = query(
-      "SELECT t.rowid AS id,t.title AS name,p.name AS project,t.end AS date_deadline,t.status AS state,t.progress FROM tasks t JOIN projects p ON t.project_id=p.id WHERE p.id IN (SELECT project_id FROM project_companies WHERE company_id=?)",
-    );
-    views.attendance = query(
-      "SELECT a.rowid AS id,a.worker,a.work_date,a.punch_in,a.punch_out,a.status FROM attendance a JOIN users u ON a.user_id=u.id WHERE u.company_id=?",
-    );
-  }
+  Object.assign(views,sharedViews(org));
   return views;
 }
 export async function fieldBusiness(req: Request, action: string, data: Data) {
@@ -154,6 +135,14 @@ export async function fieldBusiness(req: Request, action: string, data: Data) {
     actor = user.user_id,
     org = owner(req);
   const scope = org ? "org/" + org : "personal/" + actor;
+  if(action==="summary"){
+    const counts = {customers:0,quotes:0,...(org ? operationalSummary(org) : {})};
+    for(const row of db.prepare("SELECT kind,count(*) n FROM business_records WHERE scope=? AND kind IN ('customers','quotes') GROUP BY kind").all(scope)){
+      if(row.kind==="quotes" || row.kind==="customers") counts[row.kind]=Number(row.n);
+    }
+    return {counts};
+  }
+  if(action==="excel" && org && isShared(data.view)) return sharedExcel(org,data.view);
   if (action === "read" || action === "excel") {
     const views = list(scope, org);
     if (action === "read")

@@ -3,7 +3,6 @@
 
 import hashlib
 import json
-from datetime import date
 
 from odoo import fields, models
 from odoo.exceptions import ValidationError
@@ -42,8 +41,6 @@ def reserve(env, action, data):
 
     if action in ("customers", "vendors"):
         identity = [email] if email else [name, clean(data.get("phone"))]
-    elif action == "people":
-        identity = [email] if email else [name, relation("department")]
     elif action == "products":
         identity = [clean(data.get("kind")), name]
     elif action in ("orders", "quotes", "invoices", "bills"):
@@ -59,17 +56,6 @@ def reserve(env, action, data):
                 amount("price"),
                 relation("lead") if action == "quotes" else 0,
             ]
-    elif action == "timesheets":
-        identity = [
-            relation("employee"),
-            relation("project"),
-            date.fromisoformat(data["date"]).isoformat(),
-            name,
-            amount("hours"),
-            ref,
-        ]
-    elif action == "tasks":
-        identity = [relation("project"), name, clean(data.get("due")), ref]
     elif action == "manufacturing":
         identity = (
             ["batch", ref]

@@ -1,3 +1,4 @@
+import {isShared, sharedViews, sharedExcel, operationalSummary} from "./sharedRegisters";
 import { createHash } from "node:crypto";
 import {registerPostings} from './postings';
 import type { Express } from "express";
@@ -8,7 +9,7 @@ import { fieldBusiness, initBusiness } from "./fieldBusiness";
 import { owner, InputError } from "./siteStores";
 
 const actions = new Set([
-  "read",
+  "read", "summary",
   "excel",
   "import_customers",
   "customers",
@@ -135,7 +136,12 @@ export function registerErp(app: Express) {
           .json({ error: "No unique ERP account for this organisation" });
       const { actor, company, key } = binding;
       const pid = action === "projects" ? data.ref : undefined;
+      if (["tasks","people","timesheets"].includes(action))
+        return res.status(409).json({error:"Use the FieldHub register to enter this record once."});
+      const localExport = action==="excel" && isShared(data.view);
       let payload = data;
+      if(action==="excel" && typeof data.view==="string" && data.view.startsWith("archive_") && isShared(data.view.slice(8)))
+        payload={view:data.view.slice(8)};
       if (action === "warehouse_catalogue") {
         const ids = data.ids;
         if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
@@ -188,7 +194,7 @@ export function registerErp(app: Express) {
           jsonrpc: "2.0",
           method: "call",
           id: 1,
-          params: { database, actor, company, action, data: payload },
+          params: { database, actor, company, action: localExport ? "summary" : action, data: payload },
         }),
       });
       if (!response.ok) throw Error("Engine unavailable");
@@ -202,6 +208,15 @@ export function registerErp(app: Express) {
             ? "ERP access denied. Check account permissions."
             : "ERP rejected this request. Check the values and current record status.",
         });
+      }
+      if(localExport && isShared(data.view)) return res.json(await sharedExcel(org,data.view));
+      if(action==="summary") return res.json({counts:{...result.counts,...operationalSummary(org)}});
+      if(action==="read"){
+        for(const key of Object.keys(result.views)) {
+          if(isShared(key)) result.views["archive_"+key]=result.views[key];
+        }
+        Object.assign(result.views,sharedViews(org));
+        result.writable=result.writable.filter((key:string)=>!isShared(key)||key==="projects");
       }
       if (action !== "read")
         writeAudit(

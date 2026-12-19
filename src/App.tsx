@@ -1,3 +1,4 @@
+import BusinessSummary from "./erp/BusinessSummary";
 import ErpWorkspace from './erp/ErpWorkspace';
 import {exportSheet} from './utils/sheets';
 import {WeeklyUpdate} from './components/WeeklyUpdate';
@@ -620,7 +621,7 @@ function AppShell() {
       case 'sites': return <SitesPage navigate={navigate} />;
       case 'site-detail': return <SiteDetailPage siteId={pageParam} navigate={navigate} />;
       case 'site-control': return <SiteControlPage siteId={pageParam} navigate={navigate} />;
-      case 'erp': return role === 'Admin' ? <ErpWorkspace project={projects.find(p=>p.id===selectedProject)}/> : null;
+      case 'erp': return role === 'Admin' ? <ErpWorkspace navigate={navigate} initialView={pageParam} key={pageParam} project={projects.find(p=>p.id===selectedProject)}/> : null;
       case 'warehouse': return ['Admin','ProjectManager','CommercialManager'].includes(role) ? <Warehouse projects={projects} selected={selectedProject}/> : null;
       case 'workers': return <WorkersPage key={selectedProject} navigate={navigate} />;
       case 'worker-profile': return <WorkerProfilePage workerId={pageParam} navigate={navigate} />;
@@ -2930,13 +2931,15 @@ function ProjectDashboardPage({ navigate }: { navigate: (page: Page, param?: str
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Project overview</h1>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">FieldHub dashboard</h1>
         {['Admin', 'ProjectManager'].includes(user?.role) && (
           <button type="button" onClick={() => setShowNewProjectModal(true)} className={btnPrimary}>
             <Plus size={14} /> New project
           </button>
         )}
       </div>
+
+      {user?.role === 'Admin' && user.erp_enabled && <BusinessSummary key={user.company_id || user.id} open={view=>navigate('erp',view)} />}
 
       <div className="flex flex-wrap gap-2 items-center border-b border-slate-200 pb-2">
         {(['control_tower','portfolio'] as const).map(view =>

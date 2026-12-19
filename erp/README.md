@@ -1,5 +1,13 @@
 # Business ERP inside MEP FieldHub
 
+## FieldHub 1.6.1
+
+Sign in to FieldHub. Company administrators see totals on the main dashboard across their company projects. Select a total to open its register. Dashboard returns to the site overview. In Business ERP, choose Pipeline for sales analysis or Accounting and payroll for built-in postings. Private accounts only see their own commercial totals.
+
+Both configurations read the same FieldHub operational records. Select the current project in the sidebar before managing its schedule or stock. For time entry choose Timesheets, New time entry, the employee, date and hours. Save creates one pending FieldHub workforce allocation. Repeated identical submissions and totals above 24 hours per employee per day are rejected. Talexio remains the payroll system.
+
+POST `/api/erp/work` with `{"action":"summary"}` returns authorised full counts. The read and Excel actions show the latest 200 per register. In connected mode update the private bridge together with the FieldHub server. Linked system registers are read-only, excluded from combined search and totals, and exportable under the corresponding `archive_` key. Project orders and project bills are project records. Reconcile them against supplier RFQs and vendor bills before posting. No automatic migration, stock combination or matching by name takes place.
+
 ## Built-in mode in FieldHub 1.6.0
 
 Use the usual FieldHub server with ODOO_URL, ORBIT_DATABASE and FIELDHUB_ERP_USERS unset. No extra service or sign-in is needed. Sign in as an administrator and open **Commercial → Business ERP**. A company-linked account shares business records with that company’s administrators. Unlinked administrators have private records only. Linking a company does not move earlier private entries.
@@ -30,8 +38,8 @@ Sign in with an enrolled company administrator account. The platform owner accou
 
 - In Customers, create a customer or preview a UTF-8 CSV with the header `name,email,phone`. Confirm up to 100 rows per batch.
 - In Pipeline, create an opportunity. Add a product or service and prepare a quotation. A sales manager can confirm the order and generate a draft invoice when the order is eligible. No payment is sent.
-- Select an existing FieldHub project assigned to your company. Under ERP Projects choose **Link FieldHub project** and select its customer. Repeating the operation returns the original ERP project. The link captures the project name and customer once. Create ERP tasks against the linked project. Existing unrelated ERP projects are never matched by name.
-- Continue using FieldHub Warehouse and Inventory for site stock and the existing spreadsheet exchange for Talexio. ERP stock and employees are separate registers. There is no automatic stock posting, payroll calculation or two-way task sync.
+- Select an existing FieldHub project assigned to your company. Under ERP Projects choose **Link FieldHub project** and select its customer. Repeating the operation returns the original ERP project. The link captures the project name and customer once. Manage tasks in FieldHub Schedule. Existing unrelated ERP projects are never matched by name.
+- Use FieldHub for stock, employees and project tasks. External stock movements require reconciliation.
 
 ## Private development installation
 
@@ -89,7 +97,7 @@ The private engine installs the FieldHub Operations add-on and its dependencies 
 - In Products choose **Import warehouse products**, filter by SKU or material, select up to 100 and review before confirming. A stock manager with product creation access is required. The server reads the current company’s warehouse records again on confirmation. Conflicts and unsupported units reject the whole batch. A repeated matching link does nothing. Only the name, SKU and unit are copied. Review the initial zero sales price. Quantities, costs, transfers, returns and historic balances remain in FieldHub. Supported unit aliases are listed in the bridge warehouse.py file.
 - In Bills of materials select a stocked finished product and one or more distinct components. Use the products’ own units. Create a Manufacturing draft against the matching recipe, then use **Review order** to check component quantities. Only the manufacturing manager can confirm. Production completion and warehouse reconciliation remain separate.
 - A purchasing manager can review a supplier order and confirm it using the same two-step process. Changing the reviewed details invalidates confirmation. Refresh before retrying. This can create a receipt in Odoo. It does not record physical delivery in FieldHub.
-- Create departments, job positions and employees, then record time against an eligible ERP project in hours. Check the company time unit is hours. Employee and timesheet records here belong to the ERP database. Continue official payroll in Talexio.
+- Create departments and job positions in the connected engine. Use Employees and Timesheets in FieldHub for workforce records.
 - Register equipment before creating linked maintenance requests. Create work centres or surveys from their respective lists. Making a survey does not publish or distribute it.
 - Read and export permitted records for warehouses, lots, replenishment rules, scrap, landed costs, purchasing agreements, work orders, repairs, fleet and services, candidates, accounting journals and entries, payments, credit notes, POS orders and sessions, stores, websites, online orders, events and campaigns. A blank register means no visible rows. Permissions and installed modules govern navigation. The first 200 rows per register are used for search and exports.
 
@@ -101,9 +109,8 @@ Use the existing session and POST /api/erp/work. Only the private engine accepts
 | --- | --- |
 | warehouse_catalogue | Send ids, then repeat with the returned digest and confirmed=true. Stale previews return 409. |
 | departments, surveys | name |
-| jobs, people | name, optional department ID, optional email for people |
+| jobs | name and optional department ID |
 | equipment, maintenance | name, optional serial for equipment, required equipment ID for maintenance |
-| timesheets | name, employee ID, project ID, ISO date, hours above zero and up to 24 |
 | centres | name, optional code |
 | boms | code, product ID, qty, components array of product and qty pairs |
 | manufacturing | product ID, qty, bom ID |

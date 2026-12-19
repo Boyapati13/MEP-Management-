@@ -224,7 +224,6 @@ def write_record(env, action, data, views):
         "maintenance",
         "departments",
         "jobs",
-        "people",
         "centres",
         "surveys",
     ):
@@ -238,14 +237,8 @@ def write_record(env, action, data, views):
             vals["equipment_id"] = linked(
                 env, "maintenance.equipment", data.get("equipment")
             ).id
-        if action in ("people", "jobs") and data.get("department"):
+        if action == "jobs" and data.get("department"):
             vals["department_id"] = linked(env, "hr.department", data["department"]).id
-        if action == "people":
-            vals["work_email"] = text(data, "email", True).lower() or False
-            if vals["work_email"]:
-                check_existing(
-                    env, model, [("work_email", "=ilike", exact(vals["work_email"]))]
-                )
         if action == "centres":
             vals["code"] = text(data, "code", True) or False
         return env[model].create(vals)
@@ -302,27 +295,6 @@ def write_record(env, action, data, views):
                 "Select an applicable manufacturing bill of materials"
             )
         return env["mrp.production"].create(dict(values, bom_id=bom.id))
-    if action == "timesheets":
-        worker = linked(env, "hr.employee", data.get("employee"))
-        job = linked(env, "project.project", data.get("project"))
-        hours = number(data, "hours")
-        if (
-            not 0 < hours <= 24
-            or not job.allow_timesheets
-            or env.company.project_time_mode_id != env.ref("uom.product_uom_hour")
-            or job.company_id != env.company
-        ):
-            raise ValidationError("Invalid hours or project")
-        return env["account.analytic.line"].create(
-            {
-                "company_id": company,
-                "name": text(data, "name"),
-                "employee_id": worker.id,
-                "project_id": job.id,
-                "date": date.fromisoformat(text(data, "date")),
-                "unit_amount": hours,
-            }
-        )
     if action in ("customers", "vendors"):
         email = text(data, "email", True).lower()
         rank = "customer_rank" if action == "customers" else "supplier_rank"
@@ -472,16 +444,6 @@ def write_record(env, action, data, views):
                 "partner_id": linked(env, "res.partner", data.get("partner")).id,
             }
         )
-    if action == "tasks":
-        return env["project.task"].create(
-            {
-                "name": text(data, "name"),
-                "project_id": linked(env, "project.project", data.get("project")).id,
-                "date_deadline": date.fromisoformat(data["due"])
-                if data.get("due")
-                else False,
-            }
-        )
     raise ValidationError("Unknown operation")
 
 
@@ -535,6 +497,16 @@ class Workspace(Controller):
                 )
             return result
         views = {**VIEWS, **dict(available(env))}
+        if action == "summary":
+            counts = {}
+            for key in ("customers", "quotes"):
+                model, _, domain = views[key]
+                if env[model].has_access("read"):
+                    try:
+                        counts[key] = env[model].search_count(scope(env, model) + domain)
+                    except AccessError:
+                        continue
+            return {"counts": counts}
         if action == "excel":
             key = data.get("view")
             if not isinstance(key, str) or key not in views:
@@ -588,6 +560,8 @@ class Workspace(Controller):
             raise ValidationError("Invalid data")
         if action in ("review_order", "approve_order"):
             return review_order(env, data, action == "approve_order")
+        if action in ("people", "tasks", "timesheets"):
+            raise ValidationError("Use the FieldHub register")
         if action not in views and action not in (
             "move",
             "invoice_order",
