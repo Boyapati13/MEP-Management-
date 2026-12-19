@@ -83,6 +83,77 @@ def server(users):
         p.wait(timeout=10)
 
 
+def check_admin_navigation():
+    from playwright.sync_api import sync_playwright
+    from urllib.parse import urlparse
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            executable_path=os.environ["ERP_CHROME"], args=["--no-sandbox"]
+        )
+        page = browser.new_page(viewport={"width": 1480, "height": 960})
+        page.set_default_timeout(6000)
+        failures = []
+        page.on("pageerror", lambda error: failures.append(str(error)))
+        page.on("response", lambda r: failures.append((r.status, urlparse(r.url).path))
+                if r.status >= 400 and r.url.startswith(base + "/api/") else None)
+        page.goto(base)
+        page.locator("#mep-login-username").fill("admin")
+        page.locator("#mep-login-password").fill(password)
+        page.locator("#mep-login-password").press("Enter")
+        nav = page.locator('nav[aria-label="Primary Navigation"]:visible').first
+        nav.wait_for()
+        page.get_by_text("FieldHub dashboard", exact=True).first.wait_for()
+        nav.get_by_text("Settings", exact=True).click()
+        page.get_by_role("button", name="Company licensing", exact=True).click()
+        page.get_by_role("button", name="Dashboard", exact=True).click()
+        nav.wait_for()
+        page.get_by_text("FieldHub dashboard", exact=True).first.wait_for()
+        print("PASS first administrator login, licensing and return to dashboard")
+        # Use a fresh project so a broken empty state cannot hide behind demo data.
+        if os.getenv("FIELDHUB_TEST_NAVIGATION"):
+            manager = call("login", dict(username="admin", password=password))["token"]
+            pid = call("projects", dict(name="Menu check", client="Test", currency="EUR",
+                       budget=4000, start_date="2026-01-01", end_date="2026-12-31",
+                       status="Active"), manager)["id"]
+            page.reload()
+            page.locator("#sidebar-project-select").select_option(pid)
+            groups = nav.locator(":scope > div")
+            seen = set()
+            for index in range(groups.count()):
+                group = groups.nth(index)
+                top = group.locator(":scope > button")
+                if not top.count():
+                    continue
+                if top.get_attribute("aria-expanded") != "true":
+                    top.click()
+                group.locator("div button").first.wait_for()
+                for title in group.locator("div button").all_text_contents():
+                    link = group.get_by_text(title, exact=True).last
+                    if not link.is_visible():
+                        group.locator("details:not([open]) summary").click()
+                    link.click()
+                    nav.locator('button[aria-current="page"]').get_by_text(title, exact=True).or_(
+                        nav.locator('button[aria-current="page"]').filter(has_text=title)
+                    ).first.wait_for()
+                    page.wait_for_timeout(350)
+                    content = page.locator("main").first.inner_text().strip()
+                    assert content and "Something went wrong" not in content, title
+                    assert title not in seen, title
+                    seen.add(title)
+            assert len(seen) >= 45, seen
+            print("PASS", len(seen), "administrator menu screens")
+        browser.close()
+        assert not failures, failures
+
+
+if native and os.environ.get("ERP_CHROME"):
+    with tempfile.TemporaryDirectory() as isolated:
+        db = isolated + "/first-run.db"
+        with server([]):
+            check_admin_navigation()
+
+
 with tempfile.TemporaryDirectory() as temp:
     db = temp + "/hub.db"
     with server([]) as admin:

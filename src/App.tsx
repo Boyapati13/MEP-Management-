@@ -553,15 +553,12 @@ function AppShell() {
   }, [navigate]);
 
   const role = user?.role || '';
-  const isSaasVendor =
-    user?.username === 'admin' ||
-    String(user?.email || '').toLowerCase() === 'admin@mepfieldhub.com' ||
-    user?.stakeholder_type === 'SaaS Vendor';
   const isWorkerOnly = role === 'Worker';
   const [workerMobileMode, setWorkerMobileMode] = useState(isWorkerOnly);
 
-  if (isSaasVendor) {
-    return <SaasVendorPortal user={user} logout={logout} />;
+  if (role === 'Admin' && user?.stakeholder_type === 'SaaS Vendor' &&
+      page === 'admin-profile' && pageParam === 'licensing') {
+    return <SaasVendorPortal user={user} logout={logout} onDashboard={() => navigate('dashboard')} />;
   }
 
   if (isWorkerOnly || workerMobileMode) {

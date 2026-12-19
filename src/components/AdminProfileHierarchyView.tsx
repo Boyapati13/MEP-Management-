@@ -387,6 +387,12 @@ const AdminHierarchy: React.FC<AdminProfileHierarchyViewProps> = ({selectedProje
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {user?.stakeholder_type === 'SaaS Vendor' && onNavigate && (
+              <button type="button" className="px-3 py-2 rounded-xl border border-slate-400 text-xs font-semibold hover:bg-slate-700"
+                onClick={() => onNavigate('admin-profile', 'licensing')}>
+                Company licensing
+              </button>
+            )}
             {onOpenCreateProject && (
               <button
                 type="button"
