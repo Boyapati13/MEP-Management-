@@ -75,6 +75,9 @@ jobs:
       - name: Check BOQ through purchase approval, dashboard, portals and Octo
         run: npm run test:dataflow
 
+      - name: Check real-time delivery, project isolation and logout
+        run: npm run test:realtime
+
       - name: Run E2E Test Suite
         run: npm run test:e2e
 
