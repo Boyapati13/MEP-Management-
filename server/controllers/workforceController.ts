@@ -1,3 +1,4 @@
+import { transaction } from "../routes/siteStores";
 import { Express } from "express";
 import crypto from "crypto";
 import multer from "multer";
@@ -146,52 +147,63 @@ export function registerWorkforceController(app: Express): void {
       }
     }
 
-    let linkedUserId = user_id || null;
-    if (create_account) {
-      const cleanUsername = String(username || '').trim();
-      const cleanPassword = String(password || '');
-      if (!cleanUsername || !cleanPassword) {
-        res.status(400).json({ error: 'username and password are required when creating a mobile login account' });
+    const employeeCode = String(employee_id ?? "").trim();
+    const created = transaction(() => {
+      if ((employeeCode && db.prepare("SELECT 1 FROM workers WHERE project_id IS ? AND lower(trim(employee_id))=lower(?)").get(project_id || null,employeeCode))
+          || (user_id && db.prepare("SELECT 1 FROM workers WHERE user_id=?").get(user_id))) {
+        res.status(409).json({error:"Employee number or linked account already exists. Review the employee register."});
         return;
       }
-      if (cleanPassword.length < 6) {
-        res.status(400).json({ error: 'password must be at least 6 characters' });
-        return;
+      let linkedUserId = user_id || null;
+      if (create_account) {
+        const cleanUsername = String(username || '').trim();
+        const cleanPassword = String(password || '');
+        if (!cleanUsername || !cleanPassword) {
+          res.status(400).json({ error: 'username and password are required when creating a mobile login account' });
+          return;
+        }
+        if (cleanPassword.length < 6) {
+          res.status(400).json({ error: 'password must be at least 6 characters' });
+          return;
+        }
+        const existingUser = db.prepare('SELECT id FROM users WHERE username=?').get(cleanUsername);
+        if (existingUser) {
+          res.status(400).json({ error: 'A user with this username already exists' });
+          return;
+        }
+        linkedUserId = crypto.randomUUID();
+        const userNow = new Date().toISOString();
+        db.prepare(`
+          INSERT INTO users (id, username, name, password_hash, role, email, phone, company_id, trade, work_package_id, status, created_at)
+          VALUES (?, ?, ?, ?, 'Worker', ?, ?, ?, ?, ?, 'Active', ?)
+        `).run(
+          linkedUserId,
+          cleanUsername,
+          String(name).trim(),
+          hashPassword(cleanPassword),
+          email ? String(email).trim() : null,
+          phone ? String(phone).trim() : null,
+          company_id || null,
+          trade || 'General MEP',
+          work_package_id || null,
+          userNow,
+        );
+        if (project_id) {
+          db.prepare('INSERT OR IGNORE INTO project_memberships (user_id, project_id, access_role, active) VALUES (?, ?, ?, 1)')
+            .run(linkedUserId, project_id, 'Worker');
+        }
       }
-      const existingUser = db.prepare('SELECT id FROM users WHERE username=?').get(cleanUsername);
-      if (existingUser) {
-        res.status(400).json({ error: 'A user with this username already exists' });
-        return;
-      }
-      linkedUserId = crypto.randomUUID();
-      const userNow = new Date().toISOString();
-      db.prepare(`
-        INSERT INTO users (id, username, name, password_hash, role, email, phone, company_id, trade, work_package_id, status, created_at)
-        VALUES (?, ?, ?, ?, 'Worker', ?, ?, ?, ?, ?, 'Active', ?)
-      `).run(
-        linkedUserId,
-        cleanUsername,
-        String(name).trim(),
-        hashPassword(cleanPassword),
-        email ? String(email).trim() : null,
-        phone ? String(phone).trim() : null,
-        company_id || null,
-        trade || 'General MEP',
-        work_package_id || null,
-        userNow,
-      );
-      if (project_id) {
-        db.prepare('INSERT OR IGNORE INTO project_memberships (user_id, project_id, access_role, active) VALUES (?, ?, ?, 1)')
-          .run(linkedUserId, project_id, 'Worker');
-      }
-    }
 
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-    db.prepare('INSERT INTO workers (id,project_id,site_id,company_id,user_id,name,employee_id,trade,employment_type,nationality,phone,email,supervisor_id,work_package_id,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-      .run(id, project_id||null, site_id||null, company_id||null, linkedUserId, name, employee_id||null, trade||null, employment_type||'Permanent', nationality||null, phone||null, email||null, supervisor_id||null, work_package_id||null, 'Active', now);
-    if (linkedUserId) db.prepare('UPDATE users SET worker_id=? WHERE id=?').run(id, linkedUserId);
-    writeAudit(req.user!.user_id, 'workers', id, project_id||null, 'create', null, { name, company_id, site_id, work_package_id, create_account: !!create_account });
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      db.prepare('INSERT INTO workers (id,project_id,site_id,company_id,user_id,name,employee_id,trade,employment_type,nationality,phone,email,supervisor_id,work_package_id,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(id, project_id||null, site_id||null, company_id||null, linkedUserId, name, employeeCode||null, trade||null, employment_type||'Permanent', nationality||null, phone||null, email||null, supervisor_id||null, work_package_id||null, 'Active', now);
+      if (linkedUserId) db.prepare('UPDATE users SET worker_id=? WHERE id=?').run(id, linkedUserId);
+      writeAudit(req.user!.user_id, 'workers', id, project_id||null, 'create', null, { name, company_id, site_id, work_package_id, create_account: !!create_account });
+      return id;
+    });
+    if (!created) return;
+    const id = created;
     res.status(201).json(db.prepare('SELECT * FROM workers WHERE id=?').get(id));
   });
 
@@ -1198,11 +1210,22 @@ export function registerWorkforceController(app: Express): void {
     const period_end = req.body.period_end || req.body.end_date;
     if (!project_id || !period_name || !period_start || !period_end) { res.status(400).json({ error: 'project_id, period_name, period_start, period_end required' }); return; }
     if (!hasProjectAccess(req.user!, project_id)) { res.status(403).json({ error: 'No project access' }); return; }
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-    db.prepare(`INSERT INTO payroll_periods (id,project_id,period_name,period_start,period_end,status,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)`)
-      .run(id, project_id, period_name, period_start, period_end, 'Open', req.user!.user_id, now);
-    writeAudit(req.user!.user_id, 'payroll_periods', id, project_id, 'create', null, { period_name, period_start, period_end });
+    const validDay = (day: unknown) => typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)
+      && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0,10) === day;
+    if (!validDay(period_start) || !validDay(period_end) || period_start > period_end) {
+      res.status(422).json({error:"Enter valid dates in chronological order"}); return;
+    }
+    const id = transaction(() => {
+      if (db.prepare("SELECT 1 FROM payroll_periods WHERE project_id=? AND period_start<=? AND period_end>=?")
+          .get(project_id,period_end,period_start)) return null;
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      db.prepare(`INSERT INTO payroll_periods (id,project_id,period_name,period_start,period_end,status,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)`)
+        .run(id, project_id, period_name, period_start, period_end, 'Open', req.user!.user_id, now);
+      writeAudit(req.user!.user_id, 'payroll_periods', id, project_id, 'create', null, { period_name, period_start, period_end });
+      return id;
+    });
+    if (!id) {res.status(409).json({error:"An existing payroll period covers these project dates"}); return;}
     res.status(201).json(db.prepare('SELECT * FROM payroll_periods WHERE id=?').get(id));
   });
 
@@ -1221,22 +1244,31 @@ export function registerWorkforceController(app: Express): void {
     const period = db.prepare('SELECT * FROM payroll_periods WHERE id=?').get(req.params.id) as any;
     if (!period) { res.status(404).json({ error: 'Not found' }); return; }
     if (period.status === 'Locked') { res.status(400).json({ error: 'Already locked' }); return; }
-    const now = new Date().toISOString();
-    db.prepare('UPDATE payroll_periods SET status=?,locked_by=?,locked_at=? WHERE id=?').run('Locked', req.user!.user_id, now, req.params.id);
+    if (!hasProjectAccess(req.user!,period.project_id)) {res.status(403).json({error:"No project access"}); return;}
+    const locked = transaction(() => {
+      if (db.prepare("SELECT 1 FROM payroll_periods WHERE project_id=? AND status='Locked' AND period_start<=? AND period_end>=?")
+          .get(period.project_id,period.period_end,period.period_start)) return false;
+      const current = db.prepare("SELECT total_gross FROM payroll_periods WHERE id=? AND status='Open'").get(period.id);
+      if (!current || current.total_gross !== period.total_gross) return false;
+      const now = new Date().toISOString();
+      db.prepare('UPDATE payroll_periods SET status=?,locked_by=?,locked_at=? WHERE id=?').run('Locked', req.user!.user_id, now, req.params.id);
 
-    // Bridge verified payroll gross total into Project Job Costing (`costs` table)
-    const costId = `payroll-cost-${period.id}`;
-    const costDesc = `Payroll Run: ${period.period_name} (${period.period_start} to ${period.period_end})`;
-    const costAmount = Number(period.total_gross || 0);
-    const costDate = period.period_end || now.slice(0, 10);
-    db.prepare(
-      `INSERT INTO costs (id, project_id, category, description, planned, actual, date_logged)
-       VALUES (?, ?, 'Labor', ?, 0, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET actual=excluded.actual, description=excluded.description, date_logged=excluded.date_logged`
-    ).run(costId, period.project_id, costDesc, costAmount, costDate);
-    writeAudit(req.user!.user_id, 'costs', costId, period.project_id, 'create', null, { category: 'Labor', actual: costAmount, source: 'payroll_lock' });
+      // Bridge verified payroll gross total into Project Job Costing (`costs` table)
+      const costId = `payroll-cost-${period.id}`;
+      const costDesc = `Payroll Run: ${period.period_name} (${period.period_start} to ${period.period_end})`;
+      const costAmount = Number(period.total_gross || 0);
+      const costDate = period.period_end || now.slice(0, 10);
+      db.prepare(
+        `INSERT INTO costs (id, project_id, category, description, planned, actual, date_logged)
+         VALUES (?, ?, 'Labor', ?, 0, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET actual=excluded.actual, description=excluded.description, date_logged=excluded.date_logged`
+      ).run(costId, period.project_id, costDesc, costAmount, costDate);
+      writeAudit(req.user!.user_id, 'costs', costId, period.project_id, 'create', null, { category: 'Labor', actual: costAmount, source: 'payroll_lock' });
 
-    writeAudit(req.user!.user_id, 'payroll_periods', req.params.id, period.project_id, 'lock', period, { locked_at: now, cost_posted: costAmount });
+      writeAudit(req.user!.user_id, 'payroll_periods', req.params.id, period.project_id, 'lock', period, { locked_at: now, cost_posted: costAmount });
+      return true;
+    });
+    if (!locked) {res.status(409).json({error:"Payroll changed or overlaps a locked period. Review before posting."}); return;}
     res.json(db.prepare('SELECT * FROM payroll_periods WHERE id=?').get(req.params.id));
   });
 

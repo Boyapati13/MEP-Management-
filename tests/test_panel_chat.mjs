@@ -29,11 +29,12 @@ try {
   }
   const login = async username => (await request('login', null, { username, password })).token;
   const admin = await login('admin');
-  const { id } = await request('projects', admin, { name: 'Panel test', currency:'EUR', client: 'Client', status: 'Active',
+  const { id } = await request('projects', admin, { name: 'Panel test', project_code:'TEST-DUP', currency:'EUR', client: 'Client', status: 'Active',
     start_date: '2026-01-01', end_date: '2026-12-31', budget: 1200 });
   await request('users', admin, { username: 'reviewer', name: 'Reviewer', role: 'Client', password, project_ids: [id] });
   const client = await login('reviewer');
   const project = 'projects/' + id;
+  await assert.rejects(request('projects',admin,{name:'Duplicate project',code:' test-dup '}),/409/);
   const report=await request('progress_reports/auto-compile',admin,{project_id:id,period_end:'2026-03-01'});
   assert.equal(report.period_start,'2026-02-23');
   assert.equal(report.manpower_peak,null);
@@ -231,6 +232,38 @@ try {
   const incoming={id:book.items[0].id,quantity:8,reference:'GRN-01'};
   await request('warehouse/receive',admin,incoming);
   await assert.rejects(request('warehouse/receive',admin,incoming));
+  await assert.rejects(request('warehouse/receive',admin,{...incoming,reference:' grn-01 '}),/409/);
+  await assert.rejects(request('inventory',admin,{project_id:id,material:"Pump",sku:" site99 ",unit:"ea",current_stock:5}),/409/);
+  const materials = await request('material_requests',admin,{project_id:id,material:"Test valve",specification:"A",quantity:10,unit:"pc",status:"Approved"});
+  const convert="material_requests/"+materials.id+"/create-po";
+  const issueBody={po_number:"PUR-100",unit_rate:10,vendor:"Valve supplier"};
+  const firstPo=await request(convert,admin,issueBody);
+  await assert.rejects(request("purchase_orders",admin,{project_id:id,po_number:" pur-100 ",vendor:"Supplier"}),/409/);
+  const costsBefore=await request('costs?project_id='+id,admin);
+  await assert.rejects(request(convert,admin,{...issueBody,po_number:"PUR-101"}),/409/);
+  assert.deepEqual(await request('costs?project_id='+id,admin),costsBefore);
+  const poReceipt="purchase_orders/"+firstPo.purchase_order.id+"/receive";
+  const mrReceipt="material_requests/"+materials.id+"/receive";
+  await request(poReceipt,admin,{received_quantity:4,delivery_note_ref:"NOTE-1"});
+  await assert.rejects(request(mrReceipt,admin,{received_quantity:4,delivery_note_ref:" note-1 "}),/409/);
+  await request(mrReceipt,admin,{received_quantity:6,delivery_note_ref:"NOTE-2"});
+  const valves=(await onSite()).filter(row=>row.material.startsWith("Test valve"));
+  assert.equal(valves.length,1);
+  assert.equal(valves[0].current_stock,10);
+  const crewStock="inventory/"+valves[0].id+"/";
+  const issueCrew={quantity:3,reference_no:"ISS-A"};
+  const returnCrew={quantity:1,reference_no:"RET-A"};
+  await assert.rejects(request(crewStock+"return",admin,returnCrew),/409/);
+  await assert.rejects(request(crewStock+"issue",client,issueCrew),/403/);
+  await request(crewStock+"issue",admin,issueCrew);
+  await assert.rejects(request(crewStock+"issue",admin,{...issueCrew,reference_no:" iss-a "}),/409/);
+  await request(crewStock+"return",admin,returnCrew);
+  await assert.rejects(request(crewStock+"return",admin,returnCrew),/409/);
+  await assert.rejects(request(crewStock+"return",admin,{quantity:3,reference_no:"RET-B"}),/409/);
+  const returnedCrew=await request(crewStock+"return",admin,{quantity:2,reference_no:"RET-B"});
+  assert.equal(returnedCrew.item.current_stock,10);
+  console.log("PASS crew issue, partial returns, replay and over-return checks");
+  console.log("PASS repeat order cost, project SKU and mixed-screen receipt protection");
   const pending=await postList(stock,'sku,current_stock\nW1,1');
   await request('warehouse/receive',admin,{...incoming,reference:'GRN-02'});
   await assert.rejects(postList(stock,'sku,current_stock\nW1,1',pending.token));
@@ -291,6 +324,8 @@ try {
   console.log('PASS revision review and stale decision protection');
   const createJob=title=>request('tasks',admin,{title,project_id:id,trade:'Plumbing',start:'2026-03-10',end:'2026-03-16',status:'Not Started',progress:0});
   const first=await createJob('Pipe A'),second=await createJob('Pipe B');
+  await assert.rejects(createJob(" pipe a "),/409/);
+  console.log("PASS manual task replay protection");
   const crewRoute=project+'/crew-load?date=2026-03-11';
   await assert.rejects(request(crewRoute,mobile));
   assert.ok((await request(crewRoute,admin)).people.some(p=>p.id===person.id));

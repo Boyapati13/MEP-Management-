@@ -233,7 +233,7 @@ export function registerOperationsController(app: Express): void {
     }
     const data = req.body || {};
     const id = crypto.randomUUID();
-    const projectCode = data.project_code || data.code || `PRJ-${Math.floor(100 + Math.random() * 900)}`;
+    const projectCode = String(data.project_code || data.code || "").trim() || "PRJ-" + id.slice(0,8).toUpperCase();
     const clientName = data.client_name || data.client || "";
     const contractVal = data.contract_value !== undefined ? parseImportNumber(data.contract_value) : parseImportNumber(data.budget);
 
@@ -279,6 +279,10 @@ export function registerOperationsController(app: Express): void {
     }
     db.exec("BEGIN IMMEDIATE");
     try {
+      if (db.prepare("SELECT 1 FROM projects WHERE trim(code)=? COLLATE NOCASE OR trim(project_code)=? COLLATE NOCASE").get(projectCode, projectCode)) {
+        db.exec("ROLLBACK");
+        res.status(409).json({error:"Project code already in use"});return;
+      }
       db.prepare(`INSERT INTO projects (${cols.join(",")}) VALUES (${cols.map(() => '?').join(',')})`).run(...values);
       db.prepare(`
         INSERT INTO project_memberships (user_id, project_id, access_role)
@@ -309,6 +313,14 @@ export function registerOperationsController(app: Express): void {
       return;
     }
     const data = req.body || {};
+    if ("project_code" in data || "code" in data) {
+      const code=String(data.project_code ?? data.code ?? "").trim();
+      if (!code) {res.status(422).json({error:"Project code required"});return;}
+      if (db.prepare("SELECT 1 FROM projects WHERE id<>? AND (trim(code)=? COLLATE NOCASE OR trim(project_code)=? COLLATE NOCASE)").get(existing.id,code,code)) {
+        res.status(409).json({error:"Project code already in use"});return;
+      }
+      data.code=data.project_code=code;
+    }
     const cols = [
       "name", "client", "status", "start_date", "end_date", "budget", "code", "location", "description", "progress",
       "project_code", "currency", "contract_value", "contract_type", "stage", "client_name", "main_contractor",
@@ -890,17 +902,27 @@ export function registerOperationsController(app: Express): void {
       res.status(409).json({ error: "Purchase order already exists", po_number: item.po_number });
       return;
     }
-    const poNumber = req.body?.po_number || `PO-${Date.now()}`;
-    const today = new Date().toISOString().split("T")[0];
-    db.prepare(`
-      INSERT INTO purchase_orders (id, project_id, po_number, vendor, trade, description, amount, order_date, expected_delivery, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      crypto.randomUUID(), item.project_id, poNumber, item.selected_supplier || "", "",
-      item.material || "", 0, item.po_date || today, item.expected_delivery, "Ordered"
-    );
-    db.prepare("UPDATE procurement_items SET po_number=?, status=? WHERE id=?").run(poNumber, "Ordered", req.params.id);
-    writeAudit(req.user!.user_id, "procurement", req.params.id, item.project_id, "create_po", null, { po_number: poNumber });
+    const poNumber = String(req.body?.po_number || "").trim() || `PO-${Date.now()}`;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (db.prepare("SELECT 1 FROM procurement_items WHERE id=? AND trim(po_number)<>''").get(item.id)) {
+        db.exec("ROLLBACK");
+        res.status(409).json({error:"Purchase order already exists"});return;
+      }
+      const today = new Date().toISOString().split("T")[0];
+      db.prepare(`
+        INSERT INTO purchase_orders (id, project_id, po_number, vendor, trade, description, amount, order_date, expected_delivery, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        crypto.randomUUID(), item.project_id, poNumber, item.selected_supplier || "", "",
+        item.material || "", 0, item.po_date || today, item.expected_delivery, "Ordered"
+      );
+      db.prepare("UPDATE procurement_items SET po_number=?, status=? WHERE id=?").run(poNumber, "Ordered", req.params.id);
+      writeAudit(req.user!.user_id, "procurement", req.params.id, item.project_id, "create_po", null, { po_number: poNumber });
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK"); throw error;
+    }
     res.status(201).json({ ok: true, po_number: poNumber });
   });
 

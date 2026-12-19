@@ -235,7 +235,10 @@ export default function ErpWorkspace({
   function api(action: string, data: object = {}, _company?: number) {
     return fieldHub.post<any>("/api/erp/work", { action, data });
   }
+  const inFlight = useRef(false);
   async function run(task: () => Promise<void>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError("");
     notify("");
@@ -244,6 +247,7 @@ export default function ErpWorkspace({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Request failed");
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -541,6 +545,9 @@ export default function ErpWorkspace({
               )
             )}
           </div>
+          {!db.native && ["people","tasks","timesheets","orders","inventory","transfers","bills","manufacturing"].includes(view) && (
+            <p role="note">These are ERP records. FieldHub project records and warehouse balances are maintained separately. Check the original entry before recording it here.</p>
+          )}
           {db.personal && (
             <p role="status">
               Private records only. Link your account to a company before
@@ -1125,6 +1132,13 @@ export default function ErpWorkspace({
                   </>
                 )}
               </>
+            )}
+            {["quotes","orders","invoices","bills","manufacturing","timesheets","tasks","maintenance","surveys","pipeline"].includes(form) && (
+              <label>
+                {form === "bills" ? "Supplier invoice reference" : "Reference for a distinct entry"}
+                <input name="reference" maxLength={160} />
+                <small>Reuse the same reference on retries. Use a different one only for a separate transaction.</small>
+              </label>
             )}
             {form === "products" && (
               <>

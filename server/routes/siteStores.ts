@@ -173,7 +173,7 @@ export function registerStores(app:Express) {
         check(row.state==='Approved'&&valid(quantity)&&quantity>0&&round(quantity+row.received)<=row.quantity&&clean(reference),'Check the remaining quantity and delivery reference');
         const price=quotes.find((q:any)=>q.id===row.chosen).price;
         const now=new Date().toISOString();
-        check(!db.prepare('SELECT id FROM warehouse_ledger WHERE owner=? AND item_id=? AND job_ref=? AND project_id IS NULL').get(org,row.item_id,clean(reference)),'Reference already used',409);
+        check(!db.prepare('SELECT id FROM warehouse_ledger WHERE owner=? AND item_id=? AND trim(job_ref)=? COLLATE NOCASE AND project_id IS NULL').get(org,row.item_id,clean(reference)),'Reference already used',409);
         check(db.prepare(`UPDATE warehouse_stock SET current_stock=ROUND(current_stock+?,3),
           unit_cost=ROUND((current_stock*unit_cost+?*?)/(current_stock+?),6),last_updated=?
           WHERE owner=? AND id=? AND unit=? AND currency=?`).run(quantity,quantity,price,quantity,now,org,row.item_id,row.unit,row.currency).changes===1,'Check stock unit and currency',409);
@@ -226,7 +226,7 @@ export function registerStores(app:Express) {
     check(valid(quantity) && quantity>0 && clean(reference) && typeof id==='string','Enter quantity and delivery reference');
     const now=new Date().toISOString();
     transaction(()=>{
-      check(!db.prepare('SELECT id FROM warehouse_ledger WHERE owner=? AND item_id=? AND job_ref=? AND project_id IS NULL').get(org,id,clean(reference)),'Reference already used for this item',409);
+      check(!db.prepare('SELECT id FROM warehouse_ledger WHERE owner=? AND item_id=? AND trim(job_ref)=? COLLATE NOCASE AND project_id IS NULL').get(org,id,clean(reference)),'Reference already used for this item',409);
       check(db.prepare('UPDATE warehouse_stock SET current_stock=ROUND(current_stock+?,3),last_updated=? WHERE owner=? AND id=?')
         .run(quantity,now,org,id).changes===1,'Unknown material');
       db.prepare(`INSERT INTO warehouse_ledger(id,owner,item_id,job_ref,quantity,unit_cost,currency,actor,posted)

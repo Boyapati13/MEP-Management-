@@ -50,6 +50,10 @@ async function startServer() {
       return;
     }
     if (req.path.startsWith("/api/")) {
+      if (/^Duplicate project (sku|employee_id|po_number)$/.test(err?.message)) {
+        res.status(409).json({error:err.message, code:"DUPLICATE_REFERENCE"});
+        return;
+      }
       const statusCode = Number.isInteger(err?.status) && err.status >= 400 && err.status <= 599 ? err.status : 500;
       if (statusCode >= 500) console.error(`API Error on ${req.method} ${req.path}:`, err);
       res.status(statusCode).json({

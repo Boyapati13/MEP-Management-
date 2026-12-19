@@ -2118,14 +2118,14 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string; job:strin
                       <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => { setTxTarget({ mode: 'issue', item }); setTxForm({ quantity: 1, issued_to: '', reference_no: '', notes: '' }); }}
+                          onClick={() => { setTxTarget({ mode: 'issue', item }); setTxForm({ quantity: 1, issued_to: '', reference_no: 'SITE-' + crypto.getRandomValues(new Uint32Array(3)).join('-'), notes: '' }); }}
                           className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold text-[11px]"
                         >
                           Issue to Site
                         </button>
                         <button
                           type="button"
-                          onClick={() => { setTxTarget({ mode: 'return', item }); setTxForm({ quantity: 1, issued_to: '', reference_no: '', notes: '' }); }}
+                          onClick={() => { setTxTarget({ mode: 'return', item }); setTxForm({ quantity: 1, issued_to: '', reference_no: 'SITE-' + crypto.getRandomValues(new Uint32Array(3)).join('-'), notes: '' }); }}
                           className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-[11px]"
                         >
                           Return to site
@@ -2231,7 +2231,11 @@ const InventoryWarehouseWorkspace: React.FC<{ selectedProject: string; job:strin
                 </div>
               )}
               <div>
-                <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Reference / Notes</label>
+                <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">Movement reference</label>
+                <input aria-label="Movement reference" required maxLength={160} value={txForm.reference_no}
+                  onChange={e => setTxForm(s => ({ ...s, reference_no: e.target.value }))}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl" />
+                <label className="block text-[11px] font-bold text-slate-600 my-1">Notes</label>
                 <input value={txForm.notes} onChange={e => setTxForm(s => ({ ...s, notes: e.target.value }))} placeholder="MIN ref or work package" className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl" />
               </div>
             </div>

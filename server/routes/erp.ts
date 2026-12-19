@@ -194,6 +194,8 @@ export function registerErp(app: Express) {
       if (!response.ok) throw Error("Engine unavailable");
       const { result, error } = await response.json();
       if (error || !result) {
+        if (String(error?.data?.name || "").endsWith(".DuplicateEntry"))
+          return res.status(409).json({error: "A matching record already exists. Check the register before submitting again."});
         const denied = /Access|Unauthorized/.test(error?.data?.name || "");
         return res.status(denied ? 403 : 422).json({
           error: denied

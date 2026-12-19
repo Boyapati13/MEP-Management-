@@ -31,6 +31,8 @@ def call(path, body, token="", status=200):
     except urllib.error.HTTPError as error:
         response = error
     result = json.load(response)
+    if status is None:
+        return response.status
     assert response.status == status or (status == 200 and response.status == 201), (
         path,
         response.status,
@@ -165,7 +167,14 @@ with tempfile.TemporaryDirectory() as temp:
         )
         client = call("login", dict(username="visitor", password=password))["token"]
         call("erp/work", {"action": "read"}, client, 403)
-        partner = work("customers", {"name": "Harbour " + secrets.token_hex(3)})["id"]
+        marker = secrets.token_hex(6)
+        customer = dict(name="Harbour " + marker, email=marker + "@example.invalid")
+        partner = work("customers", customer)["id"]
+        work(
+            "customers",
+            dict(customer, email=customer["email"].upper()),
+            422 if native else 409,
+        )
         if native:
             other_token = call("login", dict(username="other", password=password))[
                 "token"
@@ -196,6 +205,7 @@ with tempfile.TemporaryDirectory() as temp:
             task = work("tasks", {"name": "Air balancing", "project": str(project)})[
                 "id"
             ]
+            work("tasks", {"name": "Air balancing", "project": project}, 409)
             views = work("read")["views"]
             assert any(
                 p["id"] == project and p["name"] == "Valletta HVAC"
@@ -268,6 +278,8 @@ with tempfile.TemporaryDirectory() as temp:
                 )
                 work("timesheets", dict(hours, hours=25), 422)
                 logged = add("timesheets", **hours, hours=2.5)
+                work("timesheets", dict(hours, hours="2.50"), 409)
+                work("people", dict(name="Installer " + suffix, department=dept), 409)
                 asset = add("equipment", name="Tester " + suffix, serial=suffix)
                 ticket = add("maintenance", name="Calibrate", equipment=asset)
                 add("surveys", name="Handover " + suffix)
@@ -299,7 +311,9 @@ with tempfile.TemporaryDirectory() as temp:
                 print(
                     "PASS 29 additional registers, workforce, hours, maintenance, surveys and production drafts"
                 )
-        item = work("products", dict(name="Survey", kind="service", price=560))["id"]
+        product = dict(name="Survey " + marker, kind="service", price=560)
+        item = work("products", product)["id"]
+        work("products", dict(product, name="  SURVEY   " + marker), 409)
         lead = work("pipeline", dict(name="Lighting", partner=partner, amount=1120))[
             "id"
         ]
@@ -324,8 +338,35 @@ with tempfile.TemporaryDirectory() as temp:
         sale = dict(confirmed=True, **confirmation())
         invoice = work("invoice_order", sale)["id"]
         work("invoice_order", sale, 422)
-        vendor = work("vendors", {"name": "Supplier"})["id"]
+        supplier = {"name": "Supplier " + marker}
+        vendor = work("vendors", supplier)["id"]
+        work("vendors", supplier, 409)
         order = work("orders", dict(partner=vendor, **line))["id"]
+        work("orders", dict(partner=str(vendor), **dict(line, qty="2.00")), 409)
+        work("orders", dict(partner=vendor, reference="PO-" + marker, **line))
+        work(
+            "orders",
+            dict(partner=vendor, reference="po-" + marker, **dict(line, price=11)),
+            409,
+        )
+        bill = dict(partner=vendor, reference="Bill-" + marker, **line)
+        from concurrent.futures import ThreadPoolExecutor
+
+        race = dict(partner=vendor, reference="race-" + marker, **line)
+
+        def submit(_):
+            return call("erp/work", {"action": "orders", "data": race}, admin, None)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = sorted(pool.map(submit, range(2)))
+        assert outcomes[0] in (200, 201) and outcomes[1] == 409, outcomes
+        print("PASS concurrent order submissions", outcomes)
+        work("bills", bill)
+        work("bills", dict(bill, price=800), 409)
+        work("quotes", dict(partner=partner, lead=lead, **line), 409)
+        print(
+            "PASS normalized identities and repeated documents, separate references accepted"
+        )
         views = work("read")["views"]
         assert any(
             r["id"] == invoice and r["state"] == "draft" and r["amount_total"] == 1321.6
@@ -648,3 +689,7 @@ with tempfile.TemporaryDirectory() as temp:
                 )
                 print("PASS browser")
                 browser.close()
+
+    with server([binding]) as fresh:
+        call("erp/work", {"action": "orders", "data": race}, fresh, 409)
+        print("PASS duplicate prevention after server restart")

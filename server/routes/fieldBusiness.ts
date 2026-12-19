@@ -25,6 +25,31 @@ type Data = Record<string, unknown>;
 type Cell = number | string | [number, string];
 type Row = Record<string, Cell> & { id: number };
 
+function identity(kind: string, value: Record<string, Cell>) {
+  const clean = (v: Cell | undefined) => String(v ?? "").trim().replace(/\s+/g," ").toLowerCase();
+  const link = (v: Cell) => Array.isArray(v) ? v[0] : null;
+  const reference = clean(value.reference);
+  const partner = link(value.partner_id);
+  let parts: unknown[];
+  switch (kind) {
+    case "customers":
+    case "vendors":
+      parts = value.email ? [clean(value.email)] : [clean(value.name), clean(value.phone)];
+      break;
+    case "products":
+      parts = [value.kind, clean(value.name)];
+      break;
+    case "pipeline":
+      parts = [partner, clean(value.name), reference || value.created_day];
+      break;
+    default:
+      parts = reference ? [partner, "ref", reference] :
+        [partner, "draft", value.date_order || value.invoice_date, link(value.product),
+         value.quantity, value.unit_price, value.vat_percent, link(value.opportunity_id)];
+  }
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
 export function initBusiness() {
   db.exec(`CREATE TABLE IF NOT EXISTS business_records (
  id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, kind TEXT NOT NULL,
@@ -33,7 +58,23 @@ export function initBusiness() {
  CREATE INDEX IF NOT EXISTS business_list ON business_records(scope,kind,id);
  CREATE UNIQUE INDEX IF NOT EXISTS business_contact_email
  ON business_records(scope,kind,lower(json_extract(payload,'$.email')))
- WHERE kind IN ('customers','vendors') AND json_extract(payload,'$.email')<>'';`);
+ WHERE kind IN ('customers','vendors') AND json_extract(payload,'$.email')<>'';
+ CREATE TABLE IF NOT EXISTS business_identities (
+  scope TEXT NOT NULL, kind TEXT NOT NULL, digest TEXT NOT NULL,
+  record_id INTEGER NOT NULL REFERENCES business_records(id) ON DELETE CASCADE,
+  PRIMARY KEY(scope,kind,digest));
+ CREATE TABLE IF NOT EXISTS business_migrations (name TEXT PRIMARY KEY);`);
+  // Preserve historical duplicates. Reserve their identities without changing balances.
+  transaction(() => {
+    if (db.prepare("SELECT 1 FROM business_migrations WHERE name='identities-v1'").get()) return;
+    const insert = db.prepare("INSERT OR IGNORE INTO business_identities VALUES(?,?,?,?)");
+    for (const row of db.prepare("SELECT * FROM business_records WHERE source_order IS NULL ORDER BY id").iterate()) {
+      const value = JSON.parse(String(row.payload));
+      if (row.kind === "pipeline") value.created_day = String(row.created_at).slice(0,10);
+      insert.run(row.scope,row.kind,identity(String(row.kind),value),row.id);
+    }
+    db.prepare("INSERT INTO business_migrations VALUES('identities-v1')").run();
+  });
 }
 function field(value: unknown, optional = false) {
   if (optional && (value == null || value === "")) return "";
@@ -184,6 +225,13 @@ export async function fieldBusiness(req: Request, action: string, data: Data) {
       values: Record<string, Cell>,
       source: number | null = null,
     ) {
+      if (kind === "pipeline") values.created_day = now.slice(0,10);
+      if (source === null && ["quotes","orders","invoices","bills","pipeline"].includes(kind))
+        values.reference = field(data.reference,true);
+      const key = identity(kind,values);
+      if (source === null) check(
+        !db.prepare("SELECT 1 FROM business_identities WHERE scope=? AND kind=? AND digest=?").get(scope,kind,key),
+        "Matching record already exists. Review the register before submitting again.", 409);
       const id = Number(
         db
           .prepare(
@@ -192,6 +240,8 @@ export async function fieldBusiness(req: Request, action: string, data: Data) {
           .run(scope, kind, JSON.stringify(values), actor, now, source)
           .lastInsertRowid,
       );
+      if (source === null)
+        db.prepare("INSERT INTO business_identities VALUES(?,?,?,?)").run(scope,kind,key,id);
       if (!values.name) {
         const prefix = (
           {

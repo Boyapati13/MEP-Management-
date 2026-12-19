@@ -57,7 +57,7 @@ export function registerLists(app:Express){
     check(fields.every(Boolean) && fields.includes(key) && new Set(fields).size===fields.length,'Check the column headings against the template');
     const seen=new Set<string>(), now=new Date().toISOString();
     const table=employees?'workers':siteStock?'inventory_items':'warehouse_stock', scope=employees||siteStock?'project_id':'owner';
-    const find=db.prepare('SELECT * FROM '+table+' WHERE '+scope+'=? AND '+key+'=? COLLATE NOCASE');
+    const find=db.prepare('SELECT * FROM '+table+' WHERE '+scope+'=? AND trim('+key+')=? COLLATE NOCASE');
     const changes=rows.map((row,index)=>{
       const line='Row '+(index+2)+' – ';
       check(row.length<=fields.length && row.every(v=>v.length<=200),line+'check columns or field length');

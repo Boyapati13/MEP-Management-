@@ -6,6 +6,7 @@ import io
 import re
 from openpyxl import Workbook
 from odoo.exceptions import ValidationError
+from .duplicates import reserve
 
 
 def contact_import(env, data):
@@ -51,6 +52,8 @@ def contact_import(env, data):
         return {"preview": contacts, "token": token}
     if token != data["confirm"]:
         raise ValidationError("Preview changed")
+    for row in contacts:
+        reserve(env, "customers", row)
     return {"created": len(partners.create(contacts))}
 
 

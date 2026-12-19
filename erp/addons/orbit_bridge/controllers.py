@@ -8,6 +8,7 @@ from odoo import Command, fields, models
 from odoo.exceptions import AccessError, ValidationError
 from odoo.http import Controller, request, route
 
+from .duplicates import DuplicateEntry, reserve
 from .exchange import contact_import, excel
 from .operations import available
 from .warehouse import can_import, catalogue
@@ -24,7 +25,7 @@ VIEWS = {
     ),
     "quotes": (
         "sale.order",
-        "name partner_id date_order state amount_total currency_id opportunity_id invoice_status write_date",
+        "name partner_id client_order_ref date_order state amount_total currency_id opportunity_id invoice_status write_date",
         [],
     ),
     "products": (
@@ -34,17 +35,17 @@ VIEWS = {
     ),
     "orders": (
         "purchase.order",
-        "name partner_id date_order state amount_total currency_id",
+        "name partner_id partner_ref date_order state amount_total currency_id",
         [],
     ),
     "invoices": (
         "account.move",
-        "name partner_id invoice_date state amount_total amount_residual currency_id",
+        "name partner_id ref invoice_date state amount_total amount_residual currency_id",
         [("move_type", "=", "out_invoice")],
     ),
     "bills": (
         "account.move",
-        "name partner_id invoice_date state amount_total amount_residual currency_id",
+        "name partner_id ref invoice_date state amount_total amount_residual currency_id",
         [("move_type", "=", "in_invoice")],
     ),
     "inventory": (
@@ -195,7 +196,28 @@ def review_order(env, data, confirmed):
     return {"id": record.id, "state": record.state}
 
 
+def check_existing(env, model, domain):
+    if (
+        env[model]
+        .with_context(active_test=False)
+        .search_count(scope(env, model) + domain, limit=1)
+    ):
+        raise DuplicateEntry("Existing business record")
+
+
+def exact(value):
+    return (
+        value.replace(chr(92), chr(92) * 2)
+        .replace("%", chr(92) + "%")
+        .replace("_", chr(92) + "_")
+    )
+
+
 def write_record(env, action, data, views):
+    reference = text(data, "reference", True)
+    if action in views and action != "projects":
+        env[views[action][0]].check_access("create")
+        reserve(env, action, data)
     company = env.company.id
     if action in (
         "equipment",
@@ -219,7 +241,11 @@ def write_record(env, action, data, views):
         if action in ("people", "jobs") and data.get("department"):
             vals["department_id"] = linked(env, "hr.department", data["department"]).id
         if action == "people":
-            vals["work_email"] = text(data, "email", True) or False
+            vals["work_email"] = text(data, "email", True).lower() or False
+            if vals["work_email"]:
+                check_existing(
+                    env, model, [("work_email", "=ilike", exact(vals["work_email"]))]
+                )
         if action == "centres":
             vals["code"] = text(data, "code", True) or False
         return env[model].create(vals)
@@ -298,17 +324,39 @@ def write_record(env, action, data, views):
             }
         )
     if action in ("customers", "vendors"):
+        email = text(data, "email", True).lower()
+        rank = "customer_rank" if action == "customers" else "supplier_rank"
+        where = (
+            [("email", "=ilike", exact(email))]
+            if email
+            else [
+                ("name", "=ilike", exact(text(data, "name"))),
+                ("phone", "=", text(data, "phone", True) or False),
+                ("is_company", "=", True),
+            ]
+        )
+        check_existing(env, "res.partner", [(rank, ">", 0), *where])
         return env["res.partner"].create(
             {
                 "name": text(data, "name"),
                 "is_company": True,
                 "company_id": company,
-                "email": text(data, "email", True),
+                "email": email,
                 "phone": text(data, "phone", True),
                 ("customer_rank" if action == "customers" else "supplier_rank"): 1,
             }
         )
     if action == "products":
+        if data.get("kind") not in ("service", "goods"):
+            raise ValidationError("Select goods or service")
+        check_existing(
+            env,
+            "product.product",
+            [
+                ("name", "=ilike", exact(text(data, "name"))),
+                ("type", "=", "service" if data["kind"] == "service" else "consu"),
+            ],
+        )
         return env["product.product"].create(
             {
                 "company_id": company,
@@ -372,6 +420,21 @@ def write_record(env, action, data, views):
             raise ValidationError("Enter quantity")
         line = {"product_id": product.id, "price_unit": number(data, "price")}
         vals = {"partner_id": partner.id, "company_id": company}
+        if reference:
+            field = {"quotes": "client_order_ref", "orders": "partner_ref"}.get(
+                action, "ref"
+            )
+            model, _, domain = views[action]
+            check_existing(
+                env,
+                model,
+                [
+                    *domain,
+                    ("partner_id", "=", partner.id),
+                    (field, "=ilike", exact(reference)),
+                ],
+            )
+            vals[field] = reference
         if action in ("invoices", "bills"):
             line.update(quantity=qty)
             return env["account.move"].create(
