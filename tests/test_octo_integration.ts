@@ -9,7 +9,7 @@ db.exec(`CREATE TABLE projects(id TEXT PRIMARY KEY); INSERT INTO projects VALUES
  CREATE TABLE dailylogs(id TEXT PRIMARY KEY,project_id TEXT,date TEXT,notes TEXT);
  CREATE TABLE record_owners(module TEXT,record_id TEXT,user_id TEXT);`);
 const app = express(); app.use(express.json());
-const token = 'integration-test-secret-01234567890123456789';
+const token = crypto.randomUUID();
 process.env.OCTO_INGEST_TOKEN = token;
 const audit: any[] = [];
 const auth = (req: any, res: any, next: any) => {
@@ -33,6 +33,9 @@ try {
   assert.equal((await call('/api/octo/groups', 'PUT', group, 'ProjectManager')).status, 403);
   assert.equal((await call('/api/octo/groups', 'PUT', group)).status, 200);
   assert.equal((await call('/api/octo/groups', 'PUT', { ...group, project_id: 'p2' })).status, 409);
+  delete process.env.OCTO_INGEST_TOKEN;
+  assert.equal((await call('/api/integrations/octo/messages', 'POST', message, '', token)).status, 503);
+  process.env.OCTO_INGEST_TOKEN = token;
   assert.equal((await call('/api/integrations/octo/messages', 'POST', message, '', 'wrong')).status, 401);
   assert.equal((await call('/api/integrations/octo/messages', 'POST', { ...message, group_id: '120999@g.us' }, '', token)).status, 422);
   assert.equal((await call('/api/integrations/octo/messages', 'POST', { ...message, body: 'a'.repeat(10001) }, '', token)).status, 400);

@@ -1,5 +1,5 @@
 /**
- * MEP FieldHub v1.5.0 — Full 10-Connection Data-Flow & End-to-End Integration Audit Suite
+ * MEP FieldHub 1.6.2 — Full 10-Connection Data-Flow & End-to-End Integration Audit Suite
  *
  * Tests:
  * 1. Excel (.xlsx) & PDF (.pdf) BOQ & Contract Upload + Extraction
@@ -201,7 +201,7 @@ startxref
 
 async function runFullDataflowAudit() {
   console.log("\n======================================================================");
-  console.log("🚀 MEP FIELDHUB v1.5.0 — FULL 10-CONNECTION DATA-FLOW & E2E AUDIT");
+  console.log("🚀 MEP FIELDHUB 1.6.2 — FULL 10-CONNECTION DATA-FLOW & E2E AUDIT");
   console.log("======================================================================\n");
 
   const runId = Date.now().toString().slice(-6);
@@ -217,6 +217,7 @@ async function runFullDataflowAudit() {
     name: "Marina Bay MEP Tower Audit",
     client: "Emaar Development PJSC",
     budget: 100000,
+    currency: "EUR",
     start_date: "2026-04-01",
     end_date: "2026-12-31",
     location: "Dubai Marina, UAE",
@@ -381,10 +382,22 @@ async function runFullDataflowAudit() {
     `Material Request shows BOQ Material ("${chillerMr?.material}"), BOQ Ref ("${chillerMr?.boq_reference}"), Qty (${chillerMr?.quantity} ${chillerMr?.unit}), and Technical Specification ("${chillerMr?.specification}")`
   );
 
-  // Convert Material Request to Purchase Order & verify Cost Tracking!
-  const convertPoRes = await apiJson("POST", `/api/material_requests/${chillerMr.id}/create-po`, token, {
-    vendor: "Daikin Applied Middle East",
-  });
+  // Follow the same review and issue path as the purchasing screen.
+  const path = `/api/material_requests/${chillerMr.id}/create-po`;
+  const vendor = "Daikin Applied Middle East";
+  const unreviewed = await apiJson("POST", path, token, { vendor });
+  assert(unreviewed.status === 409, "Unreviewed BOQ request cannot be ordered");
+  const order = {
+    vendor, amount: 170000,
+    review: {
+      project: projectId, currency: "EUR", status: chillerMr.status,
+      material: chillerMr.material, specification: chillerMr.specification,
+      quantity: chillerMr.quantity, unit: chillerMr.unit,
+    },
+  };
+  const convertPoRes = await apiJson("POST", path, token, order);
+  const duplicate = await apiJson("POST", path, token, order);
+  assert(duplicate.status === 409, "Repeated approval cannot create a second order");
   assert(
     convertPoRes.status === 201 && convertPoRes.data.ok && convertPoRes.data.purchase_order?.id,
     `Converted Material Request (with BOQ Specification) into Purchase Order ${convertPoRes.data.purchase_order?.po_number}`
@@ -559,9 +572,9 @@ async function runFullDataflowAudit() {
     dashRes.status === 200 &&
       Number(dashRes.data.avg_progress) > 0 &&
       Number(dashRes.data.boq_tender_value) >= 300000 &&
-      Number(dashRes.data.po_committed_value) >= 170000 &&
+      Number(dashRes.data.po_committed_value) === order.amount &&
       Number(dashRes.data.verified_inspections_count) >= 1,
-    `Dashboard reflects live metrics: avg_progress=${dashRes.data.avg_progress}%, boq_tender=$${dashRes.data.boq_tender_value}, po_committed=$${dashRes.data.po_committed_value}, verified_inspections=${dashRes.data.verified_inspections_count}`
+    `Dashboard reflects live metrics: avg_progress=${dashRes.data.avg_progress}%, boq_tender=€${dashRes.data.boq_tender_value}, po_committed=€${dashRes.data.po_committed_value}, verified_inspections=${dashRes.data.verified_inspections_count}`
   );
 
   // ---------------------------------------------------------------------------
@@ -614,8 +627,8 @@ async function runFullDataflowAudit() {
   // STEP 8: CONNECTION 10 — WHATSAPP -> OCTO -> PROJECT RECORDS
   // ---------------------------------------------------------------------------
   console.log("\n--- [8] Connection 10: WhatsApp -> Octo -> Project Records & Audit Trail ---");
-  const octoToken = process.env.OCTO_INGEST_TOKEN || "integration-test-secret-01234567890123456789";
-  process.env.OCTO_INGEST_TOKEN = octoToken;
+  const octoToken = process.env.OCTO_INGEST_TOKEN;
+  if (!octoToken) throw Error("Set OCTO_INGEST_TOKEN for the test server and test runner");
 
   const octoGroupId = `${runId.slice(0, 8)}@g.us`;
   const octoGroupRes = await apiJson("PUT", "/api/octo/groups", token, {

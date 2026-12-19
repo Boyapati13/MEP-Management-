@@ -39,6 +39,11 @@ jobs:
       - name: Run Octo integration and durable queue checks
         run: npm run test:octo
 
+      - name: Check appearance, drawings, BOQ tasks, messages and client selections
+        run: |
+          node --import tsx tests/test_appearance_flow.ts
+          node tests/test_seeded_workflows.mjs
+
       - name: Check programme calendar
         run: npx --no-install tsx tests/test_calendar_view_flow.ts
 
@@ -47,6 +52,9 @@ jobs:
           NODE_ENV: production
         run: |
           rm -f "$MEP_DB_PATH" "$MEP_DB_PATH-wal" "$MEP_DB_PATH-shm"
+          export OCTO_INGEST_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$OCTO_INGEST_TOKEN"
+          echo "OCTO_INGEST_TOKEN=$OCTO_INGEST_TOKEN" >> "$GITHUB_ENV"
           node dist/server.cjs > /tmp/mep-ci-server.log 2>&1 &
           echo $! > /tmp/mep-ci-server.pid
           echo "Waiting up to 30 seconds for /api/health..."
@@ -63,6 +71,9 @@ jobs:
             cat /tmp/mep-ci-server.log || true
             exit 1
           fi
+
+      - name: Check BOQ through purchase approval, dashboard, portals and Octo
+        run: npm run test:dataflow
 
       - name: Run E2E Test Suite
         run: npm run test:e2e

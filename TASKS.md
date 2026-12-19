@@ -101,3 +101,11 @@ New business modules are on hold. FieldHub provides the interface and session. T
 - [ ] Review existing duplicate identities and legacy accounts manually before rollout. These changes apply on creation or reset. Existing passwords are not rotated automatically.
 - [ ] Test a signed Windows installation on the target laptop and run a recovery drill with an approved off-device backup before production use.
 - [x] Tested employee register and organisation administrator onboarding in the extracted payload. The enterprise suite passed 119/119 after adding explicit session expiry and fresh login checks on company changes.
+
+## 1.6.2 application-wide release checks
+
+- [x] Run the drawing, BOQ, task, message and client selection suites on a disposable seeded database. These checks cover sample data only. The new runner isolates legacy seed scripts in a temporary working directory.
+- [x] Verify rejection of unreviewed and repeated orders, reviewed BOQ specifications and exactly one EUR 170,000 commitment on the sample dashboard. All 43 data-flow assertions passed locally. Added these checks to CI alongside the theme and seeded suites.
+- [x] Run the separate staging load simulation on a local test server. 479 requests completed without request or SQLite busy errors.
+- [x] Disable inbound Octo messages when OCTO_INGEST_TOKEN is missing. Test the disabled and configured paths with disposable credentials. The bridge and server need the same configured secret.
+- [ ] Verify real devices, customer backups, external messaging delivery and production service availability independently from the test fixtures.
