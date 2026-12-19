@@ -1,9 +1,45 @@
+import { check, transaction } from "./siteStores";
 import { Request, Response } from 'express';
 import crypto from 'crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { canEdit } from "../middleware/auth";
 import { canViewProgrammeProcurementRisk } from '../auth/policies';
 import { evaluateProcurementImpact } from '../services/procurementRisk';
 import { writeAudit, broadcastRealtimeEvent } from '../services/auditService';
+
+class ReceiptConflict extends Error {}
+
+// Both receipt routes run inside BEGIN IMMEDIATE. Use the same identity even
+// when the PO description includes a specification appended by procurement.
+function receiveStock(db: DatabaseSync, item: {
+  project: string; material: string; unit: string; sku?: string; boq?: string;
+  category?: string; location: string; quantity: number; note: string; now: string;
+  actor: string; userId: string;
+}) {
+  const {project, quantity, material, unit, now} = item;
+  const matches = db.prepare(`SELECT id,material,unit FROM inventory_items WHERE project_id=? AND
+    ((?<>'' AND trim(sku)=? COLLATE NOCASE) OR
+      (trim(material)=? COLLATE NOCASE AND trim(unit)=? COLLATE NOCASE)) LIMIT 2`)
+    .all(project,item.sku || "",item.sku || "",material.trim(),unit.trim());
+  const current = matches[0];
+  const normal = (v:unknown) => String(v).trim().toLowerCase();
+  if (matches.length > 1 || (current && (normal(current.material)!==normal(material) || normal(current.unit)!==normal(unit))))
+    throw new ReceiptConflict("Ambiguous stock match. Check the project SKU, material and unit.");
+  const id = current ? String(current.id) : crypto.randomUUID();
+  if (current) {
+    db.prepare("UPDATE inventory_items SET current_stock=ROUND(current_stock+?,9),last_updated=? WHERE id=?")
+      .run(quantity,now,id);
+  } else {
+    db.prepare(`INSERT INTO inventory_items(id,project_id,sku,material,category,unit,storage_location,current_stock,
+      min_stock_level,unit_cost,boq_reference,last_updated,created_at) VALUES(?,?,?,?,?,?,?,?,5,0,?,?,?)`)
+      .run(id,project,item.sku || "SKU-"+id.slice(0,8).toUpperCase(),material,item.category || "MEP Material",
+        unit,item.location,quantity,item.boq || null,now,now);
+  }
+  db.prepare(`INSERT INTO stock_movements(id,project_id,inventory_item_id,movement_type,quantity,reference_no,notes,created_by,created_at)
+    VALUES(?,?,?,'IN_GRN',?,?,?,?,?)`)
+    .run(crypto.randomUUID(),project,id,quantity,item.note,"Received on site",item.actor,now);
+  writeAudit(item.userId,"inventory_items",id,project,"grn_in",null,{material,receivedQty:quantity});
+}
 
 export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequired: any, hasProjectAccess: any) {
   app.get('/api/procurement/programme-impact', authRequired, (req: Request, res: Response) => {
@@ -93,9 +129,10 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
 
   // Convert Material Request (with BOQ Material & Specification) into a Purchase Order & sync Cost Tracking
   app.post(['/api/material_requests/:id/create-po', '/api/material-requests/:id/create-po'], authRequired, (req: Request, res: Response) => {
+    let open = false;
     try {
       const user = req.user!;
-      if (user.role === 'Client' || user.role === 'Subcontractor' || user.role === 'Worker') {
+      if (!canEdit(user,"purchase_orders")) {
         res.status(403).json({ error: 'Internal commercial/procurement permission required to issue Purchase Orders' });
         return;
       }
@@ -127,7 +164,12 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       const poAmount = Number(body.amount ?? (boqItem?.tender_amount ? boqItem.tender_amount : qty * unitRate));
       const vendor = body.vendor || mr.supplier || 'Approved MEP Supplier';
       const poCount = ((db.prepare('SELECT COUNT(*) as c FROM purchase_orders WHERE project_id = ?').get(mr.project_id) as any)?.c || 0) + 1;
-      const poNumber = body.po_number || `PO-${String(poCount).padStart(4, '0')}`;
+      let seq = poCount;
+      const taken = (value:string) => db.prepare("SELECT 1 FROM purchase_orders WHERE project_id=? AND trim(po_number)=? COLLATE NOCASE").get(mr.project_id,value);
+      let poNumber = String(body.po_number || "").trim();
+      if (!poNumber) {
+        do { poNumber = "PO-" + String(seq++).padStart(4,"0"); } while (taken(poNumber));
+      }
       const expectedDelivery = body.expected_delivery || mr.required_date || new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
       const poId = crypto.randomUUID();
       const today = new Date().toISOString().slice(0, 10);
@@ -137,6 +179,15 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       const poTaxAmount = Math.round(poAmount * (poTaxRate / 100) * 100) / 100;
       const poGrossTotal = Math.round((poAmount + poTaxAmount) * 100) / 100;
 
+      if (!Number.isFinite(poGrossTotal) || poAmount < 0 || poTaxRate < 0) {
+        res.status(422).json({error:"Check order amount and tax"}); return;
+      }
+      db.exec("BEGIN IMMEDIATE");
+      open = true;
+      if (taken(poNumber) || db.prepare("SELECT 1 FROM material_requests WHERE id=? AND (coalesce(po_id,'')<>'' OR coalesce(po_number,'')<>'')").get(mr.id)) {
+        db.exec("ROLLBACK"); open = false;
+        res.status(409).json({error:"Purchase order or request link already exists"}); return;
+      }
       db.prepare(`
         INSERT INTO purchase_orders (
           id, project_id, po_number, vendor, description, amount, status,
@@ -192,6 +243,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         material_request_id: mr.id,
         amount: poAmount,
       });
+      db.exec("COMMIT"); open = false;
       broadcastRealtimeEvent({
         type: 'mutation',
         userId: user.user_id,
@@ -221,6 +273,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         cost_synced: poAmount
       });
     } catch (err: any) {
+      if (open) db.exec("ROLLBACK");
       res.status(500).json({ error: err.message });
     }
   });
@@ -256,8 +309,8 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
     let transactionOpen = false;
     try {
       const user = req.user!;
-      if (user.role === 'Client') {
-        res.status(403).json({ error: 'Clients cannot record site material receipts' });
+      if (!canEdit(user,"material_requests")) {
+        res.status(403).json({ error: 'Material receipt access required' });
         return;
       }
       const mr = db.prepare('SELECT * FROM material_requests WHERE id = ?').get(req.params.id) as any;
@@ -288,7 +341,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       db.exec('BEGIN IMMEDIATE');
       transactionOpen = true;
       const previous = db.prepare(`SELECT COALESCE(SUM(received_quantity),0) AS qty FROM site_material_receipts WHERE project_id=? AND (material_request_id=? OR (po_id IS NOT NULL AND po_id=?))`).get(mr.project_id, mr.id, mr.po_id || null) as any;
-      const duplicate = db.prepare(`SELECT id FROM site_material_receipts WHERE project_id=? AND delivery_note_ref=? AND (material_request_id=? OR (po_id IS NOT NULL AND po_id=?))`).get(mr.project_id, note, mr.id, mr.po_id || null);
+      const duplicate = db.prepare(`SELECT id FROM site_material_receipts WHERE project_id=? AND trim(delivery_note_ref)=? COLLATE NOCASE AND (material_request_id=? OR (po_id IS NOT NULL AND po_id=?))`).get(mr.project_id, note, mr.id, mr.po_id || null);
       if (duplicate) {
         db.exec('ROLLBACK'); transactionOpen = false;
         res.status(409).json({ error: 'Delivery note already recorded for this order' });
@@ -381,28 +434,10 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         delivery_note_ref: deliveryNoteRef,
       });
 
-      if (receivedQty > 0) {
-        const matLabel = mr.material || mr.description || 'MEP Material';
-        const existingInv = db.prepare(
-          `SELECT * FROM inventory_items WHERE project_id = ? AND LOWER(material) = LOWER(?) LIMIT 1`
-        ).get(mr.project_id, matLabel) as any;
-        const invId = existingInv?.id || crypto.randomUUID();
-        if (existingInv) {
-          db.prepare(`UPDATE inventory_items SET current_stock = current_stock + ?, storage_location = ?, last_updated = ? WHERE id = ?`)
-            .run(receivedQty, storageLocation, now, invId);
-        } else {
-          db.prepare(
-            `INSERT INTO inventory_items (id, project_id, sku, material, category, unit, storage_location, current_stock, min_stock_level, unit_cost, boq_reference, last_updated, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 0, ?, ?, ?)`
-          ).run(invId, mr.project_id, mr.boq_reference || `SKU-${invId.slice(0, 6).toUpperCase()}`, matLabel, mr.discipline || 'MEP Material', mr.unit || 'Unit', storageLocation, receivedQty, mr.boq_reference || null, now, now);
-        }
-        db.prepare(
-          `INSERT INTO stock_movements (id, project_id, inventory_item_id, movement_type, quantity, reference_no, notes, created_by, created_at)
-           VALUES (?, ?, ?, 'IN_GRN', ?, ?, ?, ?, ?)`
-        ).run(crypto.randomUUID(), mr.project_id, invId, receivedQty, deliveryNoteRef || mr.po_number || receiptId, `Received on site from Material Request`, user.name || user.user_id, now);
-        writeAudit(user.user_id, 'inventory_items', invId, mr.project_id, 'grn_in', null, { material: matLabel, receivedQty });
-      }
-
+      receiveStock(db,{project:mr.project_id,material:mr.material || mr.description || 'MEP Material',
+        unit:mr.unit || 'Unit',sku:mr.boq_reference || mr.po_number,boq:mr.boq_reference,category:mr.discipline,
+        location:storageLocation,quantity:receivedQty,note:deliveryNoteRef,now,
+        actor:user.name || user.user_id,userId:user.user_id});
       db.exec('COMMIT');
       transactionOpen = false;
       res.status(201).json({
@@ -413,6 +448,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       });
     } catch (err: any) {
       if (transactionOpen) db.exec('ROLLBACK');
+      if (err instanceof ReceiptConflict) {res.status(409).json({error:err.message}); return;}
       res.status(500).json({ error: err.message });
     }
   });
@@ -422,8 +458,8 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
     let transactionOpen = false;
     try {
       const user = req.user!;
-      if (user.role === 'Client') {
-        res.status(403).json({ error: 'Clients cannot record site material receipts' });
+      if (!canEdit(user,"material_requests")) {
+        res.status(403).json({ error: 'Material receipt access required' });
         return;
       }
       const po = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(req.params.id) as any;
@@ -439,13 +475,15 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       const body = req.body || {};
       // Older purchase orders did not store their quantity. Use the linked
       // material request only when the link identifies a single request.
-      const linkedRequests = po.quantity == null
-        ? db.prepare('SELECT quantity, unit FROM material_requests WHERE project_id = ? AND po_id = ? LIMIT 2')
-          .all(po.project_id, po.id)
-        : [];
+      const linkedRequests = db.prepare('SELECT quantity,unit,material,description,boq_reference,discipline FROM material_requests WHERE project_id=? AND po_id=? LIMIT 2')
+        .all(po.project_id,po.id) as any[];
+      if (linkedRequests.length>1) {
+        res.status(409).json({error:"Multiple material requests reference this order. Reconcile the links before receiving."}); return;
+      }
       const linkedRequest = linkedRequests.length === 1 ? linkedRequests[0] : undefined;
       const orderedQty = Number(po.quantity ?? linkedRequest?.quantity);
-      const unit = po.unit || linkedRequest?.unit || 'Lot';
+      const unit = linkedRequest ? linkedRequest.unit || 'Unit' : po.unit || 'Lot';
+      const material = linkedRequest ? linkedRequest.material || linkedRequest.description || 'MEP Material' : po.description || po.vendor || 'PO Delivery';
       const receivedQty = Number(body.received_quantity);
       if (!Number.isFinite(orderedQty) || orderedQty <= 0 || !Number.isFinite(receivedQty) || receivedQty <= 0) {
         res.status(400).json({ error: 'Valid positive ordered and shipment quantities required' });
@@ -459,7 +497,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       db.exec('BEGIN IMMEDIATE');
       transactionOpen = true;
       const previous = db.prepare(`SELECT COALESCE(SUM(received_quantity),0) AS qty FROM site_material_receipts WHERE project_id=? AND po_id=?`).get(po.project_id, po.id) as any;
-      const duplicate = db.prepare(`SELECT id FROM site_material_receipts WHERE project_id=? AND delivery_note_ref=? AND po_id=?`).get(po.project_id, note, po.id);
+      const duplicate = db.prepare(`SELECT id FROM site_material_receipts WHERE project_id=? AND trim(delivery_note_ref)=? COLLATE NOCASE AND po_id=?`).get(po.project_id, note, po.id);
       if (duplicate) {
         db.exec('ROLLBACK'); transactionOpen = false;
         res.status(409).json({ error: 'Delivery note already recorded for this order' });
@@ -508,7 +546,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         po.project_id,
         po.id,
         po.po_number || null,
-        po.description || po.vendor || 'PO Delivery',
+        material,
         orderedQty,
         receivedQty,
         missingQty,
@@ -528,28 +566,10 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         missing_quantity: missingQty,
       });
 
-      if (receivedQty > 0) {
-        const matLabel = po.description || po.vendor || 'PO Delivery';
-        const existingInv = db.prepare(
-          `SELECT * FROM inventory_items WHERE project_id = ? AND LOWER(material) = LOWER(?) LIMIT 1`
-        ).get(po.project_id, matLabel) as any;
-        const invId = existingInv?.id || crypto.randomUUID();
-        if (existingInv) {
-          db.prepare(`UPDATE inventory_items SET current_stock = current_stock + ?, storage_location = ?, last_updated = ? WHERE id = ?`)
-            .run(receivedQty, storageLocation, now, invId);
-        } else {
-          db.prepare(
-            `INSERT INTO inventory_items (id, project_id, sku, material, category, unit, storage_location, current_stock, min_stock_level, unit_cost, boq_reference, last_updated, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 0, ?, ?, ?)`
-          ).run(invId, po.project_id, po.po_number || `SKU-${invId.slice(0, 6).toUpperCase()}`, matLabel, po.trade || 'MEP Material', unit, storageLocation, receivedQty, null, now, now);
-        }
-        db.prepare(
-          `INSERT INTO stock_movements (id, project_id, inventory_item_id, movement_type, quantity, reference_no, notes, created_by, created_at)
-           VALUES (?, ?, ?, 'IN_GRN', ?, ?, ?, ?, ?)`
-        ).run(crypto.randomUUID(), po.project_id, invId, receivedQty, deliveryNoteRef || po.po_number || receiptId, `Received on site from Purchase Order`, user.name || user.user_id, now);
-        writeAudit(user.user_id, 'inventory_items', invId, po.project_id, 'grn_in', null, { material: matLabel, receivedQty });
-      }
-
+      receiveStock(db,{project:po.project_id,material,unit,sku:linkedRequest?.boq_reference || po.po_number,
+        boq:linkedRequest?.boq_reference,category:linkedRequest?.discipline || po.trade,
+        location:storageLocation,quantity:receivedQty,note:deliveryNoteRef,now,
+        actor:user.name || user.user_id,userId:user.user_id});
       db.exec('COMMIT');
       transactionOpen = false;
       res.status(201).json({
@@ -560,6 +580,7 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       });
     } catch (err: any) {
       if (transactionOpen) db.exec('ROLLBACK');
+      if (err instanceof ReceiptConflict) {res.status(409).json({error:err.message}); return;}
       res.status(500).json({ error: err.message });
     }
   });
@@ -593,9 +614,10 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
   });
 
   app.post('/api/inventory', authRequired, (req: Request, res: Response) => {
+    let open = false;
     try {
       const user = req.user!;
-      if (user.role === 'Client') {
+      if (!canEdit(user,"material_requests")) {
         res.status(403).json({ error: 'Forbidden' });
         return;
       }
@@ -610,14 +632,26 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
       }
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
-      const qty = Math.max(0, Number(current_stock || 0));
+      const qty = Number(current_stock || 0);
+      if (![qty,Number(unit_cost || 0),Number(min_stock_level ?? 5)].every(n=>Number.isFinite(n)&&n>=0)) {
+        res.status(422).json({error:"Invalid stock quantities or price"});return;
+      }
+      const code = String(sku || "").trim();
+      db.exec("BEGIN IMMEDIATE"); open = true;
+      const duplicate = code
+        ? db.prepare("SELECT 1 FROM inventory_items WHERE project_id=? AND trim(sku)=? COLLATE NOCASE").get(project_id,code)
+        : db.prepare("SELECT 1 FROM inventory_items WHERE project_id=? AND trim(material)=trim(?) COLLATE NOCASE AND trim(unit)=trim(?) COLLATE NOCASE").get(project_id,material,unit||"Unit");
+      if (duplicate) {
+        db.exec("ROLLBACK"); open = false;
+        res.status(409).json({error:"Stock item already exists in this project"});return;
+      }
       db.prepare(
         `INSERT INTO inventory_items (id, project_id, sku, material, category, unit, storage_location, current_stock, min_stock_level, unit_cost, boq_reference, last_updated, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id,
         project_id,
-        sku || `SKU-${id.slice(0, 6).toUpperCase()}`,
+        code || `SKU-${id.slice(0, 6).toUpperCase()}`,
         material,
         category || 'MEP Material',
         unit || 'Unit',
@@ -636,97 +670,66 @@ export function registerProcurementRoutes(app: any, db: DatabaseSync, authRequir
         ).run(crypto.randomUUID(), project_id, id, qty, Number(unit_cost || 0), user.name || user.user_id, now);
       }
       writeAudit(user.user_id, 'inventory_items', id, project_id, 'create', null, { material, current_stock: qty });
+      db.exec("COMMIT"); open = false;
       res.status(201).json(db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(id));
     } catch (err: any) {
+      if (open) db.exec("ROLLBACK");
       res.status(500).json({ error: err.message });
     }
   });
 
-  app.post('/api/inventory/:id/issue', authRequired, (req: Request, res: Response) => {
-    try {
+  // Serialize the balance check, ledger movement and audit as one unit.
+  for (const action of ["issue", "return"] as const) {
+    app.post(`/api/inventory/:id/${action}`, authRequired, (req: Request, res: Response) => {
       const user = req.user!;
-      if (user.role === 'Client') {
-        res.status(403).json({ error: 'Forbidden' });
-        return;
-      }
-      const item = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(req.params.id) as any;
-      if (!item) {
-        res.status(404).json({ error: 'Inventory item not found' });
-        return;
-      }
-      if (!hasProjectAccess(user, item.project_id)) {
-        res.status(403).json({ error: 'No access to project' });
-        return;
-      }
-      const { quantity, work_package_id, task_id, issued_to, reference_no, notes } = req.body || {};
-      const qty = Number(quantity || 0);
-      if (!Number.isFinite(qty) || qty <= 0) {
-        res.status(400).json({ error: 'Positive issue quantity required' });
-        return;
-      }
-      if (qty > Number(item.current_stock || 0)) {
-        res.status(400).json({ error: `Insufficient stock on hand (${item.current_stock} ${item.unit} available)` });
-        return;
-      }
-      const now = new Date().toISOString();
-      db.prepare(`UPDATE inventory_items SET current_stock = current_stock - ?, last_updated = ? WHERE id = ?`)
-        .run(qty, now, item.id);
-      const mvId = crypto.randomUUID();
-      db.prepare(
-        `INSERT INTO stock_movements (id, project_id, inventory_item_id, movement_type, quantity, unit_cost, work_package_id, task_id, issued_to, reference_no, notes, created_by, created_at)
-         VALUES (?, ?, ?, 'OUT_ISSUE', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(mvId, item.project_id, item.id, qty, Number(item.unit_cost || 0), work_package_id || null, task_id || null, issued_to || null, reference_no || null, notes || null, user.name || user.user_id, now);
-      writeAudit(user.user_id, 'inventory_items', item.id, item.project_id, 'issue', item, { quantity: qty, issued_to });
-      res.status(201).json({
-        ok: true,
-        item: db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(item.id),
-        movement: db.prepare('SELECT * FROM stock_movements WHERE id = ?').get(mvId),
+      const body = req.body || {};
+      const qty = Number(body.quantity);
+      const issuing = action === "issue";
+      const type = issuing ? "OUT_ISSUE" : "RETURN";
+      const ref = String(body.reference_no || "").trim();
+      const result = transaction(() => {
+        check(canEdit(user,"material_requests"),"Forbidden",403);
+        const item = db.prepare("SELECT * FROM inventory_items WHERE id=?").get(req.params.id) as any;
+        check(item,"Inventory item not found",404);
+        check(hasProjectAccess(user,item.project_id),"No access to project",403);
+        check(Number.isFinite(qty) && qty>0 && qty<=1e9 && Number(qty.toFixed(9))===qty &&
+          typeof body.quantity !== "boolean" && ref.length<=160,"Check quantity and reference",400);
+        if (ref) {
+          check(!db.prepare(`SELECT 1 FROM stock_movements WHERE inventory_item_id=?
+            AND movement_type=? AND trim(reference_no)=? COLLATE NOCASE`).get(item.id,type,ref),
+            "Movement reference already recorded",409);
+        }
+        if (issuing) {
+          check(qty<=Number(item.current_stock),"Insufficient stock on hand",400);
+          if (body.task_id)
+            check(db.prepare("SELECT 1 FROM tasks WHERE id=? AND project_id=?").get(body.task_id,item.project_id),"Invalid project task");
+          if (body.work_package_id)
+            check(db.prepare("SELECT 1 FROM work_packages WHERE id=? AND project_id=?").get(body.work_package_id,item.project_id),"Invalid project package");
+        } else {
+          const balance = db.prepare(`SELECT round(coalesce(sum(CASE movement_type
+            WHEN 'OUT_ISSUE' THEN quantity WHEN 'RETURN' THEN -quantity ELSE 0 END),0),9) outstanding
+            FROM stock_movements WHERE project_id=? AND inventory_item_id=?`).get(item.project_id,item.id);
+          check(qty<=Number(balance?.outstanding),"Return exceeds the quantity still issued to crews",409);
+        }
+        const now = new Date().toISOString();
+        const movement = crypto.randomUUID();
+        db.prepare("UPDATE inventory_items SET current_stock=ROUND(current_stock+?,9), last_updated=? WHERE id=?")
+          .run(issuing ? -qty : qty,now,item.id);
+        db.prepare(`INSERT INTO stock_movements(id,project_id,inventory_item_id,movement_type,quantity,unit_cost,
+          work_package_id,task_id,issued_to,reference_no,notes,created_by,created_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(movement,item.project_id,item.id,type,qty,Number(item.unit_cost || 0),
+            issuing && body.work_package_id || null,issuing && body.task_id || null,issuing && body.issued_to || null,
+            ref || movement,body.notes || (issuing ? null : "Returned unused material to site store"),user.name || user.user_id,now);
+        writeAudit(user.user_id,"inventory_items",item.id,item.project_id,action,item,{quantity:qty,reference_no:ref || movement});
+        return {
+          ok:true,
+          item:db.prepare("SELECT * FROM inventory_items WHERE id=?").get(item.id),
+          movement:db.prepare("SELECT * FROM stock_movements WHERE id=?").get(movement),
+        };
       });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
-
-  app.post('/api/inventory/:id/return', authRequired, (req: Request, res: Response) => {
-    try {
-      const user = req.user!;
-      if (user.role === 'Client') {
-        res.status(403).json({ error: 'Forbidden' });
-        return;
-      }
-      const item = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(req.params.id) as any;
-      if (!item) {
-        res.status(404).json({ error: 'Inventory item not found' });
-        return;
-      }
-      if (!hasProjectAccess(user, item.project_id)) {
-        res.status(403).json({ error: 'No access to project' });
-        return;
-      }
-      const { quantity, reference_no, notes } = req.body || {};
-      const qty = Number(quantity || 0);
-      if (!Number.isFinite(qty) || qty <= 0) {
-        res.status(400).json({ error: 'Positive return quantity required' });
-        return;
-      }
-      const now = new Date().toISOString();
-      db.prepare(`UPDATE inventory_items SET current_stock = current_stock + ?, last_updated = ? WHERE id = ?`)
-        .run(qty, now, item.id);
-      const mvId = crypto.randomUUID();
-      db.prepare(
-        `INSERT INTO stock_movements (id, project_id, inventory_item_id, movement_type, quantity, unit_cost, reference_no, notes, created_by, created_at)
-         VALUES (?, ?, ?, 'RETURN', ?, ?, ?, ?, ?, ?)`
-      ).run(mvId, item.project_id, item.id, qty, Number(item.unit_cost || 0), reference_no || null, notes || 'Returned unused material to site store', user.name || user.user_id, now);
-      writeAudit(user.user_id, 'inventory_items', item.id, item.project_id, 'return', item, { quantity: qty });
-      res.status(201).json({
-        ok: true,
-        item: db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(item.id),
-        movement: db.prepare('SELECT * FROM stock_movements WHERE id = ?').get(mvId),
-      });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  });
+      res.status(201).json(result);
+    });
+  }
 
   app.get('/api/inventory/movements', authRequired, (req: Request, res: Response) => {
     try {

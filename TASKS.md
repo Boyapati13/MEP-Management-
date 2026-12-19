@@ -11,7 +11,7 @@
 
 - [x] Commercial → Business ERP in the existing React application. One browser login with a scoped personal credential held by the FieldHub server.
 - [x] Private Community 20 engine, PostgreSQL and Malta demo company. Verify active FieldHub company, mapped administrator, Odoo identity and allowed company. Reject client, wrong company, wrong actor and unassigned project.
-- [x] Link a company project, repeat safely and create an ERP task. The company and FieldHub project ID form the unique key.
+- [x] Link a company project, repeat safely and view FieldHub tasks. The company and FieldHub project ID form the unique key.
 - [x] Create and reload a customer in Chromium, including a narrow viewport. Exercise customer CSV preview and confirmation and quotation Excel download through the API.
 - [x] Opportunity to quotation, manager confirmation, draft invoice and duplicate rejection. Supplier RFQ creation. FieldHub warehouse and drawing regression checks.
 
@@ -28,3 +28,54 @@ Keep one existing FieldHub shell. Use a private engine behind Express with a sco
 - [ ] Finish the wider SaaS work including onboarding, entitlements, billing, SSO, assistant permissions, remaining ERP modules and security and licence review. No production approval is implied by these tests.
 
 See [installation and API notes](erp/README.md) and [real service tests](tests/erp_integration.py).
+
+## Native finance, manufacturing and payroll development
+
+- [x] Company administrators can post native EUR invoices and bills, record partial or final payments, inspect double-entry lines and export a trial balance.
+- [x] Complete a batch from multiple component quantities, protect reservations, update weighted material cost and create the warehouse and financial entries in one SQLite transaction.
+- [x] Preview monthly pay from hours, rates and manual adjustments, require a matching review before posting, prevent duplicate worker-month postings and export an employee breakdown.
+- [x] Run build, typecheck, FieldHub regression tests, native API tests and Chromium checks using disposable records.
+- [ ] Accounting still needs opening balances, corrections and credit notes, configurable chart, bank reconciliation, statutory reporting, tax review, period locks and multi-currency accounting.
+- [ ] Manufacturing still needs reusable bills of materials, work centres, routing, scheduling, labour and overhead costing, scrap, lot tracking and work in progress.
+- [ ] Payroll still needs approved time import, statutory Malta calculations and validation, correction runs, payslips, filings, payment controls and independent review. Use Talexio for official payroll.
+- [ ] Complete segregation of duties, restore testing and production approval. Existing ERP documents and warehouse movements are not back-posted. The journal includes only transactions recorded through the new controls.
+
+## Warehouse to project inventory
+
+- [x] Warehouse → Stock → Assign to project starts an order with the selected SKU. Choose a job, delivery location and receiving employee. Verify quantities and submit to get a WH-year-sequence number.
+- [x] Warehouse acceptance reserves available units. Only quantities signed for by the assigned employee move into the selected project. Partial deliveries retain the same order number and separate receipt IDs.
+- [x] Record each issue and project receipt atomically. Match the project SKU, material and unit, preserve existing bin locations and average the cost. Block ambiguous SKUs and currency mismatches. No automatic currency conversion.
+- [x] Test partial receipts, rollback, duplicate rejection and a browser assignment. Existing historical receipts are not replayed. Reconcile past physical counts before considering historical imports.
+
+## Project returns to the main warehouse
+
+- [x] Inventory → Return to warehouse lets the project team choose a signed delivery, quantity and reason. A numbered RTN record and outbound movement remove that amount from site stock. The separate Return to site action continues to receive unused materials back from field crews.
+- [x] Warehouse → Returns lists transfers in transit. Confirm physical receipt to credit the main warehouse and reduce the originating job cost. Cancel only after confirming the goods are back on site. Cancellation restores site stock.
+- [x] Check access, match quantities to the original receipt and available stock, reject repeat submissions and test both directions in Chromium. Each dispatch covers one item from one receipt. A receipt can be returned in multiple parts.
+- [ ] Reconcile historical or manually imported stock without paired warehouse and site movement IDs before enabling returns for those records. No historical balances have been changed.
+
+## Community 20 integration · 18 December 2026
+
+- [x] Pin upstream 3c13df3f, install the Operations extension with the existing bridge in a disposable PostgreSQL database and verify the Malta chart and EUR. Exercise the explicit ORM upgrade. Inventory 658 Community add-ons and 16 core directories. Test installation contains 216 Community modules, base and two FieldHub extensions.
+- [x] Expose 29 more scoped registers for a total of 47. Validate their presence through the API and browser. New order reviews use manager checks, a digest of current order details and explicit confirmation.
+- [x] Exercise warehouse product preview, rollback, repeat protection, unchanged balances, equipment and maintenance, departments, recruitment positions, employees, timesheets, surveys, work centres, recipes, manufacturing and purchase confirmations. Test stale and duplicate rejection. Verify two-company isolation on equipment, surveys and departments, and restricted user denial on manager actions.
+- [x] TypeScript checks, production build, Chromium checks in both modes and panel/warehouse regressions passed locally. Tests ran against native processes. No laptop or hosted deployment.
+- [ ] Continue transactional POS, web publishing and checkout, campaign delivery, accounting settlement and reconciliation, manufacturing completion and stock valuation. Build and verify the migration and reconciliation of existing company data before changing modes. No automatic two-way employee, payroll or stock posting. Talexio remains authoritative for payroll.
+- [ ] Validate Compose, coordinated restore, upgrades from a real existing tenant copy, non-admin workflows, the signed Windows package and mobile clients. Review other add-ons by business need and country. Do not enable test fixtures or incompatible localisations indiscriminately.
+
+## Duplicate prevention review · 19 December 2026
+
+- [x] Add company-scoped ERP write protection, including normalized identities and a unique reservation inside the business transaction. Test concurrent submissions and restart protection in both modes.
+- [x] Block conflicting project codes, repeated manual task creation with matching assignment and schedule, project employee numbers, account relinking, stock SKUs, PO numbers and overlapping payroll dates. Store payroll locks and job costs atomically.
+- [x] Reject repeated material-request conversions before changing project costs. Share the receipt stock update between purchase orders and requests. Check partial receipts across screens, case-insensitive references, stock conflicts and partial crew returns. Check role permissions and rollback on invalid movements.
+- [x] Run production build, TypeScript, migration (87), workforce (84), control tower (48), project master (68), lifecycle (66), panel and stock, BOQ generation, native ERP and Community ERP browser and API tests with disposable records.
+- [ ] Reconcile historical records with an authorised company backup before any merge or removal of business data. The migration keeps every old row. External ERP and project books still have separate transaction histories. Unreferenced business entries are harder to distinguish across dates.
+- [ ] Verify cloud service availability, complete CI and production restore rehearsal, validate the Windows and mobile packages, and approve a staged rollout. The hosted readiness endpoint returned 404 during this check. Do not equate development test results with production certification.
+
+## FieldHub 1.6.1 shared dashboard and operational records
+
+- [x] Use the existing FieldHub session and dashboard for administrator company totals, register navigation and return to project work. Retain the sales analysis inside Pipeline and built-in postings under Accounting and payroll.
+- [x] Read projects, tasks, employees, attendance, time, leave, warehouse balances, transfers, project stock, project orders and project bills from FieldHub in both modes. Keep accessible engine counterparts read-only and outside combined search and totals.
+- [x] Test native and Community 20 in Chromium on disposable databases. Verify project links, time entry and duplicate rejection, company scope, Excel, catalogue imports, warehouse issue and return.
+- [ ] Reconcile historical commercial records and supplier documents before switching engines. FieldHub project orders and bills have no automatic link to supplier RFQs or vendor bills. No historic data was migrated.
+- [ ] Validate the production volume, backup and backend health before relying on live business data.

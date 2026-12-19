@@ -1,3 +1,4 @@
+import {MaterialReturns} from './MaterialReturns';
 import {exportFormalDocumentPdf} from '../utils/printDocument';
 import {exportSheet,stockSheet} from '../utils/sheets';
 import {stockGap} from '../workPriorities';
@@ -6,7 +7,7 @@ import {api} from '../api';
 import {ListUpload} from './ListUpload';
 
 const num=(n:number)=>Number(n.toFixed(3));
-const ref=(id:string)=>id.slice(0,8).toUpperCase();
+const ref=(id:string)=>id.startsWith('WH-')?id:id.slice(0,8).toUpperCase();
 type Stroke=number[][];
 type Submit=(action:string,data:any)=>Promise<void>;
 function Signature({strokes,change}:{strokes:Stroke[];change?:(value:Stroke[])=>void}){
@@ -81,7 +82,7 @@ function Ticket({order,approve,send,busy,target}:{order:any;approve:boolean;send
       {r.quantities.map((q:number,i:number)=><p key={i}>{order.lines[i].material} · {q} {order.lines[i].unit}</p>)}
       <p>{r.note}</p><Signature strokes={r.signature}/>
       <button className="store-btn" onClick={()=>exportFormalDocumentPdf({
-        documentType:'Signed delivery',referenceCode:r.id,projectCode:order.job_ref,title:order.destination,
+        documentType:'Signed delivery',referenceCode:r.id,projectCode:order.job_ref+' · '+ref(order.id),title:order.destination,
         issueDate:new Date(r.signed_at).toLocaleString(),notes:r.note,
         metadata:[{label:'Order',value:order.id},{label:'Requested by',value:order.requested_by},{label:'Warehouse',value:order.warehouse_name}],
         columns:[{key:'sku',label:'SKU'},{key:'material',label:'Material'},{key:'unit',label:'Unit'},{key:'requested',label:'Ordered'},{key:'delivered',label:'This delivery'}],
@@ -110,15 +111,15 @@ function Ticket({order,approve,send,busy,target}:{order:any;approve:boolean;send
   </details>;
 }
 
-export function JobOrders({pid,job,changed,target,clearTarget}:{pid:string;job?:string;changed?:()=>void;target?:Selection;clearTarget?:()=>void}){
+export function JobOrders({pid,job,changed,target,clearTarget,initial}:{initial?:string;pid:string;job?:string;changed?:()=>void;target?:Selection;clearTarget?:()=>void}){
   const path='/api/projects/'+pid+'/store-orders';
   const [data,setData]=useState<any>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [destination,setDestination]=useState(''),[receiver,setReceiver]=useState(''),[query,setQuery]=useState('');
-  const [cart,setCart]=useState<Record<string,string>>({}),[code,setCode]=useState<string|undefined>(job);
+  const [cart,setCart]=useState<Record<string,string>>(initial?{[initial]:'1'}:{}),[code,setCode]=useState<string|undefined>(job);
   const [view,setView]=useState('Open'),[term,setTerm]=useState('');
   const [more,setMore]=useState(false);
-  const [open,setOpen]=useState(false);
-  const [picked,setPicked]=useState(false);
+  const [open,setOpen]=useState(!!initial);
+  const [picked,setPicked]=useState(!!initial);
   const seq=useRef(0);
   const refresh=useCallback(async()=>{
     const n=++seq.current;
@@ -195,7 +196,8 @@ export function JobOrders({pid,job,changed,target,clearTarget}:{pid:string;job?:
                 value={cart[i.id]||''} onChange={e=>setCart({...cart,[i.id]:e.target.value})}/></label>)}
         </div>
         {unavailable && <p role="status">Some quantities exceed available stock. The warehouse must restock before acceptance.</p>}
-        <button className="store-btn" disabled={busy||!lines.length||!data.people.length}>Send to warehouse · {lines.length}</button>
+        <p>FieldHub assigns a transfer number when you submit. Acceptance reserves stock. Signing moves delivered quantities into project inventory.</p>
+        <button className="store-btn" disabled={busy||!lines.length||!data.people.length}>{data.warehouse?'Create transfer':'Send to warehouse'} · {lines.length}</button>
       </form>}
     </section>
     {error && <p className="store-box" role="alert">{error}</p>}
@@ -252,9 +254,10 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
   const [query,setQuery]=useState(''),[job,setJob]=useState(selected),[low,setLow]=useState(false);
   const [item,setItem]=useState(''),[busy,setBusy]=useState(false);
   const [target,setTarget]=useState<Selection>();
+  const [transfer,setTransfer]=useState('');
   function showOrder(row:any){
-    setJob(row.project_id);setTab('Job orders');setQuery('');
-    setTarget({order:row.order_id||row.id,receipt:row.receipt_id});
+    setTransfer('');setJob(row.project_id);setTab('Job orders');setQuery('');
+    setTarget({order:row.order_id||row.id,receipt:row.receipt_id?.startsWith("RTN-")?undefined:row.receipt_id});
   }
   const version=useRef(0);
   const load=useCallback(async()=>{
@@ -333,8 +336,10 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
     {book && <>
       <div className="store-row">
         {['Stock','Job orders','Postings','Replenishment'].map((name,i)=><button key={name} className="ops-tab" aria-pressed={tab===name}
-          onClick={()=>{setNotice('');setTab(name);setTarget(undefined);setQuery('');if(i===2)setJob('');else if(i===1)setJob(selected)}}>{name} · {[book.items.length,book.queue.length,book.journal.length,pendingStock.length][i]}</button>)}
+          onClick={()=>{setTransfer('');setNotice('');setTab(name);setTarget(undefined);setQuery('');if(i===2)setJob('');else if(i===1)setJob(selected)}}>{name} · {[book.items.length,book.queue.length,book.journal.length,pendingStock.length][i]}</button>)}
+        <button className="ops-tab" aria-pressed={tab==='Returns'} onClick={()=>{setTab('Returns');setTarget(undefined);setTransfer('');setNotice('')}}>Returns</button>
       </div>
+      {tab==='Returns'&&<MaterialReturns changed={load}/>}
       {notice&&<p role="status">{notice}</p>}
       {tab==='Replenishment'&&<>
         <input aria-label="Search requests" placeholder="Material, SKU or supplier" className="w-full" value={query} onChange={e=>setQuery(e.target.value)}/>
@@ -388,17 +393,18 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
             <tr key={i.id}><td>{i.sku}</td><td>{i.material}</td><td><button className="underline" onClick={()=>{setMoving(i.id);setItem('')}}>{i.storage_location||'Set bin'}</button></td><td>{i.current_stock} {i.unit}</td><td>{i.reserved}</td>
               <td>{i.available} {i.unit}</td><td>{i.min_stock_level} {i.unit}</td>
               <td className={i.shortfall?'text-rose-600 font-bold':''}>{i.shortfall?i.shortfall+' '+i.unit:'—'}</td>
-              <td>{i.currency} {i.unit_cost}</td><td>{pendingIds.has(i.id)?<button className="underline" onClick={()=>{setQuery(i.sku);setTab('Replenishment')}}>View request</button>:<button className="underline" onClick={()=>{setMoving('');setItem(i.id)}}>Receive</button>}</td></tr>)}</tbody></table></div>
+              <td>{i.currency} {i.unit_cost}</td><td><button className="store-btn" disabled={i.available<=0} onClick={()=>{setTransfer(i.id);setJob('');setTarget(undefined);setQuery('');setTab('Job orders')}}>Assign to project</button> {pendingIds.has(i.id)?<button className="underline" onClick={()=>{setQuery(i.sku);setTab('Replenishment')}}>View request</button>:<button className="underline" onClick={()=>{setMoving('');setItem(i.id)}}>Receive</button>}</td></tr>)}</tbody></table></div>
           {!visibleStock.length && <p>{!book.items.length?'Upload stock to start.':low?'No matching shortages':'No matching materials'}</p>}
         </section>
       </>}
       {tab==='Stock'&&book.moves.length>0&&<details className="store-box"><summary>Recent bin moves</summary>{book.moves.map((m:any)=><p key={m.id}>{m.sku} · {m.previous||'—'} → {m.destination} · {m.name} · {new Date(m.posted).toLocaleString()}</p>)}</details>}
       {(tab==='Job orders'||tab==='Postings') && <section className="store-box space-y-3">
+        {transfer&&<p>Transfer {book.items.find((i:any)=>i.id===transfer)?.sku} · Choose the receiving project and confirm the quantity.</p>}
         <select className="w-full" aria-label="Job" value={job} onChange={e=>{setJob(e.target.value);setTarget(undefined);setQuery('')}}>
-          <option value="">{tab==='Postings'?'All jobs and stock movements':'All jobs · open orders'}</option>
+          <option value="">{tab==='Postings'?'All jobs and stock movements':transfer?'Select receiving project':'All jobs · open orders'}</option>
           {projects.map(p=><option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
         </select>
-        {tab==='Job orders' && !job && <>
+        {tab==='Job orders' && !job && !transfer && <>
           <input type="search" aria-label="Find across jobs" className="w-full" placeholder="Job, order, employee or location" value={query} onChange={e=>setQuery(e.target.value)}/>
           {book.queue.filter((o:any)=>match(o.id,o.job,o.code,o.destination,o.recipient,o.job_ref,o.state)).map((o:any)=>
             <button key={o.id} className="store-queue" onClick={()=>showOrder(o)}>
@@ -419,7 +425,7 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
           </table></div>
         </>}
       </section>}
-      {tab==='Job orders' && active && <JobOrders key={job} pid={job} job={active.code||active.name} changed={load} target={target} clearTarget={()=>setTarget(undefined)}/>} 
+      {tab==='Job orders' && active && <JobOrders key={job} initial={transfer} pid={job} job={active.code||active.name} changed={()=>{setTransfer('');load()}} target={target} clearTarget={()=>setTarget(undefined)}/>}
     </>}
   </div>;
 }

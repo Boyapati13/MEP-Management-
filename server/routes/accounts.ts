@@ -49,7 +49,7 @@ export function registerAccounts(app:Express){
     const labour=db.prepare(`SELECT e.currency,SUM(e.gross_pay) total FROM payroll_entries e JOIN payroll_periods p ON p.id=e.payroll_period_id
       WHERE p.project_id=? AND p.status='Locked' GROUP BY e.currency`).all(pid) as any[];
     const materials=db.prepare(`SELECT currency,SUM(-quantity*unit_cost) total FROM warehouse_ledger WHERE project_id=? AND owner=?
-      AND receipt_id IS NOT NULL AND quantity<0 GROUP BY currency`).all(pid,org) as any[];
+      AND receipt_id IS NOT NULL AND (quantity<0 OR receipt_id LIKE 'RTN-%') GROUP BY currency`).all(pid,org) as any[];
     const changes=db.prepare("SELECT SUM(cost_impact) total FROM change_orders WHERE project_id=? AND lower(status)='approved'").get(pid) as any;
     const committed=bills.filter(b=>b.state==='Approved');
     const mixed=[...labour,...materials,...committed,...(forecast?[forecast]:[])].some(x=>x.currency!==job.currency);

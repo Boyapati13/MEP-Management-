@@ -1,4 +1,6 @@
 "use client";
+import { WarehouseCatalogue } from "./WarehouseCatalogue";
+import {Postings} from "./Postings";
 import { Calendar } from "./calendar";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -20,7 +22,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Settings2,
   ShoppingCart,
   Sun,
   Truck,
@@ -43,6 +44,9 @@ type Snapshot = {
   native?: boolean;
   personal?: boolean;
   sales_manager: boolean;
+  warehouse_import?: boolean;
+  purchase_manager?: boolean;
+  production_manager?: boolean;
   company: number;
   companies: { id: number; name: string }[];
   currency: string;
@@ -53,7 +57,7 @@ type Snapshot = {
 };
 const sections: Record<string, [string, LucideIcon, string][]> = {
   Workspace: [
-    ["home", LayoutDashboard, "Overview"],
+    ["postings", Receipt, "Accounting and payroll"],
     ["calendar", CalendarDays, "Calendar"],
     ["pipeline", ChartNoAxesCombined, "Pipeline"],
     ["customers", Users, "Customers"],
@@ -63,9 +67,53 @@ const sections: Record<string, [string, LucideIcon, string][]> = {
     ["products", Package, "Products"],
     ["vendors", Truck, "Vendors"],
     ["orders", ShoppingCart, "Purchasing"],
-    ["inventory", Boxes, "Stock"],
+    ["inventory", Boxes, "Warehouse stock"],
+    ["projectStock", Boxes, "Project stock"],
+    ["projectOrders", ShoppingCart, "Project orders"],
+    ["projectBills", Receipt, "Project bills"],
     ["transfers", Truck, "Transfers"],
     ["manufacturing", Factory, "Manufacturing"],
+  ],
+  Warehouse: [
+    ["warehouses", Boxes, "Warehouses"],
+    ["lots", Boxes, "Lots and serials"],
+    ["reorder", Boxes, "Reordering rules"],
+    ["scrap", Boxes, "Scrap movements"],
+    ["landed", Boxes, "Landed costs"],
+    ["agreements", Boxes, "Purchase agreements"],
+  ],
+  Production: [
+    ["boms", Factory, "Bills of materials"],
+    ["centres", Factory, "Work centres"],
+    ["workorders", Factory, "Work orders"],
+    ["equipment", Factory, "Equipment"],
+    ["maintenance", Factory, "Maintenance requests"],
+    ["repairs", Factory, "Repairs"],
+    ["fleet", Factory, "Fleet"],
+    ["services", Factory, "Vehicle services"],
+  ],
+  Recruitment: [
+    ["departments", Users, "Departments"],
+    ["jobs", Users, "Job positions"],
+    ["applicants", Users, "Applicants"],
+  ],
+  Accounting: [
+    ["journals", Receipt, "Journals"],
+    ["entries", Receipt, "Journal entries"],
+    ["payments", Receipt, "Payments"],
+    ["creditnotes", Receipt, "Credit notes"],
+  ],
+  Commerce: [
+    ["pos", ShoppingCart, "Point of sale orders"],
+    ["sessions", ShoppingCart, "POS sessions"],
+    ["stores", ShoppingCart, "Points of sale"],
+    ["websites", ShoppingCart, "Websites"],
+    ["weborders", ShoppingCart, "Online orders"],
+  ],
+  Outreach: [
+    ["events", CalendarDays, "Events"],
+    ["campaigns", CalendarDays, "Email campaigns"],
+    ["surveys", CalendarDays, "Surveys"],
   ],
   Finance: [
     ["invoices", Receipt, "Invoices"],
@@ -81,6 +129,10 @@ const sections: Record<string, [string, LucideIcon, string][]> = {
     ["timesheets", Clock3, "Timesheets"],
   ],
 };
+const editPages = {projects:"projects",tasks:"tasks",people:"workers",attendance:"workforce",leave:"leave",inventory:"warehouse",transfers:"warehouse",projectStock:"inventory",projectOrders:"procurement",timesheets:"workforce"} as const;
+sections["Linked system · read only"] = Object.values(sections).flat()
+  .filter(([key])=>Object.hasOwn(editPages,key))
+  .map(([key,icon,label])=>["archive_"+key,icon,"Linked · "+label]);
 const names = Object.fromEntries(
   Object.values(sections)
     .flat()
@@ -96,7 +148,15 @@ const create: Record<string, string> = {
   invoices: "invoice draft",
   bills: "bill draft",
   projects: "link FieldHub project",
-  tasks: "task",
+  timesheets: "time entry",
+  departments: "department",
+  jobs: "job position",
+  equipment: "equipment",
+  maintenance: "maintenance request",
+  surveys: "survey",
+  centres: "work centre",
+  boms: "bill of materials",
+  manufacturing: "manufacturing draft",
 };
 const display = (v?: Cell) =>
   Array.isArray(v) ? v[1] : v === false || v == null ? "" : String(v);
@@ -148,12 +208,14 @@ function download(view: string, cols: string[], rows: Row[]) {
   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }
 export default function ErpWorkspace({
-  project,
+  project, navigate, initialView,
 }: {
+  navigate:(page: typeof editPages[keyof typeof editPages] | "dashboard")=>void;
+  initialView?:string;
   project?: { id: string; name: string };
 }) {
   const [db, setDb] = useState<Snapshot>(),
-    [view, setView] = useState("home"),
+    [view, setView] = useState(initialView || ""),
     [busy, setBusy] = useState(true),
     [error, setError] = useState("");
   const [query, filter] = useState(""),
@@ -162,7 +224,6 @@ export default function ErpWorkspace({
     [dark, theme] = useState(false);
   const [search, find] = useState(""),
     [form, open] = useState(""),
-    [pref, setPref] = useState<string[]>([]),
     [board, setBoard] = useState(true);
   const [preview, setPreview] = useState<{
     preview: { name: string; email: string; phone: string }[];
@@ -172,12 +233,17 @@ export default function ErpWorkspace({
   const [partner, setPartner] = useState(""),
     [price, setPrice] = useState(""),
     [notice, notify] = useState("");
+  const [stock, setStock] = useState<React.ComponentProps<typeof WarehouseCatalogue>["items"]>([]);
+  const [lines, setLines] = useState([0]);
   const modal = useRef<HTMLDialogElement>(null),
     palette = useRef<HTMLDialogElement>(null);
   function api(action: string, data: object = {}, _company?: number) {
     return fieldHub.post<any>("/api/erp/work", { action, data });
   }
+  const inFlight = useRef(false);
   async function run(task: () => Promise<void>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError("");
     notify("");
@@ -186,17 +252,23 @@ export default function ErpWorkspace({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Request failed");
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
   async function read(company = db?.company) {
-    setDb(await api("read", {}, company));
+    applySnapshot(await api("read", {}, company));
+  }
+  function applySnapshot(next:Snapshot) {
+    const postings = next.native && !next.personal;
+    setView(current=> (Object.hasOwn(next.views,current) || current==="calendar" || (current==="postings" && postings))
+      ? current : postings ? "postings" : next.views.pipeline ? "pipeline" : "calendar");
+    setDb(next);
   }
   useEffect(() => {
     theme(localStorage.fieldHubErpTheme === "night");
-    setPref((localStorage.fieldHubErpHidden || "").split(",").filter(Boolean));
     api("read")
-      .then(setDb)
+      .then(applySnapshot)
       .catch((e) => {
         setError(e.message);
       })
@@ -216,6 +288,7 @@ export default function ErpWorkspace({
     setError("");
     setPartner("");
     setPrice("");
+    setLines([0]);
     open(k);
     modal.current?.showModal();
   }
@@ -253,25 +326,13 @@ export default function ErpWorkspace({
       );
     });
   const columns = Object.keys(v[view]?.[0] || {}).filter(
-    (k) => k !== "id" && k !== "write_date",
+    (k) => k !== "id" && k !== "worker_ref" && k !== "write_date",
   );
   const cols = columns.filter((k) => !hidden.includes(k));
-  const leads = v.pipeline || [],
-    active = leads.filter(
-      (r) => !db.stages.find((s) => s.id === rel(r.stage_id))?.is_won,
-    );
+  const leads = v.pipeline || [];
   const total = (list: Row[]) =>
     list.reduce((sum, r) => sum + Number(r.expected_revenue || 0), 0);
-  const stats: [string, string, string][] = [
-    ["pipeline", "Open pipeline", money(total(active))],
-    [
-      "quotes",
-      "Draft quotations",
-      String(v.quotes?.filter((r) => r.state === "draft").length),
-    ],
-    ["customers", "Customers", String(v.customers?.length)],
-    ["tasks", "Tasks", String(v.tasks?.length)],
-  ];
+  const editPage=editPages[view as keyof typeof editPages];
   function choose(key: string, title: string, list: Row[], optional = false) {
     return (
       <label>
@@ -302,12 +363,27 @@ export default function ErpWorkspace({
           </option>
           {list.map((r) => (
             <option key={r.id} value={r.id}>
-              {display(r.name)}
+              {display(r.name || r.display_name || r.title || r.subject)}
             </option>
           ))}
         </select>
       </label>
     );
+  }
+  const reviewable = (view === "orders" && db.purchase_manager) ||
+    (view === "manufacturing" && db.production_manager);
+  const canAct = reviewable || (view === "quotes" && db.sales_manager);
+  function reviewOrder(r: Row) {
+    run(async () => {
+      const selection = { register: view, id: r.id };
+      const review = await api("review_order", selection);
+      if (!confirm(review.summary + "\n\nConfirm this order?")) return;
+      const result = await api("approve_order", {
+        ...selection, confirmed: true, digest: review.digest,
+      });
+      await read();
+      notify(result.state === "to approve" ? "Submitted for approval" : "Order confirmed");
+    });
   }
   function transition(r: Row) {
     if (!db) return;
@@ -352,9 +428,9 @@ export default function ErpWorkspace({
     });
   }
   const links = Object.keys(names).filter(
-    (k) => k === "home" || k === "calendar" || v[k],
+    (k) => (k === "postings" && db.native && !db.personal) || k === "calendar" || v[k],
   );
-  const searchResults = links
+  const searchResults = links.filter(k=>!k.startsWith("archive_"))
     .flatMap((k) =>
       (v[k] || [])
         .filter(
@@ -371,6 +447,7 @@ export default function ErpWorkspace({
     <div className={dark ? "fh-erp night" : "fh-erp"}>
       <div>
         <header>
+          <Button onClick={()=>navigate("dashboard")}><LayoutDashboard size={16}/> Dashboard</Button>
           <select
             aria-label="ERP module"
             value={view}
@@ -429,67 +506,19 @@ export default function ErpWorkspace({
               </small>
               <h1>{names[view]}</h1>
             </div>
-            {view === "home" ? (
-              <details>
-                <summary>
-                  <Settings2 size={16} /> Widgets
-                </summary>
-                <div className="pop">
-                  {stats
-                    .filter(([k]) => v[k])
-                    .map(([k, l]) => (
-                      <label key={k}>
-                        <input
-                          type="checkbox"
-                          checked={!pref.includes(k)}
-                          onChange={() => {
-                            const next = pref.includes(k)
-                              ? pref.filter((x) => x !== k)
-                              : [...pref, k];
-                            setPref(next);
-                            localStorage.fieldHubErpHidden = next.join(",");
-                          }}
-                        />
-                        {l}
-                      </label>
-                    ))}
-                </div>
-              </details>
-            ) : (
-              create[view] &&
-              db.writable.includes(view) && (
+            {              create[view] &&
+              (db.writable.includes(view) || (view==="timesheets" && !db.personal)) && (
                 <Button disabled={busy} onClick={() => start(view)}>
                   <Plus />
                   {view === "projects"
                     ? "Link FieldHub project"
                     : "New " + create[view]}
                 </Button>
-              )
-            )}
+              )}
           </div>
-          {db.personal && (
-            <p role="status">
-              Private records only. Link your account to a company before
-              entering shared business data.
-            </p>
-          )}
-          {!modal.current?.open && err}
-          {notice && <p role="status">{notice}</p>}
-          {view === "home" ? (
-            <>
-              <div className="stats">
-                {stats
-                  .filter(([k]) => v[k] && !pref.includes(k))
-                  .map(([k, title, val]) => (
-                    <button className="panel" key={k} onClick={() => go(k)}>
-                      <div className="line">
-                        {title}
-                        <ArrowUpRight size={16} />
-                      </div>
-                      <b>{val}</b>
-                    </button>
-                  ))}
-              </div>
+          {editPage && <Button onClick={()=>navigate(editPage)}>Manage in FieldHub</Button>}
+          {view.startsWith("archive_") && <p role="note">Linked records for reference only. Excluded from dashboard totals and search.</p>}
+          {view==="pipeline" && <details><summary>Sales analysis and quick actions</summary>
               <div className="grid2">
                 {v.pipeline && (
                   <section className="panel">
@@ -543,7 +572,7 @@ export default function ErpWorkspace({
                       >
                         <span>
                           {display(r.partner_id)}
-                          <small>{display(r.name)}</small>
+                          <small>{display(r.name || r.display_name || r.title || r.subject)}</small>
                         </span>
                         <b>
                           {money(
@@ -569,7 +598,17 @@ export default function ErpWorkspace({
                     ))}
                 </div>
               </section>
-            </>
+          </details>}
+          {db.personal && (
+            <p role="status">
+              Private records only. Link your account to a company before
+              entering shared business data.
+            </p>
+          )}
+          {!modal.current?.open && err}
+          {notice && <p role="status">{notice}</p>}
+          {view === "postings" && db.native && !db.personal ? (
+            <Postings refresh={()=>read()} />
           ) : view === "calendar" ? (
             <Calendar
               go={go}
@@ -603,6 +642,13 @@ export default function ErpWorkspace({
                   <button onClick={() => setBoard(!board)}>
                     {board ? "Table" : "Board"}
                   </button>
+                )}
+                {view === "products" && db.warehouse_import && (
+                  <button disabled={busy} onClick={() => run(async () => {
+                    const result = await fieldHub.get<{ items: typeof stock }>("/api/warehouse");
+                    setStock(result.items);
+                    start("catalogue");
+                  })}>Import warehouse products</button>
                 )}
                 {view === "customers" && db.writable.includes("customers") && (
                   <button
@@ -696,7 +742,7 @@ export default function ErpWorkspace({
                               e.dataTransfer.setData("text/plain", String(r.id))
                             }
                           >
-                            <b>{display(r.name)}</b>
+                            <b>{display(r.name || r.display_name || r.title || r.subject)}</b>
                             <p>{display(r.partner_id)}</p>
                             <strong>{money(Number(r.expected_revenue))}</strong>
                             <p>{display(r.date_deadline)}</p>
@@ -725,7 +771,7 @@ export default function ErpWorkspace({
                   <table>
                     <thead>
                       <tr>
-                        {view === "quotes" && db.sales_manager && (
+                        {canAct && (
                           <th>Action</th>
                         )}
                         {cols.map((k) => (
@@ -743,9 +789,14 @@ export default function ErpWorkspace({
                     <tbody>
                       {rows.map((r) => (
                         <tr key={r.id}>
-                          {view === "quotes" && db.sales_manager && (
+                          {canAct && (
                             <td>
-                              {r.state === "draft" ||
+                              {reviewable ? (
+                                r.state === "draft" || (view === "orders" && r.state === "sent") ?
+                                  <button className="tag" disabled={busy} onClick={() => reviewOrder(r)}>
+                                    Review order
+                                  </button> : "—"
+                              ) : r.state === "draft" ||
                               r.state === "sent" ||
                               (r.state === "sale" &&
                                 r.invoice_status === "to invoice") ? (
@@ -847,7 +898,20 @@ export default function ErpWorkspace({
           setError("");
         }}
       >
-        {form === "import" ? (
+        {form === "catalogue" ? (
+          <>
+            {err}
+            <WarehouseCatalogue items={stock} busy={busy} run={run}
+              cancel={() => modal.current?.close()}
+              preview={ids => api("warehouse_catalogue", {ids})}
+              submit={async (ids,digest) => {
+                const result = await api("warehouse_catalogue", {ids,digest,confirmed:true});
+                modal.current?.close();
+                await read();
+                notify(result.created + " added · " + result.unchanged + " unchanged");
+              }} />
+          </>
+        ) : form === "import" ? (
           <div>
             <div className="line">
               <h2>Import customers</h2>
@@ -917,11 +981,20 @@ export default function ErpWorkspace({
             key={form}
             onSubmit={(e) => {
               e.preventDefault();
-              const data = Object.fromEntries(new FormData(e.currentTarget));
+              const fields = new FormData(e.currentTarget);
+              const data = Object.fromEntries(fields);
+              const payload = form === "boms" ? {
+                code: data.code, product: data.product, qty: data.qty,
+                components: lines.map(i => ({
+                  product: data["component" + i], qty: data["quantity" + i],
+                })),
+              } : data;
               run(async () => {
-                await api(
+                if(form==="timesheets") {
+                  await fieldHub.post("/api/worker_time_allocations",{...data, project_id:project?.id});
+                } else await api(
                   form,
-                  form === "projects" ? { ...data, ref: project?.id } : data,
+                  form === "projects" ? { ...data, ref: project?.id } : payload,
                   db.company,
                 );
                 modal.current?.close();
@@ -946,10 +1019,23 @@ export default function ErpWorkspace({
               </button>
             </div>
             {err}
+            {form==="timesheets" && <>
+              <p>{project?.name || "Select a FieldHub project first."}</p>
+              <label>Employee<select name="worker_id" required defaultValue="">
+                <option value="">Select employee</option>
+                {(v.people || []).map(r=><option key={r.id} value={display(r.worker_ref)}>
+                  {[r.name,r.employee_id,r.project].filter(Boolean).join(" · ")}
+                </option>)}
+              </select></label>
+              <label>Work date<input type="date" name="work_date" required/></label>
+              <label>Hours<input type="number" step=".01" min=".01" max="24" name="hours" required/></label>
+              <label>Notes<input name="notes" maxLength={240}/></label>
+            </>}
             {form === "projects" && (
               <p>{project?.name || "Select a FieldHub project first."}</p>
             )}
-            {["customers", "vendors", "products", "pipeline", "tasks"].includes(
+            {["customers", "vendors", "products", "pipeline", "equipment",
+              "maintenance", "departments", "jobs", "centres", "surveys"].includes(
               form,
             ) && (
               <label>
@@ -973,6 +1059,47 @@ export default function ErpWorkspace({
               choose("partner", "Customer", v.customers || [])}
             {["orders", "bills"].includes(form) &&
               choose("partner", "Vendor", v.vendors || [])}
+            {form === "equipment" && (
+              <label>Serial number<input name="serial" maxLength={160} /></label>
+            )}
+            {form === "maintenance" && choose("equipment", "Equipment", v.equipment || [])}
+            {form==="jobs" &&
+              choose("department", "Department", v.departments || [], true)}
+            {["centres", "boms"].includes(form) && (
+              <label>Reference<input name="code" required maxLength={160} /></label>
+            )}
+            {["boms", "manufacturing"].includes(form) && (
+              <>
+                {choose("product", "Finished product", (v.products || []).filter(r => r.is_storable))}
+                <label>Output quantity<input name="qty" type="number" step=".01" min=".01" required /></label>
+                {form === "manufacturing" ? (
+                  <>
+                    {choose("bom", "Bill of materials", (v.boms || []).filter(r => r.type === "normal"))}
+                    <p>Saving creates a draft. Stock stays unchanged until production is processed.</p>
+                  </>
+                ) : (
+                  <>
+                    {lines.map((i, index) => (
+                      <fieldset key={i}>
+                        <legend>Component {index + 1}</legend>
+                        {choose("component" + i, "Material", (v.products || []).filter(r => r.is_storable))}
+                        <label>Quantity<input name={"quantity" + i} type="number" step=".01" min=".01" required /></label>
+                        {lines.length > 1 && <button type="button" onClick={() => setLines(lines.filter(n => n !== i))}>Remove component</button>}
+                      </fieldset>
+                    ))}
+                    <button type="button" disabled={lines.length >= 100}
+                      onClick={() => setLines([...lines, Math.max(...lines) + 1])}>Add component</button>
+                  </>
+                )}
+              </>
+            )}
+            {["quotes","orders","invoices","bills","manufacturing","maintenance","surveys","pipeline"].includes(form) && (
+              <label>
+                {form === "bills" ? "Supplier invoice reference" : "Reference for a distinct entry"}
+                <input name="reference" maxLength={160} />
+                <small>Reuse the same reference on retries. Use a different one only for a separate transaction.</small>
+              </label>
+            )}
             {form === "products" && (
               <>
                 <label>
@@ -1006,8 +1133,7 @@ export default function ErpWorkspace({
                 />
               </label>
             )}
-            {form === "tasks" && choose("project", "Project", v.projects || [])}
-            {["pipeline", "tasks"].includes(form) && (
+            {form==="pipeline" && (
               <label>
                 Due date
                 <input name="due" type="date" />
@@ -1071,7 +1197,7 @@ export default function ErpWorkspace({
                 </p>
               </>
             )}
-            <Button disabled={busy || (form === "projects" && !project)}>
+            <Button disabled={busy || (["projects","timesheets"].includes(form) && !project)}>
               <Check />
               Save
             </Button>

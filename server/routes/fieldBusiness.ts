@@ -1,3 +1,4 @@
+import {isShared, sharedViews, sharedExcel, operationalSummary} from "./sharedRegisters";
 import { createHash } from "node:crypto";
 import type { Request } from "express";
 import { db } from "../db/connection";
@@ -25,6 +26,31 @@ type Data = Record<string, unknown>;
 type Cell = number | string | [number, string];
 type Row = Record<string, Cell> & { id: number };
 
+function identity(kind: string, value: Record<string, Cell>) {
+  const clean = (v: Cell | undefined) => String(v ?? "").trim().replace(/\s+/g," ").toLowerCase();
+  const link = (v: Cell) => Array.isArray(v) ? v[0] : null;
+  const reference = clean(value.reference);
+  const partner = link(value.partner_id);
+  let parts: unknown[];
+  switch (kind) {
+    case "customers":
+    case "vendors":
+      parts = value.email ? [clean(value.email)] : [clean(value.name), clean(value.phone)];
+      break;
+    case "products":
+      parts = [value.kind, clean(value.name)];
+      break;
+    case "pipeline":
+      parts = [partner, clean(value.name), reference || value.created_day];
+      break;
+    default:
+      parts = reference ? [partner, "ref", reference] :
+        [partner, "draft", value.date_order || value.invoice_date, link(value.product),
+         value.quantity, value.unit_price, value.vat_percent, link(value.opportunity_id)];
+  }
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
 export function initBusiness() {
   db.exec(`CREATE TABLE IF NOT EXISTS business_records (
  id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, kind TEXT NOT NULL,
@@ -33,7 +59,23 @@ export function initBusiness() {
  CREATE INDEX IF NOT EXISTS business_list ON business_records(scope,kind,id);
  CREATE UNIQUE INDEX IF NOT EXISTS business_contact_email
  ON business_records(scope,kind,lower(json_extract(payload,'$.email')))
- WHERE kind IN ('customers','vendors') AND json_extract(payload,'$.email')<>'';`);
+ WHERE kind IN ('customers','vendors') AND json_extract(payload,'$.email')<>'';
+ CREATE TABLE IF NOT EXISTS business_identities (
+  scope TEXT NOT NULL, kind TEXT NOT NULL, digest TEXT NOT NULL,
+  record_id INTEGER NOT NULL REFERENCES business_records(id) ON DELETE CASCADE,
+  PRIMARY KEY(scope,kind,digest));
+ CREATE TABLE IF NOT EXISTS business_migrations (name TEXT PRIMARY KEY);`);
+  // Preserve historical duplicates. Reserve their identities without changing balances.
+  transaction(() => {
+    if (db.prepare("SELECT 1 FROM business_migrations WHERE name='identities-v1'").get()) return;
+    const insert = db.prepare("INSERT OR IGNORE INTO business_identities VALUES(?,?,?,?)");
+    for (const row of db.prepare("SELECT * FROM business_records WHERE source_order IS NULL ORDER BY id").iterate()) {
+      const value = JSON.parse(String(row.payload));
+      if (row.kind === "pipeline") value.created_day = String(row.created_at).slice(0,10);
+      insert.run(row.scope,row.kind,identity(String(row.kind),value),row.id);
+    }
+    db.prepare("INSERT INTO business_migrations VALUES('identities-v1')").run();
+  });
 }
 function field(value: unknown, optional = false) {
   if (optional && (value == null || value === "")) return "";
@@ -85,27 +127,7 @@ function list(scope: string, org: string) {
       ...JSON.parse(String(r.payload)),
     }));
   }
-  if (org) {
-    const query = (sql: string) =>
-      db
-        .prepare(sql + " ORDER BY 1 DESC LIMIT 200")
-        .all(org) as unknown as Row[];
-    views.inventory = query(
-      "SELECT rowid AS id,sku,material,unit,current_stock,min_stock_level,storage_location FROM warehouse_stock WHERE owner=?",
-    );
-    views.people = query(
-      "SELECT rowid AS id,name,employee_id,trade,status FROM workers WHERE company_id=?",
-    );
-    views.projects = query(
-      "SELECT rowid AS id,name,client,status,start_date,end_date FROM projects WHERE id IN (SELECT project_id FROM project_companies WHERE company_id=?)",
-    );
-    views.tasks = query(
-      "SELECT t.rowid AS id,t.title AS name,p.name AS project,t.end AS date_deadline,t.status AS state,t.progress FROM tasks t JOIN projects p ON t.project_id=p.id WHERE p.id IN (SELECT project_id FROM project_companies WHERE company_id=?)",
-    );
-    views.attendance = query(
-      "SELECT a.rowid AS id,a.worker,a.work_date,a.punch_in,a.punch_out,a.status FROM attendance a JOIN users u ON a.user_id=u.id WHERE u.company_id=?",
-    );
-  }
+  Object.assign(views,sharedViews(org));
   return views;
 }
 export async function fieldBusiness(req: Request, action: string, data: Data) {
@@ -113,6 +135,14 @@ export async function fieldBusiness(req: Request, action: string, data: Data) {
     actor = user.user_id,
     org = owner(req);
   const scope = org ? "org/" + org : "personal/" + actor;
+  if(action==="summary"){
+    const counts = {customers:0,quotes:0,...(org ? operationalSummary(org) : {})};
+    for(const row of db.prepare("SELECT kind,count(*) n FROM business_records WHERE scope=? AND kind IN ('customers','quotes') GROUP BY kind").all(scope)){
+      if(row.kind==="quotes" || row.kind==="customers") counts[row.kind]=Number(row.n);
+    }
+    return {counts};
+  }
+  if(action==="excel" && org && isShared(data.view)) return sharedExcel(org,data.view);
   if (action === "read" || action === "excel") {
     const views = list(scope, org);
     if (action === "read")
@@ -184,6 +214,13 @@ export async function fieldBusiness(req: Request, action: string, data: Data) {
       values: Record<string, Cell>,
       source: number | null = null,
     ) {
+      if (kind === "pipeline") values.created_day = now.slice(0,10);
+      if (source === null && ["quotes","orders","invoices","bills","pipeline"].includes(kind))
+        values.reference = field(data.reference,true);
+      const key = identity(kind,values);
+      if (source === null) check(
+        !db.prepare("SELECT 1 FROM business_identities WHERE scope=? AND kind=? AND digest=?").get(scope,kind,key),
+        "Matching record already exists. Review the register before submitting again.", 409);
       const id = Number(
         db
           .prepare(
@@ -192,6 +229,8 @@ export async function fieldBusiness(req: Request, action: string, data: Data) {
           .run(scope, kind, JSON.stringify(values), actor, now, source)
           .lastInsertRowid,
       );
+      if (source === null)
+        db.prepare("INSERT INTO business_identities VALUES(?,?,?,?)").run(scope,kind,key,id);
       if (!values.name) {
         const prefix = (
           {

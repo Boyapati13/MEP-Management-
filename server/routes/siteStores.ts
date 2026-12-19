@@ -1,3 +1,4 @@
+import {registerMaterialReturns} from './materialReturns';
 import type { Express, Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db/connection';
@@ -42,6 +43,46 @@ const valid=(n:unknown)=>typeof n==='number' && n>=0 && n<=1e9 && n===round(n);
 function clean(value:unknown) { return typeof value==='string'?value.trim().slice(0,200):''; }
 const base='/api/projects/:pid/store-orders';
 
+function transferItems(pid:string,line:Line,org:string) {
+  const item=db.prepare(`SELECT w.unit_cost,w.category,w.currency,p.currency AS project_currency
+    FROM warehouse_stock w JOIN projects p ON p.id=?
+    WHERE w.id=? AND w.owner=? AND w.sku=? AND w.unit=? AND w.material=?`)
+    .get(pid,line.id,org,line.sku,line.unit,line.material);
+  check(item && line.sku.trim(),'Warehouse material changed. Review the order.',409);
+  check(item.currency===item.project_currency,'Warehouse and project currencies must match before transfer',409);
+  const matches=db.prepare(`SELECT id,unit,material,current_stock,unit_cost FROM inventory_items
+    WHERE project_id=? AND trim(sku)=trim(?) COLLATE NOCASE LIMIT 2`).all(pid,line.sku);
+  check(matches.length<=1,'Resolve duplicate project SKU '+line.sku,409);
+  const existing=matches[0];
+  if(existing){
+    const same=(a:unknown,b:string)=>String(a).trim().toLowerCase()===b.trim().toLowerCase();
+    check(same(existing.unit,line.unit)&&same(existing.material,line.material),
+      'Project SKU '+line.sku+' has a different material or unit',409);
+  }
+  return {existing,item};
+}
+
+// Only called inside the signed receipt transaction, after the warehouse debit.
+function creditProject(pid:string,line:Line,qty:number,org:string,destination:string,
+  order:string,receipt:string,recipient:string,now:string,posting:string) {
+  const {existing,item}=transferItems(pid,line,org);
+  const cost=Number(item.unit_cost);
+  const stockId=existing?String(existing.id):randomUUID();
+  if(existing){
+    const prior=Number(existing.current_stock);
+    check(prior>=0,'Check the project balance for '+line.sku,409);
+    const average=(prior*Number(existing.unit_cost)+qty*cost)/(prior+qty);
+    db.prepare('UPDATE inventory_items SET current_stock=ROUND(current_stock+?,9),unit_cost=?,last_updated=? WHERE project_id=? AND id=?')
+      .run(qty,average,now,pid,stockId);
+  }else{
+    db.prepare(`INSERT INTO inventory_items(id,project_id,sku,material,category,unit,storage_location,current_stock,unit_cost,last_updated,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(stockId,pid,line.sku,line.material,item.category||'MEP Material',line.unit,destination,qty,cost,now,now);
+  }
+  db.prepare(`INSERT INTO stock_movements (id,project_id,inventory_item_id,movement_type,quantity,unit_cost,reference_no,notes,created_by,created_at)
+    VALUES(?,?,?,'IN_WAREHOUSE',?,?,?,?,?,?)`).run(posting,pid,stockId,qty,cost,order,
+      'Warehouse delivery · '+destination+' · Receipt '+receipt,recipient,now);
+}
+
 export function registerStores(app:Express) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS warehouse_stock (
@@ -56,6 +97,7 @@ export function registerStores(app:Express) {
       actor TEXT NOT NULL, posted TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS ledger_by_company ON warehouse_ledger(owner,posted);
+    CREATE TABLE IF NOT EXISTS warehouse_transfer_numbers (number INTEGER PRIMARY KEY AUTOINCREMENT);
     CREATE TABLE IF NOT EXISTS site_orders (
       owner TEXT NOT NULL, job_ref TEXT NOT NULL,
       id TEXT PRIMARY KEY, project_id TEXT NOT NULL, destination TEXT NOT NULL,
@@ -131,7 +173,7 @@ export function registerStores(app:Express) {
         check(row.state==='Approved'&&valid(quantity)&&quantity>0&&round(quantity+row.received)<=row.quantity&&clean(reference),'Check the remaining quantity and delivery reference');
         const price=quotes.find((q:any)=>q.id===row.chosen).price;
         const now=new Date().toISOString();
-        check(!db.prepare('SELECT id FROM warehouse_ledger WHERE owner=? AND item_id=? AND job_ref=? AND project_id IS NULL').get(org,row.item_id,clean(reference)),'Reference already used',409);
+        check(!db.prepare('SELECT id FROM warehouse_ledger WHERE owner=? AND item_id=? AND trim(job_ref)=? COLLATE NOCASE AND project_id IS NULL').get(org,row.item_id,clean(reference)),'Reference already used',409);
         check(db.prepare(`UPDATE warehouse_stock SET current_stock=ROUND(current_stock+?,3),
           unit_cost=ROUND((current_stock*unit_cost+?*?)/(current_stock+?),6),last_updated=?
           WHERE owner=? AND id=? AND unit=? AND currency=?`).run(quantity,quantity,price,quantity,now,org,row.item_id,row.unit,row.currency).changes===1,'Check stock unit and currency',409);
@@ -184,7 +226,7 @@ export function registerStores(app:Express) {
     check(valid(quantity) && quantity>0 && clean(reference) && typeof id==='string','Enter quantity and delivery reference');
     const now=new Date().toISOString();
     transaction(()=>{
-      check(!db.prepare('SELECT id FROM warehouse_ledger WHERE owner=? AND item_id=? AND job_ref=? AND project_id IS NULL').get(org,id,clean(reference)),'Reference already used for this item',409);
+      check(!db.prepare('SELECT id FROM warehouse_ledger WHERE owner=? AND item_id=? AND trim(job_ref)=? COLLATE NOCASE AND project_id IS NULL').get(org,id,clean(reference)),'Reference already used for this item',409);
       check(db.prepare('UPDATE warehouse_stock SET current_stock=ROUND(current_stock+?,3),last_updated=? WHERE owner=? AND id=?')
         .run(quantity,now,org,id).changes===1,'Unknown material');
       db.prepare(`INSERT INTO warehouse_ledger(id,owner,item_id,job_ref,quantity,unit_cost,currency,actor,posted)
@@ -233,11 +275,12 @@ export function registerStores(app:Express) {
     writeAudit(req.user!.user_id,'tasks',ids[0],req.params.pid,'crew_assignment',null,{worker,ids});
     res.json({count:ids.length});
   });
+  registerMaterialReturns(app);
   const costs='/api/projects/:pid/material-costs';
   app.get(costs,authRequired,(req,res)=>{
     const {pid,u,org}=scope(req);
     check(warehouse(u.role),'Commercial access required',403);
-    res.json(db.prepare(`SELECT l.id,l.posted,l.job_ref,l.quantity,l.currency,l.unit_cost,i.sku,i.material,i.unit,
+    res.json(db.prepare(`SELECT l.id,l.posted,l.job_ref,ROUND(l.quantity+COALESCE((SELECT SUM(r.quantity) FROM material_returns r WHERE r.issue=l.id AND r.state='Received'),0),3) quantity,l.currency,l.unit_cost,i.sku,i.material,i.unit,
       c.boq,b.item_number,c.updated FROM warehouse_ledger l JOIN warehouse_stock i ON i.id=l.item_id
       LEFT JOIN issue_cost_codes c ON c.posting=l.id LEFT JOIN boq_items b ON b.id=c.boq AND b.project_id=l.project_id
       WHERE l.project_id=? AND l.owner=? AND l.receipt_id IS NOT NULL AND l.quantity<0 ORDER BY l.posted DESC`).all(pid,org));
@@ -280,7 +323,7 @@ export function registerStores(app:Express) {
   app.post(base,authRequired,(req,res)=>{
     const {pid,u,staff,org}=scope(req);
     const body=req.body||{};
-    const id=randomUUID(), now=new Date().toISOString();
+    const now=new Date().toISOString();
     const destination=clean(body.destination), receiver=staff?clean(body.receiver):u.user_id;
     check(destination && receiver,'Select a recipient and enter a delivery location');
     const person=db.prepare(`SELECT w.name FROM workers w JOIN users u ON w.user_id=u.id
@@ -296,8 +339,13 @@ export function registerStores(app:Express) {
       check(item,'Material unavailable');
       return {...item,requested:line.quantity,received:0};
     });
-    db.prepare(`INSERT INTO site_orders(owner,job_ref,id,project_id,destination,requester,requested_by,receiver,recipient,state,lines,created_at)
+    const id=transaction(()=>{
+      const seq=db.prepare('INSERT INTO warehouse_transfer_numbers DEFAULT VALUES').run().lastInsertRowid;
+      const id='WH-'+now.slice(0,4)+'-'+String(seq).padStart(6,'0');
+      db.prepare(`INSERT INTO site_orders(owner,job_ref,id,project_id,destination,requester,requested_by,receiver,recipient,state,lines,created_at)
       VALUES (?,?,?,?,?,?,?,?,?,'Requested',?,?)`).run(org,clean(body.job_ref)||pid,id,pid,destination,u.user_id,u.name,receiver,person.name,JSON.stringify(lines),now);
+      return id;
+    });
     writeAudit(u.user_id,'site_orders',id,pid,'requested',null,{receiver});
     res.status(201).json({id});
   });
@@ -315,6 +363,7 @@ export function registerStores(app:Express) {
         check(order.state==='Requested','Order already processed',409);
         const accept=action==='accept';
         if (accept) for (const l of lines) {
+          transferItems(pid,l,org);
           const item=db.prepare(`SELECT ROUND(current_stock-COALESCE((SELECT SUM(quantity) FROM site_reservations
             WHERE item_id=i.id),0),3) available FROM warehouse_stock i WHERE id=? AND owner=? AND unit IS ? AND material=?`)
             .get(l.id,org,l.unit,l.material);
@@ -354,9 +403,11 @@ export function registerStores(app:Express) {
         const change=db.prepare(`UPDATE warehouse_stock SET current_stock=ROUND(current_stock-?,9),last_updated=?
           WHERE id=? AND owner=? AND ROUND(current_stock,9)>=?`).run(q.quantity,now,l.id,order.owner,q.quantity);
         check(change.changes===1,'Stock changed. Contact the warehouse.',409);
+        const posting=randomUUID();
         db.prepare(`INSERT INTO warehouse_ledger (id,owner,item_id,project_id,job_ref,order_id,receipt_id,quantity,unit_cost,currency,actor,posted)
           SELECT ?,owner,id,?,?,?,?,?,unit_cost,currency,?,? FROM warehouse_stock WHERE id=?`)
-          .run(randomUUID(),pid,order.job_ref,id,receipt,-q.quantity,u.user_id,now,l.id);
+          .run(posting,pid,order.job_ref,id,receipt,-q.quantity,u.user_id,now,l.id);
+        creditProject(pid,l,q.quantity,order.owner,order.destination,id,receipt,u.name,now,posting);
         l.received=round(l.received+q.quantity);
         db.prepare('UPDATE site_reservations SET quantity=? WHERE order_id=? AND item_id=?').run(round(l.requested-l.received),id,l.id);
       });

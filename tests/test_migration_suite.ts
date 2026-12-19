@@ -111,6 +111,11 @@ async function runMigrationSuite() {
 
     const adminUser = db1.prepare("SELECT * FROM users WHERE username='admin'").get() as any;
     assert(Boolean(adminUser && adminUser.role === 'Admin'), 'Bootstrap Admin account seeded in fresh database');
+    // Simulate records written before the identity registry was introduced.
+    db1.exec("DROP TABLE business_identities; DROP TABLE business_migrations;");
+    const oldProduct = db1.prepare("INSERT INTO business_records(scope,kind,payload,actor,created_at) VALUES(?,'products',?,'legacy','2026-01-02')");
+    for (const scope of ["org/a","org/a","org/b"])
+      oldProduct.run(scope,JSON.stringify({name:"Legacy valve",kind:"goods"}));
     db1.close();
 
     // Stop and restart to test idempotency
@@ -133,6 +138,10 @@ async function runMigrationSuite() {
     const db2 = new DatabaseSync(freshDbPath);
     const adminCount = (db2.prepare("SELECT count(*) as count FROM users WHERE username='admin'").get() as any).count;
     assert(adminCount === 1, 'Bootstrap Admin count remains exactly 1 after restart (no duplicate seed)');
+    assert(db2.prepare("SELECT id FROM business_records WHERE actor='legacy'").all().length===3,
+      "Legacy duplicate rows preserved during migration");
+    assert(db2.prepare("SELECT digest FROM business_identities").all().length===2,
+      "One reserved identity per organisation after upgrade");
     db2.close();
 
     await stopServer(freshServerRestart);

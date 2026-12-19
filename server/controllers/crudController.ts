@@ -1,3 +1,4 @@
+import { transaction } from "../routes/siteStores";
 import { Express, Request, Response } from "express";
 import crypto from "crypto";
 import multer from "multer";
@@ -110,7 +111,24 @@ function writeCrudRecord(
 ): boolean {
   try {
     if (table === "dependencies") saveTaskDependency(db, projectId, data, recordId, write);
-    else write();
+    else if (table === "tasks" && !recordId && data.title) {
+      // A repeated title in another package, location or shift is a separate task.
+      const fields = ["title","description","trade","assignee","assigned_worker_id","start","end",
+        "wbs_code","wbs_item_id","work_package_id","company_id","site_id","drawing_id","drawing_ref",
+        "boq_ref","boq_item_id","procurement_item_id","supervisor_id"];
+      const inserted = transaction(() => {
+        const match = fields.map(field => "trim(coalesce("+field+",''))=? COLLATE NOCASE").join(" AND ");
+        const values = fields.map(field => String(data[field] ?? "").trim());
+        if (db.prepare("SELECT 1 FROM tasks WHERE project_id=? AND "+match+" LIMIT 1").get(projectId,...values))
+          return false;
+        write();
+        return true;
+      });
+      if (!inserted) {
+        res.status(409).json({error:"Matching task already exists. Review the task, package and dates."});
+        return false;
+      }
+    } else write();
     return true;
   } catch (error) {
     if (!(error instanceof TaskDependencyError)) throw error;

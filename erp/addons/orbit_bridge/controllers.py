@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-3.0-only
-from .exchange import contact_import, excel
+import hashlib
 import logging
 import math
 from datetime import date
@@ -8,6 +8,10 @@ from odoo import Command, fields, models
 from odoo.exceptions import AccessError, ValidationError
 from odoo.http import Controller, request, route
 
+from .duplicates import DuplicateEntry, reserve
+from .exchange import contact_import, excel
+from .operations import available
+from .warehouse import can_import, catalogue
 
 _logger = logging.getLogger(__name__)
 # There is intentionally no arbitrary model, domain or method endpoint.
@@ -21,23 +25,27 @@ VIEWS = {
     ),
     "quotes": (
         "sale.order",
-        "name partner_id date_order state amount_total currency_id opportunity_id invoice_status write_date",
+        "name partner_id client_order_ref date_order state amount_total currency_id opportunity_id invoice_status write_date",
         [],
     ),
-    "products": ("product.product", "name default_code list_price currency_id", []),
+    "products": (
+        "product.product",
+        "name default_code list_price currency_id is_storable",
+        [],
+    ),
     "orders": (
         "purchase.order",
-        "name partner_id date_order state amount_total currency_id",
+        "name partner_id partner_ref date_order state amount_total currency_id",
         [],
     ),
     "invoices": (
         "account.move",
-        "name partner_id invoice_date state amount_total amount_residual currency_id",
+        "name partner_id ref invoice_date state amount_total amount_residual currency_id",
         [("move_type", "=", "out_invoice")],
     ),
     "bills": (
         "account.move",
-        "name partner_id invoice_date state amount_total amount_residual currency_id",
+        "name partner_id ref invoice_date state amount_total amount_residual currency_id",
         [("move_type", "=", "in_invoice")],
     ),
     "inventory": (
@@ -77,6 +85,8 @@ def text(data, field, optional=False):
 
 
 def number(data, field):
+    if isinstance(data.get(field), bool):
+        raise ValidationError("Invalid number")
     try:
         value = float(data.get(field))
     except (TypeError, ValueError):
@@ -87,6 +97,8 @@ def number(data, field):
 
 
 def scope(env, model):
+    if model in ("survey.survey", "mailing.mailing"):
+        return [("fieldhub_company_id", "=", env.company.id)]
     if model == "hr.attendance":
         return [("employee_id.company_id", "=", env.company.id)]
     if "company_id" in env[model]._fields:
@@ -103,20 +115,220 @@ def linked(env, model, key):
     return record
 
 
-def write_record(env, action, data):
+def review_order(env, data, confirmed):
+    purchase = data.get("register") == "orders"
+    if not purchase and data.get("register") != "manufacturing":
+        raise ValidationError("Unsupported register")
+    group = "purchase.group_purchase_manager" if purchase else "mrp.group_mrp_manager"
+    if not env.user.has_group(group):
+        raise AccessError("Manager required")
+    record = linked(
+        env, "purchase.order" if purchase else "mrp.production", data.get("id")
+    )
+    record.check_access("write")
+    if record.company_id != env.company or record.state not in (
+        ("draft", "sent") if purchase else ("draft",)
+    ):
+        raise ValidationError("This order is no longer available")
+    if purchase:
+        title = f"Purchase {record.name} from {record.partner_id.display_name} · {record.amount_total} {record.currency_id.name}"
+        lines = [
+            (
+                line.id,
+                line.product_id.id,
+                line.name,
+                line.product_qty,
+                line.uom_id.name,
+                line.price_unit,
+            )
+            for line in record.order_line
+            if not line.display_type
+        ]
+    else:
+        title = f"Produce {record.product_qty} {record.uom_id.name} of {record.product_id.display_name} · {record.name}"
+        lines = [
+            (
+                line.id,
+                line.product_id.id,
+                line.product_id.display_name,
+                line.product_uom_qty,
+                line.uom_id.name,
+                None,
+            )
+            for line in record.move_raw_ids
+        ]
+    if not lines or len(lines) > 100:
+        raise ValidationError("Review order lines in the engine")
+    digest = hashlib.sha256(
+        repr(
+            (
+                env.uid,
+                env.company.id,
+                record._name,
+                record.id,
+                record.write_date,
+                title,
+                lines,
+            )
+        ).encode()
+    ).hexdigest()
+    if not confirmed:
+        details = [
+            f"{qty} {unit} · {name}" + (f" @ {price}" if purchase else "")
+            for _, _, name, qty, unit, price in lines
+        ]
+        return {"summary": "\n".join([title, *details]), "digest": digest}
+    if data.get("confirmed") is not True:
+        raise AccessError("Explicit confirmation required")
+    if data.get("digest") != digest:
+        raise ValidationError("Order changed since review")
+    if purchase:
+        record.button_confirm()
+    else:
+        record.action_confirm()
+    _logger.info(
+        "fieldhub.confirm user=%s company=%s model=%s id=%s",
+        env.uid,
+        env.company.id,
+        record._name,
+        record.id,
+    )
+    return {"id": record.id, "state": record.state}
+
+
+def check_existing(env, model, domain):
+    if (
+        env[model]
+        .with_context(active_test=False)
+        .search_count(scope(env, model) + domain, limit=1)
+    ):
+        raise DuplicateEntry("Existing business record")
+
+
+def exact(value):
+    return (
+        value.replace(chr(92), chr(92) * 2)
+        .replace("%", chr(92) + "%")
+        .replace("_", chr(92) + "_")
+    )
+
+
+def write_record(env, action, data, views):
+    reference = text(data, "reference", True)
+    if action in views and action != "projects":
+        env[views[action][0]].check_access("create")
+        reserve(env, action, data)
     company = env.company.id
+    if action in (
+        "equipment",
+        "maintenance",
+        "departments",
+        "jobs",
+        "centres",
+        "surveys",
+    ):
+        model = views[action][0]
+        vals = {"company_id": company, "name": text(data, "name")}
+        if action == "surveys":
+            vals = {"fieldhub_company_id": company, "title": text(data, "name")}
+        if action == "equipment":
+            vals["serial_no"] = text(data, "serial", True) or False
+        if action == "maintenance":
+            vals["equipment_id"] = linked(
+                env, "maintenance.equipment", data.get("equipment")
+            ).id
+        if action == "jobs" and data.get("department"):
+            vals["department_id"] = linked(env, "hr.department", data["department"]).id
+        if action == "centres":
+            vals["code"] = text(data, "code", True) or False
+        return env[model].create(vals)
+    if action in ("boms", "manufacturing"):
+        product = linked(env, "product.product", data.get("product"))
+        qty = number(data, "qty")
+        if not product.is_storable or qty <= 0:
+            raise ValidationError("Select stocked goods and positive quantity")
+        values = {
+            "company_id": company,
+            "product_id": product.id,
+            "product_qty": qty,
+            "uom_id": product.uom_id.id,
+        }
+        if action == "boms":
+            lines = data.get("components")
+            if not isinstance(lines, list) or not 1 <= len(lines) <= 100:
+                raise ValidationError("Add 1 to 100 components")
+            seen = {product.id}
+            commands = []
+            for line in lines:
+                if not isinstance(line, dict):
+                    raise ValidationError("Invalid component")
+                part = linked(env, "product.product", line.get("product"))
+                amount = number(line, "qty")
+                if not part.is_storable or part.id in seen or amount <= 0:
+                    raise ValidationError("Invalid or repeated component")
+                seen.add(part.id)
+                commands.append(
+                    Command.create(
+                        {
+                            "product_id": part.id,
+                            "product_qty": amount,
+                            "uom_id": part.uom_id.id,
+                        }
+                    )
+                )
+            return env["mrp.bom"].create(
+                dict(
+                    values,
+                    product_tmpl_id=product.product_tmpl_id.id,
+                    code=text(data, "code"),
+                    bom_line_ids=commands,
+                )
+            )
+        bom = linked(env, "mrp.bom", data.get("bom"))
+        if (
+            bom.type != "normal"
+            or bom.product_tmpl_id != product.product_tmpl_id
+            or (bom.product_id and bom.product_id != product)
+            or not bom.bom_line_ids
+        ):
+            raise ValidationError(
+                "Select an applicable manufacturing bill of materials"
+            )
+        return env["mrp.production"].create(dict(values, bom_id=bom.id))
     if action in ("customers", "vendors"):
+        email = text(data, "email", True).lower()
+        rank = "customer_rank" if action == "customers" else "supplier_rank"
+        where = (
+            [("email", "=ilike", exact(email))]
+            if email
+            else [
+                ("name", "=ilike", exact(text(data, "name"))),
+                ("phone", "=", text(data, "phone", True) or False),
+                ("is_company", "=", True),
+            ]
+        )
+        check_existing(env, "res.partner", [(rank, ">", 0), *where])
         return env["res.partner"].create(
             {
                 "name": text(data, "name"),
                 "is_company": True,
                 "company_id": company,
-                "email": text(data, "email", True),
+                "email": email,
                 "phone": text(data, "phone", True),
                 ("customer_rank" if action == "customers" else "supplier_rank"): 1,
             }
         )
     if action == "products":
+        if data.get("kind") not in ("service", "goods"):
+            raise ValidationError("Select goods or service")
+        check_existing(
+            env,
+            "product.product",
+            [
+                ("name", "=ilike", exact(text(data, "name"))),
+                ("type", "=", "service" if data["kind"] == "service" else "consu"),
+            ],
+        )
         return env["product.product"].create(
             {
                 "company_id": company,
@@ -180,6 +392,21 @@ def write_record(env, action, data):
             raise ValidationError("Enter quantity")
         line = {"product_id": product.id, "price_unit": number(data, "price")}
         vals = {"partner_id": partner.id, "company_id": company}
+        if reference:
+            field = {"quotes": "client_order_ref", "orders": "partner_ref"}.get(
+                action, "ref"
+            )
+            model, _, domain = views[action]
+            check_existing(
+                env,
+                model,
+                [
+                    *domain,
+                    ("partner_id", "=", partner.id),
+                    (field, "=ilike", exact(reference)),
+                ],
+            )
+            vals[field] = reference
         if action in ("invoices", "bills"):
             line.update(quantity=qty)
             return env["account.move"].create(
@@ -215,16 +442,6 @@ def write_record(env, action, data):
                 "name": text(data, "name"),
                 "company_id": company,
                 "partner_id": linked(env, "res.partner", data.get("partner")).id,
-            }
-        )
-    if action == "tasks":
-        return env["project.task"].create(
-            {
-                "name": text(data, "name"),
-                "project_id": linked(env, "project.project", data.get("project")).id,
-                "date_deadline": date.fromisoformat(data["due"])
-                if data.get("due")
-                else False,
             }
         )
     raise ValidationError("Unknown operation")
@@ -266,6 +483,8 @@ class Workspace(Controller):
             raise AccessError("Invalid FieldHub binding")
         cid = company
         env = env(context=dict(env.context, allowed_company_ids=[cid]))
+        if action == "warehouse_catalogue":
+            return catalogue(env, data)
         if action == "import_customers":
             env["res.partner"].check_access("create")
             result = contact_import(env, data)
@@ -277,11 +496,22 @@ class Workspace(Controller):
                     result["created"],
                 )
             return result
+        views = {**VIEWS, **dict(available(env))}
+        if action == "summary":
+            counts = {}
+            for key in ("customers", "quotes"):
+                model, _, domain = views[key]
+                if env[model].has_access("read"):
+                    try:
+                        counts[key] = env[model].search_count(scope(env, model) + domain)
+                    except AccessError:
+                        continue
+            return {"counts": counts}
         if action == "excel":
             key = data.get("view")
-            if not isinstance(key, str) or key not in VIEWS:
+            if not isinstance(key, str) or key not in views:
                 raise ValidationError("Unknown register")
-            model, columns, domain = VIEWS[key]
+            model, columns, domain = views[key]
             rows = env[model].search_read(
                 scope(env, model) + domain, columns.split(), limit=200, order="id desc"
             )
@@ -289,14 +519,14 @@ class Workspace(Controller):
         if action == "read":
             result = {}
             writable = []
-            for key, (model, fields, domain) in VIEWS.items():
+            for key, (model, columns, domain) in views.items():
                 records = env[model]
                 if not records.has_access("read"):
                     continue
                 try:
                     result[key] = records.search_read(
                         scope(env, model) + domain,
-                        fields.split(),
+                        columns.split(),
                         limit=200,
                         order="id desc",
                     )
@@ -312,6 +542,11 @@ class Workspace(Controller):
                 else []
             )
             return {
+                "warehouse_import": can_import(env),
+                "purchase_manager": env.user.has_group(
+                    "purchase.group_purchase_manager"
+                ),
+                "production_manager": env.user.has_group("mrp.group_mrp_manager"),
                 "sales_manager": env.user.has_group("sales_team.group_sale_manager"),
                 "user": env.user.name,
                 "company": cid,
@@ -323,7 +558,17 @@ class Workspace(Controller):
             }
         if not isinstance(data, dict):
             raise ValidationError("Invalid data")
-        record = write_record(env, action, data)
+        if action in ("review_order", "approve_order"):
+            return review_order(env, data, action == "approve_order")
+        if action in ("people", "tasks", "timesheets"):
+            raise ValidationError("Use the FieldHub register")
+        if action not in views and action not in (
+            "move",
+            "invoice_order",
+            "confirm_quote",
+        ):
+            raise ValidationError("Unavailable action")
+        record = write_record(env, action, data, views)
         _logger.info(
             "orbit.write user=%s company=%s model=%s id=%s",
             env.uid,

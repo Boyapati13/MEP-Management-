@@ -53,7 +53,8 @@ env["ODOO_RC"] = str(config)
 base = [sys.executable, "/srv/odoo/odoo-bin"]
 if not exists:
     subprocess.run(
-        base + ["server", "-i", "orbit_bridge", "--stop-after-init", "--no-http"],
+        base
+        + ["server", "-i", "fieldhub_operations", "--stop-after-init", "--no-http"],
         check=True,
     )
     with open("/srv/scripts/bootstrap.py", "rb") as f:
@@ -64,5 +65,12 @@ for name in ["ORBIT_ADMIN_PASSWORD", "ORBIT_ADMIN_LOGIN"]:
     env.pop(name, None)
 args = base + ["server"]
 if sys.argv[1:] == ["upgrade"]:
-    args += ["-u", "orbit_bridge", "--stop-after-init", "--no-http"]
+    args += [
+        "-i",
+        "fieldhub_operations",
+        "-u",
+        "orbit_bridge,fieldhub_operations",
+        "--stop-after-init",
+        "--no-http",
+    ]
 os.execv(args[0], args)

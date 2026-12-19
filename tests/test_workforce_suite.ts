@@ -212,6 +212,11 @@ async function runWorkforceSuite() {
     });
     assert(workerRes.status === 201, 'Worker profile created');
     const workerId = workerRes.body.id;
+    for (const duplicate of [{employee_id:" a-001 "}, {user_id:workerUserRes.body.id}]) {
+      const repeated = await req({path:"/api/workers",method:"POST",token:adminToken,
+        body:{project_id:projectA,name:"Repeated worker",...duplicate}});
+      assert(repeated.status===409,"Repeated employee number or account rejected");
+    }
 
     const assignRes = await req({
       path: '/api/worker_assignments', method: 'POST', token: adminToken,
@@ -383,6 +388,14 @@ async function runWorkforceSuite() {
     });
     assert(period.status === 201, 'Payroll period created');
 
+    const tryPeriod = (start:string,end:string) => req({
+      path:"/api/payroll_periods",method:"POST",token:adminToken,
+      body:{project_id:projectA,period_name:"Check overlap",period_start:start,period_end:end}
+    });
+    assert((await tryPeriod(workDate,workDate)).status===409, "Repeated payroll rejected");
+    assert((await tryPeriod("2020-01-01",workDate)).status===409, "Shared end date rejected");
+    assert((await tryPeriod("2026-02-31","2026-04-01")).status===422, "Invalid payroll date rejected");
+    assert((await tryPeriod("2026-03-02","2026-03-01")).status===422, "Reversed payroll dates rejected");
     const computePending = await req({ path: `/api/payroll_periods/${period.body.id}/compute`, method: 'POST', token: adminToken, body: {} });
     assert(computePending.status === 200 && computePending.body.ok, 'Payroll computes with pending OT excluded');
 

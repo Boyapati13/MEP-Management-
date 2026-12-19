@@ -1200,6 +1200,26 @@ export function initDb() {
   db.exec("CREATE INDEX IF NOT EXISTS idx_po_task ON purchase_orders(task_id);");
   db.exec("CREATE INDEX IF NOT EXISTS idx_mr_task ON material_requests(task_id);");
 
+  // Protect all writers, including imports and concurrent application processes.
+  // Existing duplicates stay available for review. Unrelated edits remain possible.
+  for (const [table, column] of [
+    ["inventory_items", "sku"],
+    ["workers", "employee_id"],
+    ["purchase_orders", "po_number"],
+  ]) {
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_identity_${table} ON ${table}(project_id,lower(trim(${column})))`);
+    for (const operation of ["INSERT", "UPDATE"]) {
+      const updating = operation === "UPDATE";
+      db.exec(`CREATE TRIGGER IF NOT EXISTS prevent_duplicate_${table}_${operation}
+        BEFORE ${updating ? "UPDATE OF project_id, " + column : "INSERT"} ON ${table}
+        WHEN NEW.project_id IS NOT NULL AND trim(NEW.${column})<>''
+          ${updating ? "AND (OLD.project_id IS NOT NEW.project_id OR lower(trim(OLD."+column+")) IS NOT lower(trim(NEW."+column+")))" : ""}
+          AND EXISTS (SELECT 1 FROM ${table} WHERE project_id=NEW.project_id
+            AND lower(trim(${column}))=lower(trim(NEW.${column}))
+            ${updating ? "AND id<>OLD.id" : ""})
+        BEGIN SELECT RAISE(ABORT,'Duplicate project ${column}'); END;`);
+    }
+  }
   seedUsers();
   seedLeaveTypes();
   seedData();

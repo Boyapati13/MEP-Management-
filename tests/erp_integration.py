@@ -20,7 +20,7 @@ native = not binding
 def call(path, body, token="", status=200):
     req = urllib.request.Request(
         base + "/api/" + path,
-        data=json.dumps(body).encode(),
+        data=json.dumps(body).encode() if body is not None else None,
         headers={
             "Content-Type": "application/json",
             "Authorization": "Bearer " + token,
@@ -31,6 +31,8 @@ def call(path, body, token="", status=200):
     except urllib.error.HTTPError as error:
         response = error
     result = json.load(response)
+    if status is None:
+        return response.status
     assert response.status == status or (status == 200 and response.status == 201), (
         path,
         response.status,
@@ -136,6 +138,8 @@ with tempfile.TemporaryDirectory() as temp:
             assert snapshot["company"] == binding["company"]
             assert binding["key"] not in json.dumps(snapshot)
         work("logout", status=422)
+        if native:
+            work("equipment", {"name": "invalid"}, 422)
         work("projects", {"ref": "missing"}, 422 if native else 403)
         pid = call(
             "projects",
@@ -163,7 +167,14 @@ with tempfile.TemporaryDirectory() as temp:
         )
         client = call("login", dict(username="visitor", password=password))["token"]
         call("erp/work", {"action": "read"}, client, 403)
-        partner = work("customers", {"name": "Harbour " + secrets.token_hex(3)})["id"]
+        marker = secrets.token_hex(6)
+        customer = dict(name="Harbour " + marker, email=marker + "@example.invalid")
+        partner = work("customers", customer)["id"]
+        work(
+            "customers",
+            dict(customer, email=customer["email"].upper()),
+            422 if native else 409,
+        )
         if native:
             other_token = call("login", dict(username="other", password=password))[
                 "token"
@@ -191,20 +202,102 @@ with tempfile.TemporaryDirectory() as temp:
             call("projects/" + pid + "/companies", {"company_id": org}, admin)
             project = work("projects", data)["id"]
             assert project == work("projects", data)["id"]
-            task = work("tasks", {"name": "Air balancing", "project": str(project)})[
-                "id"
-            ]
+            work("tasks", {"name": "Air balancing", "project": project}, 409)
             views = work("read")["views"]
-            assert any(
-                p["id"] == project and p["name"] == "Valletta HVAC"
-                for p in views["projects"]
-            )
-            assert any(
-                t["id"] == task and t["project_id"][0] == project
-                for t in views["tasks"]
-            )
-            print("PASS account, role, company, project link, repeat and task")
-        item = work("products", dict(name="Survey", kind="service", price=560))["id"]
+            assert any(r["id"] == project for r in views["archive_projects"])
+            assert [r["name"] for r in views["projects"]] == ["Valletta HVAC"]
+            assert work("excel", dict(view="archive_projects"))["file"].startswith("UEs")
+            print("PASS project linked once, reference export and duplicate route blocked")
+            if os.getenv("FIELDHUB_TEST_OPERATIONS"):
+                extra = set(
+                    "warehouses lots reorder scrap landed agreements boms centres workorders equipment maintenance repairs fleet services departments jobs applicants journals entries payments creditnotes pos sessions stores websites weborders events campaigns surveys".split()
+                )
+                assert extra <= views.keys(), sorted(extra - views.keys())
+                suffix = secrets.token_hex(4)
+                import sqlite3
+
+                with sqlite3.connect(db) as conn:
+                    for idx, unit in enumerate(["m", "pc", "unknown"]):
+                        conn.execute(
+                            "INSERT INTO warehouse_stock(id,owner,sku,material,unit,current_stock) VALUES(?,?,?,?,?,100)",
+                            (
+                                suffix + str(idx),
+                                org,
+                                "WH_" + suffix + str(idx),
+                                "Pipe " + suffix + str(idx),
+                                unit,
+                            ),
+                        )
+
+                def catalogue(ids, status=200):
+                    preview = work("warehouse_catalogue", dict(ids=ids))
+                    return work(
+                        "warehouse_catalogue",
+                        dict(ids=ids, digest=preview["digest"], confirmed=True),
+                        status,
+                    )
+
+                ids = [suffix + "0"]
+                work("warehouse_catalogue", dict(ids=["missing"]), 403)
+                work(
+                    "warehouse_catalogue",
+                    dict(ids=ids, confirmed=True, digest="stale"),
+                    409,
+                )
+                catalogue(ids + [suffix + "2"], 422)
+                assert catalogue(ids)["created"] == 1
+                assert catalogue(ids)["unchanged"] == 1
+                with sqlite3.connect(db) as conn:
+                    assert (
+                        conn.execute(
+                            "SELECT SUM(current_stock) FROM warehouse_stock WHERE owner=?",
+                            (org,),
+                        ).fetchone()[0]
+                        == 300
+                    )
+                print(
+                    "PASS warehouse product links, rollback, replay and unchanged stock"
+                )
+
+                def add(action, **data):
+                    return work(action, data)["id"]
+
+                dept = add("departments", name="Service " + suffix)
+                add("jobs", name="Fitter " + suffix, department=dept)
+                work("people", dict(name="Installer " + suffix, department=dept), 409)
+                work("timesheets", dict(hours=2.5, project=project), 409)
+                call("warehouse/receive", dict(id=ids[0], quantity=10, reference="REC-"+suffix), admin)
+                assert next(r for r in work("read")["views"]["inventory"] if r["sku"]=="WH_"+ids[0])["available"] == 110
+                asset = add("equipment", name="Tester " + suffix, serial=suffix)
+                ticket = add("maintenance", name="Calibrate", equipment=asset)
+                add("surveys", name="Handover " + suffix)
+                add("centres", name="Assembly " + suffix, code=suffix)
+                part, output = [
+                    add("products", name=n + suffix, kind="goods", price=10)
+                    for n in ("Elbow ", "Kit ")
+                ]
+                bom = dict(code=suffix, product=output, qty=1)
+                work("boms", dict(bom, components=[dict(product=output, qty=1)]), 422)
+                recipe = add("boms", **bom, components=[dict(product=part, qty=2)])
+                work("manufacturing", dict(product=part, qty=1, bom=recipe), 422)
+                order_id = add("manufacturing", product=output, qty=3, bom=recipe)
+                refreshed = work("read")["views"]
+                assert any(
+                    r["id"] == ticket and r["equipment_id"][0] == asset
+                    for r in refreshed["maintenance"]
+                )
+                assert any(
+                    r["id"] == order_id and r["state"] == "draft"
+                    for r in refreshed["manufacturing"]
+                )
+                assert work("excel", {"view": "equipment"})["file"].startswith("UEs")
+                work("excel", {"view": "res.users"}, 422)
+                print(
+                    "PASS 29 additional registers, workforce, hours, maintenance, surveys and production drafts"
+                )
+        product = dict(name="Survey " + marker, kind="service", price=560)
+        item = work("products", product)["id"]
+        work("products", dict(product, name="  SURVEY   " + marker), 409)
         lead = work("pipeline", dict(name="Lighting", partner=partner, amount=1120))[
             "id"
         ]
@@ -229,14 +322,81 @@ with tempfile.TemporaryDirectory() as temp:
         sale = dict(confirmed=True, **confirmation())
         invoice = work("invoice_order", sale)["id"]
         work("invoice_order", sale, 422)
-        vendor = work("vendors", {"name": "Supplier"})["id"]
+        supplier = {"name": "Supplier " + marker}
+        vendor = work("vendors", supplier)["id"]
+        work("vendors", supplier, 409)
         order = work("orders", dict(partner=vendor, **line))["id"]
+        work("orders", dict(partner=str(vendor), **dict(line, qty="2.00")), 409)
+        work("orders", dict(partner=vendor, reference="PO-" + marker, **line))
+        work(
+            "orders",
+            dict(partner=vendor, reference="po-" + marker, **dict(line, price=11)),
+            409,
+        )
+        bill = dict(partner=vendor, reference="Bill-" + marker, **line)
+        from concurrent.futures import ThreadPoolExecutor
+
+        race = dict(partner=vendor, reference="race-" + marker, **line)
+
+        def submit(_):
+            return call("erp/work", {"action": "orders", "data": race}, admin, None)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = sorted(pool.map(submit, range(2)))
+        assert outcomes[0] in (200, 201) and outcomes[1] == 409, outcomes
+        print("PASS concurrent order submissions", outcomes)
+        work("bills", bill)
+        work("bills", dict(bill, price=800), 409)
+        work("quotes", dict(partner=partner, lead=lead, **line), 409)
+        print(
+            "PASS normalized identities and repeated documents, separate references accepted"
+        )
+        import sqlite3
+        call("tasks", dict(project_id=pid, title="Air balancing", trade="HVAC",
+                           status="Open", start="2026-12-01", end="2026-12-05", progress=0), admin)
+        with sqlite3.connect(db) as conn:
+            conn.execute("INSERT INTO workers(id,name,company_id,project_id) VALUES('tech','Installer',?,?)", (org,pid))
+        allocation = dict(worker_id="tech",project_id=pid,work_date="2026-12-01",hours=2.5)
+        call("worker_time_allocations", allocation, admin)
+        assert call("worker_time_allocations?project_id="+pid, None, admin)[0]["hours"] == 2.5
+        call("worker_time_allocations", allocation, admin, 409)
+        call("worker_time_allocations", dict(allocation,hours=22), admin, 409)
+        call("worker_time_allocations", dict(allocation,hours=25), admin, 422)
+        if native:
+            call("worker_time_allocations", allocation, other_token, 403)
+            assert not call("worker_time_allocations", None, other_token)
+        counts = work("summary")["counts"]
+        assert counts["customers"] >= 1 and counts["quotes"] >= 1
+        assert counts["tasks"] == counts["people"] == 1
+        assert work("excel", dict(view="inventory"))["file"].startswith("UEs")
+        if native:
+            assert call("erp/work", {"action":"summary"},other_token)["counts"]["tasks"] == 0
+            assert not call("erp/work", {"action":"read"},other_token)["views"]["people"]
         views = work("read")["views"]
+        assert views["tasks"][0]["name"] == "Air balancing"
+        assert views["timesheets"][0]["name"] == "Installer" and views["timesheets"][0]["hours"] == 2.5
+        print("PASS shared project, worker, hours, Excel and dashboard")
         assert any(
             r["id"] == invoice and r["state"] == "draft" and r["amount_total"] == 1321.6
             for r in views["invoices"]
         )
         assert any(r["id"] == order and r["state"] == "draft" for r in views["orders"])
+        if not native and os.getenv("FIELDHUB_TEST_OPERATIONS"):
+            for register, oid in [("orders", order), ("manufacturing", order_id)]:
+                target = dict(register=register, id=oid)
+                review = work("review_order", target)
+                assert review["summary"] and len(review["digest"]) == 64
+                work("approve_order", target, 403)
+                work("approve_order", dict(target, confirmed=True, digest="stale"), 422)
+                approved = dict(target, confirmed=True, digest=review["digest"])
+                assert work("approve_order", approved)["state"] in (
+                    "purchase",
+                    "confirmed",
+                )
+                work("approve_order", approved, 422)
+            print(
+                "PASS purchase and manufacturing confirmation, stale and duplicate rejection"
+            )
         assert work("excel", {"view": "quotes"})["file"].startswith("UEs")
         csv = "name,email,phone\nAcme," + secrets.token_hex(6) + "@example.org,12345"
         preview = work("import_customers", dict(csv=csv))
@@ -247,6 +407,94 @@ with tempfile.TemporaryDirectory() as temp:
         print(
             "PASS opportunity, order, invoice, duplicate rejection, purchasing, CSV and XLSX"
         )
+        if native:
+            import sqlite3
+
+            def entry(action, status=200, token=admin, **fields):
+                return call(
+                    "erp/postings",
+                    dict(action=action, confirmed=True, **fields),
+                    token,
+                    status,
+                )
+
+            entry("read", 403, client)
+            entry("post", 403, other_token, id=str(invoice))
+            entry("post", id=str(invoice))
+            entry("post", 409, id=str(invoice))
+            entry("settle", id=str(invoice), ref="bank1", amount="100.00")
+            entry("settle", 409, id=str(invoice), ref="bank1", amount="100.00")
+            entry("settle", 409, id=str(invoice), ref="bank2", amount="1221.61")
+            entry("settle", id=str(invoice), ref="bank2", amount="1221.60")
+            assert work("read")["views"]["invoices"][0]["state"] == "paid"
+            bill = work("bills", dict(partner=vendor, **line))["id"]
+            entry("post", id=str(bill))
+            with sqlite3.connect(db) as conn:
+                conn.execute(
+                    "INSERT INTO workers(id,name,company_id,status) VALUES('w1','Team member',?,'Active')",
+                    (org,),
+                )
+                for sku, qty, cost in [("IN1", 10, 3), ("IN2", 5, 4), ("OUT", 0, 0)]:
+                    conn.execute(
+                        "INSERT INTO warehouse_stock(id,owner,sku,material,unit,current_stock,unit_cost) VALUES(?,?,?,?,'pc',?,?)",
+                        (sku, org, sku, sku, qty, cost),
+                    )
+            batch = dict(
+                ref="m1",
+                output="OUT",
+                quantity="2",
+                inputs=[dict(id="IN1", quantity="2"), dict(id="IN2", quantity="1")],
+            )
+            entry(
+                "production",
+                409,
+                **dict(
+                    batch, inputs=[batch["inputs"][0], dict(id="IN2", quantity="6")]
+                ),
+            )
+            with sqlite3.connect(db) as conn:
+                conn.execute("INSERT INTO site_reservations VALUES ('site-1','IN2',5)")
+            entry("production", 409, **batch)
+            with sqlite3.connect(db) as conn:
+                conn.execute("DELETE FROM site_reservations WHERE order_id='site-1'")
+            entry("production", **batch)
+            entry("production", 409, **batch)
+            with sqlite3.connect(db) as conn:
+                assert conn.execute(
+                    "SELECT id,current_stock,unit_cost FROM warehouse_stock WHERE owner=? ORDER BY id",
+                    (org,),
+                ).fetchall() == [("IN1", 8, 3), ("IN2", 4, 4), ("OUT", 2, 5)]
+                assert (
+                    conn.execute(
+                        "SELECT count(*) FROM warehouse_ledger WHERE owner=?", (org,)
+                    ).fetchone()[0]
+                    == 3
+                )
+            payroll = dict(
+                worker="w1",
+                period="2026-11",
+                hours="160",
+                rate="10",
+                overtime="4",
+                extraRate="15",
+                bonus="40",
+                tax="150",
+                social="120",
+                employer="130",
+            )
+            pay = entry("preview", **payroll)["pay"]
+            assert pay["gross"] == 170000 and pay["net"] == 143000
+            payroll["review"] = json.dumps(pay, separators=(",", ":"))
+            entry("payroll", 409, **dict(payroll, bonus="90"))
+            entry("payroll", **payroll)
+            entry("payroll", 409, **payroll)
+            ledger = entry("read")
+            assert sum(r["balance"] for r in ledger["trial"]) == 0
+            assert len(ledger["entries"]) == 6
+            assert not entry("read", token=other_token)["entries"]
+            print(
+                "PASS posting, settlement, stock rollback, payroll preview and isolation"
+            )
         if os.getenv("ERP_CHROME"):
             from playwright.sync_api import sync_playwright
 
@@ -262,10 +510,123 @@ with tempfile.TemporaryDirectory() as temp:
                 page.locator("#mep-login-password").press("Enter")
                 page.wait_for_timeout(1300)
 
+                page.get_by_role("button", name="Project tasks").click()
+                assert page.get_by_label("ERP module").input_value() == "tasks"
+                page.get_by_text("Air balancing", exact=True).first.wait_for()
+                page.locator(".fh-erp header").get_by_role("button", name="Dashboard").click()
+                page.get_by_role("button", name="Warehouse items").wait_for()
+                print("PASS one login, dashboard to live tasks and back")
                 page.locator("#sidebar-project-select").select_option(pid)
                 page.get_by_text("Commercial", exact=True).first.click()
-                page.get_by_text("Business ERP", exact=True).first.click()
                 if native:
+                    worker = call(
+                        "users",
+                        dict(
+                            username="receiver",
+                            name="Receiver",
+                            role="Worker",
+                            company_id=org,
+                            password=password,
+                            project_ids=[pid],
+                        ),
+                        admin,
+                    )["id"]
+                    with sqlite3.connect(db) as conn:
+                        conn.execute(
+                            "UPDATE workers SET user_id=?,project_id=? WHERE id='w1'",
+                            (worker, pid),
+                        )
+                    page.get_by_text("Warehouse", exact=True).first.click()
+                    page.get_by_role("button", name="Assign to project").first.click()
+                    page.get_by_label("Job", exact=True).select_option(pid)
+                    page.get_by_label("Delivery location").fill("Level 3")
+                    page.get_by_label("Receiving employee").select_option(worker)
+                    page.get_by_role("button", name="Create transfer").click()
+                    page.locator("summary").filter(has_text="WH-").first.wait_for()
+                    assert (
+                        "WH-"
+                        in page.locator(".store-ticket summary").first.inner_text()
+                    )
+                    print("PASS warehouse assignment and generated transfer number")
+                    with sqlite3.connect(db) as conn:
+                        order, lines = conn.execute(
+                            "SELECT id,lines FROM site_orders WHERE project_id=?",
+                            (pid,),
+                        ).fetchone()
+                    route = "projects/" + pid + "/store-orders/" + order + "/"
+                    call(route + "accept", dict(version=1), admin)
+                    receiver = call(
+                        "login", dict(username="receiver", password=password)
+                    )["token"]
+                    call(
+                        route + "receive",
+                        dict(
+                            version=2,
+                            quantities=[
+                                dict(
+                                    id=json.loads(lines)[0]["id"],
+                                    quantity=1,
+                                    checked=True,
+                                )
+                            ],
+                            signature=[[[1, 1], [43, 120], [100, 30]]],
+                        ),
+                        receiver,
+                    )
+                    page.on("dialog", lambda dialog: dialog.accept())
+                    page.get_by_text("Inventory", exact=True).first.click()
+                    page.get_by_label("Original warehouse delivery").select_option(
+                        index=1
+                    )
+                    page.get_by_label("Return quantity").fill("0.5")
+                    page.get_by_label("Return reason").fill("Surplus, unopened")
+                    page.get_by_role(
+                        "button", name="Send to warehouse", exact=True
+                    ).click()
+                    page.get_by_text("RTN-", exact=False).first.wait_for()
+                    page.get_by_text("Warehouse", exact=True).first.click()
+                    page.get_by_role("button", name="Returns", exact=True).click()
+                    page.get_by_role("button", name="Receive into warehouse").click()
+                    page.get_by_text(
+                        "Received into warehouse", exact=False
+                    ).first.wait_for()
+                    print("PASS project dispatch and warehouse confirmation in browser")
+                page.get_by_text("Business ERP", exact=True).first.click()
+                menu = page.get_by_label("ERP module")
+                menu.select_option("timesheets")
+                page.get_by_role("button", name="New time entry").click()
+                dialog = page.locator("dialog[open]")
+                dialog.locator("select[name=worker_id]").select_option("tech")
+                dialog.locator("input[name=work_date]").fill("2026-12-02")
+                dialog.locator("input[name=hours]").fill("3.25")
+                dialog.get_by_role("button", name="Save", exact=True).click()
+                dialog.wait_for(state="hidden")
+                page.locator(".fh-erp td").filter(has_text="3.25").first.wait_for()
+                assert work("read")["views"]["timesheets"][0]["hours"] == 3.25
+                print("PASS one workforce time entry through FieldHub")
+                if native:
+                    menu.select_option("postings")
+                    panel = page.locator(".posting")
+                    panel.get_by_text("Trial balance · EUR").wait_for()
+                    with page.expect_download() as downloaded:
+                        panel.get_by_text("Export balance to Excel").click()
+                    assert downloaded.value.path().read_bytes().startswith(b"PK")
+                    panel.get_by_text("Payroll", exact=True).click()
+                    panel.locator("select[name=worker]").select_option("w1")
+                    panel.get_by_label("Month").fill("2026-12")
+                    panel.get_by_label("Regular hours").fill("10")
+                    panel.get_by_label("Hourly rate").fill("12")
+                    panel.get_by_text("Review pay").click()
+                    panel.get_by_text("Post payroll", exact=True).wait_for()
+                    panel.get_by_text("Manufacturing", exact=True).click()
+                    panel.get_by_text("Add component").click()
+                    assert panel.locator("select[name=component]").count() == 2
+                    panel.get_by_text("Journal", exact=True).click()
+                    panel.get_by_text("BUILD/M1", exact=False).first.wait_for()
+                    panel.locator("summary").filter(has_text="PAY/2026-11").click()
+                    with page.expect_download() as downloaded:
+                        panel.get_by_text("Export pay breakdown").click()
+                    assert downloaded.value.path().read_bytes().startswith(b"PK")
                     page.get_by_label("ERP module").select_option("invoices")
                     page.get_by_text(
                         "INV-DRAFT-" + str(invoice), exact=True
@@ -283,6 +644,59 @@ with tempfile.TemporaryDirectory() as temp:
                     page.locator("dialog[open]").wait_for(state="hidden")
                     page.get_by_text("Saved in Projects", exact=True).wait_for()
                     print("PASS repeat project link via FieldHub sidebar")
+                    if os.getenv("FIELDHUB_TEST_OPERATIONS"):
+                        menu = page.get_by_label("ERP module")
+                        menu.select_option("products")
+                        page.get_by_text(
+                            "Import warehouse products", exact=True
+                        ).click()
+                        dialog = page.locator("dialog[open]")
+                        dialog.get_by_label("Find warehouse product").fill(
+                            "WH_" + suffix + "1"
+                        )
+                        dialog.locator("input[type=checkbox]").check()
+                        dialog.get_by_text("Review selection (1)").click()
+                        dialog.get_by_text("Confirm import (1)").click()
+                        page.get_by_text(
+                            "WH_" + suffix + "1", exact=True
+                        ).first.wait_for()
+                        print("PASS browser warehouse catalogue")
+                        for key in sorted(extra):
+                            menu.select_option(key)
+                            assert menu.input_value() == key
+                        menu.select_option("equipment")
+                        page.get_by_text("New equipment", exact=True).first.click()
+                        form = page.locator("dialog[open]")
+                        machine = "Pump " + suffix
+                        form.locator("input[name=name]").fill(machine)
+                        form.get_by_text("Save", exact=True).click()
+                        page.get_by_text(machine, exact=True).first.wait_for()
+                        menu.select_option("maintenance")
+                        page.get_by_text(
+                            "New maintenance request", exact=True
+                        ).first.click()
+                        form.locator("input[name=name]").fill("Service " + machine)
+                        form.locator("select[name=equipment]").select_option(
+                            label=machine
+                        )
+                        form.get_by_text("Save", exact=True).click()
+                        page.get_by_text(
+                            "Service " + machine, exact=True
+                        ).first.wait_for()
+                        menu.select_option("boms")
+                        page.get_by_text(
+                            "New bill of materials", exact=True
+                        ).first.click()
+                        form.locator("input[name=code]").fill("KIT-" + suffix)
+                        form.locator("select[name=product]").select_option(str(output))
+                        form.locator("input[name=qty]").fill("2")
+                        form.get_by_text("Add component").click()
+                        form.get_by_text("Remove component").last.click()
+                        form.locator("select[name=component0]").select_option(str(part))
+                        form.locator("input[name=quantity0]").fill("4")
+                        form.get_by_text("Save", exact=True).click()
+                        page.get_by_text("KIT-" + suffix, exact=True).first.wait_for()
+                        print("PASS browser registers, equipment, maintenance and BOM")
                 page.get_by_label("ERP module").select_option("customers")
                 page.get_by_text("New customer", exact=True).first.click()
                 name = "Dockyard " + secrets.token_hex(4)
@@ -302,3 +716,7 @@ with tempfile.TemporaryDirectory() as temp:
                 )
                 print("PASS browser")
                 browser.close()
+
+    with server([binding]) as fresh:
+        call("erp/work", {"action": "orders", "data": race}, fresh, 409)
+        print("PASS duplicate prevention after server restart")

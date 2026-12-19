@@ -1,0 +1,677 @@
+module,source,manifest_licence,category,test_database,dependencies
+account,Community,LGPL-3,Accounting/Accounting,installed,base_setup onboarding product analytic portal digest
+account_check_printing,Community,LGPL-3,Accounting/Accounting,absent,account
+account_debit_note,Community,LGPL-3,Accounting/Accounting,absent,account
+account_edi,Community,LGPL-3,Accounting/Accounting,absent,account
+account_edi_proxy_client,Community,LGPL-3,Accounting/Accounting,absent,account certificate
+account_edi_ubl_cii,Community,LGPL-3,Accounting/Accounting,installed,account
+account_fleet,Community,LGPL-3,Accounting/Accounting,installed,fleet account
+account_payment,Community,LGPL-3,Accounting/Accounting,installed,account payment
+account_payment_custom,Community,LGPL-3,Accounting/Payment Custom,installed,account_payment payment_custom
+account_payment_interco,Community,LGPL-3,Accounting/Accounting,absent,account_payment
+account_peppol,Community,LGPL-3,Accounting/Accounting,absent,account_edi_proxy_client account_edi_ubl_cii
+account_qr_code_emv,Community,LGPL-3,Accounting/Payment,absent,account
+account_qr_code_sepa,Community,LGPL-3,Accounting/Payment,installed,account
+account_tax_python,Community,LGPL-3,Accounting/Accounting,absent,account
+account_test,Community,LGPL-3,Accounting/Accounting,absent,account
+account_update_tax_tags,Community,LGPL-3,Accounting/Accounting,absent,account
+analytic,Community,LGPL-3,Accounting/Accounting,installed,base mail uom
+api_doc,Community,LGPL-3,Hidden,installed,web
+attachment_indexation,Community,LGPL-3,Hidden/Tools,installed,web
+auth_ldap,Community,LGPL-3,Hidden/Tools,absent,base base_setup
+auth_oauth,Community,LGPL-3,Hidden/Tools,installed,base web base_setup auth_signup
+auth_passkey,Community,LGPL-3,Hidden/Tools,installed,base_setup web
+auth_passkey_portal,Community,LGPL-3,Hidden/Tools,installed,auth_passkey portal
+auth_password_policy,Community,LGPL-3,Hidden/Tools,absent,base_setup web
+auth_password_policy_portal,Community,LGPL-3,Tools,absent,auth_password_policy portal
+auth_password_policy_signup,Community,LGPL-3,Hidden/Tools,absent,auth_password_policy auth_signup
+auth_signup,Community,LGPL-3,Hidden/Tools,installed,base_setup mail web
+auth_timeout,Community,LGPL-3,Hidden/Tools,absent,auth_totp auth_totp_mail auth_passkey bus
+auth_totp,Community,LGPL-3,Extra Tools,installed,web
+auth_totp_mail,Community,LGPL-3,Extra Tools,installed,auth_totp mail
+auth_totp_portal,Community,LGPL-3,Hidden,installed,portal auth_totp
+barcodes,Community,LGPL-3,Supply Chain/Inventory,installed,web
+barcodes_gs1_nomenclature,Community,LGPL-3,Supply Chain/Inventory,installed,barcodes uom
+base_address_extended,Community,LGPL-3,Sales/Sales,installed,web
+base_automation,Community,LGPL-3,Sales/Sales,absent,base digest resource mail sms
+base_geolocalize,Community,LGPL-3,Sales/Sales,installed,base_setup
+base_import,Community,LGPL-3,Hidden/Tools,installed,web
+base_import_module,Community,LGPL-3,Hidden/Tools,installed,web
+base_install_request,Community,LGPL-3,Hidden,installed,mail
+base_report_paper_muncher,Community,LGPL-3,Hidden/Tools,absent,base_setup
+base_report_wkhtmltox,Community,LGPL-3,Hidden/Tools,installed,
+base_setup,Community,LGPL-3,Hidden,installed,base web
+base_sparse_field,Community,LGPL-3,Hidden,absent,web
+board,Community,LGPL-3,Productivity,absent,spreadsheet_dashboard
+bus,Community,LGPL-3,Hidden,installed,base web
+calendar,Community,LGPL-3,Productivity/Calendar,installed,base mail
+calendar_sms,Community,LGPL-3,Productivity/Calendar,installed,calendar sms
+certificate,Community,LGPL-3,Hidden/Tools,absent,base_setup
+cloud_storage,Community,LGPL-3,Technical Settings,absent,base_setup mail
+cloud_storage_azure,Community,LGPL-3,Technical Settings,absent,cloud_storage
+cloud_storage_google,Community,LGPL-3,Technical Settings,absent,cloud_storage
+cloud_storage_migration,Community,LGPL-3,Technical Settings,absent,cloud_storage
+contacts,Community,LGPL-3,Sales/CRM,installed,base_address_extended mail web_hierarchy
+crm,Community,LGPL-3,Sales/CRM,installed,base_setup base_install_request sales_team mail calendar resource utm web_tour contacts digest phone_validation
+crm_iap_enrich,Community,LGPL-3,Sales/CRM,installed,iap_crm iap_mail
+crm_iap_mine,Community,LGPL-3,Sales/CRM,installed,iap_crm iap_mail
+crm_livechat,Community,LGPL-3,Sales/CRM,absent,crm im_livechat
+crm_mail_plugin,Community,LGPL-3,Sales/CRM,installed,crm mail_plugin
+crm_sale_project,Community,LGPL-3,Sales/CRM,installed,sale_project crm
+crm_sms,Community,LGPL-3,Sales/CRM,installed,crm sms
+data_recycle,Community,LGPL-3,Productivity/Data Cleaning,absent,mail
+delivery,Community,LGPL-3,Sales/Delivery,installed,sale payment_custom
+digest,Community,LGPL-3,Marketing,installed,mail portal resource
+event,Community,LGPL-3,Marketing/Events,installed,barcodes base_setup digest mail phone_validation portal utm
+event_booth,Community,LGPL-3,Marketing/Events,absent,event
+event_booth_sale,Community,LGPL-3,Marketing/Events,absent,event_booth event_sale
+event_crm,Community,LGPL-3,Marketing/Events,installed,event crm
+event_crm_sale,Community,LGPL-3,Marketing/Events,installed,event_crm event_sale
+event_product,Community,LGPL-3,Marketing/Events,installed,event product account
+event_sale,Community,LGPL-3,Marketing/Events,installed,event_product sale_management
+event_sms,Community,LGPL-3,Marketing/Events,installed,event sms
+fleet,Community,LGPL-3,Human Resources/Fleet,installed,base mail
+fleet_maintenance,Community,LGPL-3,Human Resources,installed,fleet maintenance
+gamification,Community,LGPL-3,Human Resources,installed,mail
+gamification_sale_crm,Community,LGPL-3,Sales/CRM,installed,gamification sale_crm
+google_account,Community,LGPL-3,Hidden/Tools,absent,base_setup
+google_address_autocomplete,Community,LGPL-3,Hidden/Tools,installed,web
+google_calendar,Community,LGPL-3,Productivity,absent,google_account calendar
+google_gmail,Community,LGPL-3,Hidden,installed,mail
+google_recaptcha,Community,LGPL-3,Hidden,installed,base_setup
+hr,Community,LGPL-3,Human Resources/Employees,installed,auth_signup base_setup digest phone_validation resource_mail web_hierarchy
+hr_address_extended,Community,LGPL-3,Human Resources/Employees,absent,hr base_address_extended
+hr_attendance,Community,LGPL-3,Human Resources/Attendances,installed,hr hr_work_entry barcodes base_geolocalize
+hr_calendar,Community,LGPL-3,Human Resources/Employees,installed,hr calendar
+hr_calendar_google,Community,LGPL-3,Human Resources/Remote Work,absent,hr_calendar google_calendar
+hr_expense,Community,LGPL-3,Human Resources/Expenses,installed,account web_tour hr
+hr_fleet,Community,LGPL-3,Human Resources,installed,hr fleet
+hr_gamification,Community,LGPL-3,Human Resources,installed,gamification hr
+hr_holidays,Community,LGPL-3,Human Resources/Time Off,installed,hr_work_entry hr_calendar resource
+hr_holidays_attendance,Community,LGPL-3,Human Resources,installed,hr_attendance hr_holidays
+hr_livechat,Community,LGPL-3,Human Resources,absent,hr im_livechat
+hr_maintenance,Community,LGPL-3,Human Resources,installed,hr maintenance
+hr_presence,Community,LGPL-3,Human Resources,absent,hr hr_holidays sms
+hr_recruitment,Community,LGPL-3,Human Resources/Recruitment,installed,hr calendar utm attachment_indexation web_tour digest
+hr_recruitment_skills,Community,LGPL-3,Human Resources/Recruitment,installed,hr_skills hr_recruitment
+hr_recruitment_sms,Community,LGPL-3,Human Resources/Recruitment,installed,hr_recruitment sms
+hr_recruitment_survey,Community,LGPL-3,Human Resources,absent,survey hr_recruitment
+hr_skills,Community,LGPL-3,Human Resources/Employees,installed,hr
+hr_skills_event,Community,LGPL-3,Hidden,installed,hr_skills event
+hr_skills_slides,Community,LGPL-3,Human Resources/Employees,absent,hr_skills website_slides
+hr_skills_survey,Community,LGPL-3,Human Resources/Employees,installed,hr_skills survey
+hr_timesheet,Community,LGPL-3,Services/Timesheets,installed,hr analytic project uom
+hr_timesheet_attendance,Community,LGPL-3,Human Resources/Attendances,installed,hr_timesheet hr_attendance
+hr_work_entry,Community,LGPL-3,Human Resources/Employees,installed,hr
+html_builder,Community,LGPL-3,,installed,html_editor
+html_editor,Community,LGPL-3,Hidden,installed,base bus web
+http_routing,Community,LGPL-3,Hidden,installed,web
+iap,Community,LGPL-3,Hidden/Tools,installed,web base_setup
+iap_crm,Community,LGPL-3,Hidden/Tools,installed,crm iap_mail
+iap_mail,Community,LGPL-3,Hidden/Tools,installed,iap mail
+im_livechat,Community,LGPL-3,Website/Live Chat,absent,mail digest utm phone_validation
+iot_drivers,Community,LGPL-3,Hidden,absent,
+iot_webserial,Community,LGPL-3,Administration/IoT,installed,web
+l10n_account_edi_ubl_cii_tests,Community,LGPL-3,Accounting/Accounting,absent,account_edi_ubl_cii l10n_fr_account l10n_be l10n_de l10n_nl l10n_au
+l10n_account_withholding_tax,Community,LGPL-3,Accounting/Localizations,absent,account
+l10n_account_withholding_tax_pos,Community,LGPL-3,Accounting/Localizations,absent,l10n_account_withholding_tax point_of_sale
+l10n_ae,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account l10n_gcc_invoice
+l10n_ae_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_gcc_pos l10n_ae
+l10n_ae_ubl_pint,Community,LGPL-3,Accounting/Localizations/EDI,absent,account_edi_ubl_cii account_peppol l10n_ae
+l10n_anz_ubl_pint,Community,LGPL-3,Accounting/Localizations/EDI,absent,account_edi_ubl_cii
+l10n_ar,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_latam_invoice_document account
+l10n_ar_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_ar point_of_sale
+l10n_ar_stock,Community,LGPL-3,Accounting/Localizations,absent,l10n_ar stock_account
+l10n_ar_website_sale,Community,LGPL-3,Accounting/Localizations/Website,absent,website_sale l10n_ar
+l10n_ar_withholding,Community,LGPL-3,Accounting/Localizations,absent,l10n_ar l10n_latam_check l10n_account_withholding_tax
+l10n_at,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii l10n_din5008
+l10n_au,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_bd,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account l10n_account_withholding_tax
+l10n_be,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_be_pos,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale l10n_be account
+l10n_be_pos_restaurant,Community,LGPL-3,Sales/Point of Sale,absent,pos_restaurant l10n_be
+l10n_be_pos_sale,Community,LGPL-3,Sales/Point of Sale,absent,pos_sale l10n_be
+l10n_bf,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_bg,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_bg_ledger,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_bg
+l10n_bh,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account l10n_gcc_invoice
+l10n_bh_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_gcc_pos l10n_bh
+l10n_bj,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_bo,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_br,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_qr_code_emv l10n_latam_invoice_document
+l10n_br_sales,Community,LGPL-3,Sales/Sales,absent,l10n_br sale
+l10n_br_website_sale,Community,LGPL-3,Sales/Sales,absent,l10n_br website_sale
+l10n_ca,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_cd,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_cf,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_cg,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_ch,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii l10n_din5008
+l10n_ch_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_ch point_of_sale
+l10n_ci,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_cl,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,contacts l10n_latam_invoice_document uom account
+l10n_cm,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_cn,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,base account
+l10n_co,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account_debit_note account
+l10n_co_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_co point_of_sale
+l10n_cr,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_cy,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_cz,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_de,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_din5008 account account_edi_ubl_cii
+l10n_din5008,Community,LGPL-3,Accounting/Localizations,absent,account
+l10n_din5008_expense,Community,LGPL-3,Accounting/Localizations,absent,l10n_din5008 hr_expense
+l10n_din5008_purchase,Community,LGPL-3,Accounting/Localizations,absent,l10n_din5008 purchase
+l10n_din5008_repair,Community,LGPL-3,Accounting/Localizations,absent,l10n_din5008 repair
+l10n_din5008_sale,Community,LGPL-3,Accounting/Localizations,absent,l10n_din5008 sale
+l10n_din5008_stock,Community,LGPL-3,Accounting/Localizations,absent,l10n_din5008 stock
+l10n_dk,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_proxy_client account_edi_ubl_cii
+l10n_dk_fik,Community,LGPL-3,Accounting/Localizations,absent,l10n_dk
+l10n_do,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account l10n_latam_invoice_document
+l10n_dz,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_ec,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,base account_debit_note l10n_latam_invoice_document account
+l10n_ec_sale,Community,LGPL-3,Accounting/Localizations/Sale,absent,l10n_ec sale
+l10n_ee,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_eg,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account l10n_account_withholding_tax
+l10n_eg_edi_eta,Community,LGPL-3,account,absent,l10n_eg
+l10n_eg_edi_pos,Community,LGPL-3,Accounting/Localizations/EDI,absent,point_of_sale l10n_eg_edi_eta
+l10n_es,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_es_edi_facturae,Community,LGPL-3,Accounting/Localizations/EDI,absent,certificate l10n_es
+l10n_es_edi_sii,Community,LGPL-3,Accounting/Localizations/EDI,absent,certificate l10n_es
+l10n_es_edi_tbai,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_es certificate
+l10n_es_edi_tbai_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_es_edi_tbai point_of_sale
+l10n_es_edi_verifactu,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_es certificate
+l10n_es_edi_verifactu_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_es_edi_verifactu point_of_sale
+l10n_es_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,point_of_sale l10n_es
+l10n_es_stock,Community,LGPL-3,Accounting/Localizations,absent,l10n_es stock
+l10n_es_stock_batch,Community,LGPL-3,Accounting/Localizations,absent,l10n_es_stock
+l10n_es_website_sale,Community,LGPL-3,Accounting/Localizations/Website,absent,l10n_es website_sale
+l10n_es_website_sale_id_type,Community,LGPL-3,Accounting/Localizations/Website,absent,l10n_es_website_sale
+l10n_et,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_eu_account_vies,Community,LGPL-3,Accounting/Accounting,absent,account
+l10n_eu_oss,Community,LGPL-3,Accounting/Localizations,absent,account
+l10n_fi,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_fi_sale,Community,LGPL-3,Sales/Sales,absent,l10n_fi sale
+l10n_fr,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,base
+l10n_fr_account,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii l10n_fr
+l10n_fr_facturx_chorus_pro,Community,LGPL-3,Accounting/Localizations/EDI,absent,account account_edi_ubl_cii l10n_fr_account
+l10n_fr_hr_holidays,Community,LGPL-3,Human Resources/Time Off,absent,hr_holidays
+l10n_fr_payment,Community,LGPL-3,,absent,l10n_fr payment
+l10n_fr_pdp,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_fr_account account_peppol iap
+l10n_fr_pdp_penalty_rate,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_fr_pdp
+l10n_fr_pdp_pos,Community,LGPL-3,Accounting/Localizations/Reporting,absent,l10n_fr_pdp point_of_sale
+l10n_fr_pos_cert,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_fr_account point_of_sale
+l10n_ga,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_gcc_invoice,Community,LGPL-3,Accounting/Localizations,absent,account
+l10n_gcc_invoice_stock_account,Community,LGPL-3,Accounting/Localizations,absent,l10n_gcc_invoice stock_account
+l10n_gcc_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,point_of_sale l10n_gcc_invoice
+l10n_ge,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_gf,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_fr_account account
+l10n_gn,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_gp,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_fr_account account
+l10n_gq,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_gr,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_gr_edi,Community,LGPL-3,Accounting/Localizations,absent,account_edi_ubl_cii l10n_gr
+l10n_gr_edi_delivery_note,Community,LGPL-3,Accounting/Localizations,absent,l10n_gr_edi stock sale sale_stock
+l10n_gr_edi_e_invoo,Community,LGPL-3,Accounting/Localizations/EDI,absent,account_edi_proxy_client l10n_gr_edi
+l10n_gr_edi_e_invoo_bridge,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_gr_edi l10n_gr_edi_e_invoo
+l10n_gt,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_gw,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_hk,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account_qr_code_emv account
+l10n_hn,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,base account
+l10n_hr,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_hr_edi,Community,LGPL-3,Accounting/Localizations/Reporting,absent,l10n_hr account_edi_ubl_cii
+l10n_hr_kuna,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_hu,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_hu_edi,Community,LGPL-3,Accounting/Localizations/EDI,absent,account_debit_note l10n_hu
+l10n_id,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_id_efaktur_coretax,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_id
+l10n_id_pajakio,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_id_efaktur_coretax iap phone_validation
+l10n_id_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_id point_of_sale
+l10n_id_pos_self_order_qris,Community,LGPL-3,Sales/Point of Sale,absent,pos_self_order l10n_id_pos
+l10n_ie,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_il,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_in,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account_tax_python account_debit_note account l10n_account_withholding_tax iap
+l10n_in_boe,Community,LGPL-3,Accounting/Localizations,absent,l10n_in stock_landed_costs
+l10n_in_edi,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_in
+l10n_in_ewaybill,Community,LGPL-3,Accounting/Localizations,absent,l10n_in
+l10n_in_ewaybill_irn,Community,LGPL-3,Accounting/Localizations,absent,l10n_in_ewaybill l10n_in_edi
+l10n_in_ewaybill_stock,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_in_stock l10n_in_ewaybill
+l10n_in_hr_holidays,Community,LGPL-3,Human Resources/Time Off,absent,hr_holidays
+l10n_in_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_in point_of_sale
+l10n_in_purchase_stock,Community,LGPL-3,Accounting/Localizations/Purchase,absent,l10n_in_stock purchase_stock
+l10n_in_sale,Community,LGPL-3,Accounting/Localizations/Sale,absent,l10n_in sale
+l10n_in_sale_stock,Community,LGPL-3,Accounting/Localizations/Sale,absent,l10n_in_sale l10n_in_stock sale_stock
+l10n_in_stock,Community,LGPL-3,Accounting/Localizations,absent,l10n_in stock stock_account
+l10n_iq,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_it,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_it_edi,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_it account_edi_proxy_client account_debit_note
+l10n_it_edi_doi,Community,LGPL-3,Accounting/Localizations,absent,l10n_it_edi sale
+l10n_it_edi_sale,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_it_edi sale
+l10n_it_stock_ddt,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_it_edi stock_delivery stock_account
+l10n_jo,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_jo_edi,Community,LGPL-3,Accounting/Localizations/EDI,absent,account_edi_ubl_cii l10n_jo
+l10n_jo_edi_pos,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_jo_edi pos_edi_ubl
+l10n_jp,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_jp_ubl_pint,Community,LGPL-3,Accounting/Localizations/EDI,absent,account_edi_ubl_cii
+l10n_ke,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_ke_edi_tremol,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_ke
+l10n_kh,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account_qr_code_emv l10n_account_withholding_tax account
+l10n_km,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_kr,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_kr_edi_barobill,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_kr account_debit_note
+l10n_kr_sale,Community,LGPL-3,Accounting/Localizations/Sale,absent,sale l10n_kr
+l10n_kw,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account l10n_gcc_invoice
+l10n_kz,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_la,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_latam_check,Community,LGPL-3,Accounting/Localizations,absent,account
+l10n_latam_invoice_document,Community,LGPL-3,Accounting/Localizations,absent,account account_debit_note
+l10n_lb_account,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_lk,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account l10n_account_withholding_tax
+l10n_lt,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_lu,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_lv,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_ma,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,base account
+l10n_mc,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_fr_account account
+l10n_me,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_mk,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_ml,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_mm,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_qr_code_emv l10n_account_withholding_tax
+l10n_mn,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_mq,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_fr_account account
+l10n_mr,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_mt,Community,LGPL-3,Accounting/Localizations/Account Charts,installed,account account_edi_ubl_cii
+l10n_mt_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,point_of_sale
+l10n_mu_account,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_mx,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_my,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_tax_python
+l10n_my_edi,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_my l10n_my_ubl_pint account_edi_proxy_client
+l10n_my_edi_pos,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_my_edi point_of_sale
+l10n_my_ubl_pint,Community,LGPL-3,Accounting/Localizations/EDI,absent,account_edi_ubl_cii
+l10n_mz,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,base account
+l10n_ne,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_ng,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_nl,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_no,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_nz,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_om,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account l10n_gcc_invoice
+l10n_pa,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account base_address_extended contacts l10n_latam_invoice_document
+l10n_pe,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_latam_invoice_document account_debit_note account
+l10n_pe_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_pe point_of_sale
+l10n_ph,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account l10n_account_withholding_tax
+l10n_ph_invoice,Community,LGPL-3,Accounting/Localizations,absent,l10n_ph
+l10n_ph_sale,Community,LGPL-3,Accounting/Localizations,absent,l10n_ph_invoice sale
+l10n_pk,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_tax_python l10n_account_withholding_tax product
+l10n_pk_edi,Community,LGPL-3,Accounting/Localizations/EDI,absent,account_debit_note iap l10n_pk stock_delivery
+l10n_pk_edi_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_pk pos_discount iap stock_delivery
+l10n_pl,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_pl_edi,Community,LGPL-3,Accounting/Localizations,absent,l10n_pl certificate
+l10n_pl_edi_batch,Community,LGPL-3,Accounting/Localizations,absent,l10n_pl_edi
+l10n_pl_edi_jst,Community,LGPL-3,Accounting/Localizations,absent,l10n_pl l10n_pl_edi
+l10n_pl_edi_offline,Community,LGPL-3,Accounting/Localizations,absent,l10n_pl_edi
+l10n_pt,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,base account account_edi_ubl_cii
+l10n_qa,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account l10n_gcc_invoice
+l10n_re,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_fr_account account
+l10n_ro,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_ro_edi,Community,LGPL-3,Accounting/Localizations/EDI,absent,account_edi_ubl_cii l10n_ro
+l10n_ro_edi_stock,Community,LGPL-3,Accounting/Localizations/EDI,absent,stock_delivery l10n_ro_edi
+l10n_rs,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_rs_edi,Community,LGPL-3,Accounting/Localizations/EDI,absent,account_edi_ubl_cii l10n_rs
+l10n_rw,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_sa,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_gcc_invoice account account_debit_note l10n_account_withholding_tax
+l10n_sa_edi,Community,LGPL-3,Accounting/Localizations/EDI,absent,account_edi_ubl_cii l10n_sa certificate
+l10n_sa_edi_pos,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_sa_pos l10n_sa_edi
+l10n_sa_pos,Community,LGPL-3,Accounting/Localizations/Point of Sale,absent,l10n_gcc_pos l10n_sa
+l10n_se,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_sg,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account_qr_code_emv account account_edi_ubl_cii account_peppol
+l10n_sg_ubl_pint,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_sg
+l10n_si,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account account_edi_ubl_cii
+l10n_sk,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_sk_peppol,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_sk account_peppol
+l10n_sn,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_syscohada,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_td,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_test_pos_qr_payment,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale account_qr_code_sepa l10n_be l10n_ch l10n_hk l10n_br
+l10n_tg,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_syscohada account
+l10n_th,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account_qr_code_emv account l10n_account_withholding_tax
+l10n_tn,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_tr,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account contacts
+l10n_tw,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_tw_edi_ecpay,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_tw
+l10n_tw_edi_ecpay_pos,Community,LGPL-3,Point of sale/Localizations/EDI,absent,point_of_sale l10n_tw_edi_ecpay
+l10n_tw_edi_ecpay_sale,Community,LGPL-3,Website Sale/Localizations/EDI,absent,sale l10n_tw_edi_ecpay
+l10n_tw_edi_ecpay_website_sale,Community,LGPL-3,Website Sale/Localizations/EDI,absent,website_sale l10n_tw_edi_ecpay_sale
+l10n_tz_account,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_ua,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_ug,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_uk,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_us,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,base base_address_extended
+l10n_us_account,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_us account base_address_extended
+l10n_uy,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account l10n_latam_invoice_document
+l10n_uz,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_ve,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_vn,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account_qr_code_emv account
+l10n_vn_edi_viettel,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_vn
+l10n_vn_edi_viettel_pos,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_vn_edi_viettel point_of_sale
+l10n_vn_edi_viettel_stock,Community,LGPL-3,Accounting/Localizations/EDI,absent,l10n_vn_edi_viettel stock
+l10n_yt,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,l10n_fr_account account
+l10n_za,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+l10n_zm_account,Community,LGPL-3,Accounting/Localizations/Account Charts,absent,account
+link_tracker,Community,LGPL-3,Marketing,installed,utm mail
+loyalty,Community,LGPL-3,Sales,absent,product portal account
+lunch,Community,LGPL-3,Human Resources/Lunch,absent,mail
+mail,Community,LGPL-3,Productivity/Discuss,installed,base base_setup bus web_tour html_editor
+mail_bot,Community,LGPL-3,Productivity/Discuss,installed,mail
+mail_bot_hr,Community,LGPL-3,Productivity/Discuss,installed,mail_bot hr
+mail_group,Community,LGPL-3,,absent,mail portal
+mail_plugin,Community,LGPL-3,Sales/CRM,installed,digest web contacts
+mail_tracking,Community,LGPL-3,Productivity/Discuss,absent,mail
+mail_tracking_mass_mailing,Community,LGPL-3,Productivity/Discuss,absent,mail_tracking mass_mailing
+mail_tracking_sms,Community,LGPL-3,Productivity/Discuss,absent,mail_tracking sms
+maintenance,Community,LGPL-3,Supply Chain/Maintenance,installed,mail
+marketing_card,Community,LGPL-3,Marketing/Marketing Card,absent,link_tracker mass_mailing website base_report_wkhtmltox
+marketing_card_event,Community,LGPL-3,Marketing/Marketing Card,absent,marketing_card event
+mass_mailing,Community,LGPL-3,Marketing/Email Marketing,installed,contacts mail html_builder utm link_tracker social_media web_tour digest
+mass_mailing_crm,Community,LGPL-3,Marketing/Email Marketing,installed,crm mass_mailing
+mass_mailing_crm_sms,Community,LGPL-3,Marketing/Email Marketing,absent,mass_mailing_crm mass_mailing_sms
+mass_mailing_event,Community,LGPL-3,Marketing/Email Marketing,installed,event mass_mailing
+mass_mailing_event_sms,Community,LGPL-3,Marketing/Email Marketing,absent,event mass_mailing mass_mailing_event mass_mailing_sms sms
+mass_mailing_event_track,Community,LGPL-3,Marketing/Email Marketing,absent,website_event_track mass_mailing
+mass_mailing_event_track_sms,Community,LGPL-3,Marketing/Email Marketing,absent,mass_mailing mass_mailing_sms sms website_event_track
+mass_mailing_sale,Community,LGPL-3,Marketing/Email Marketing,installed,sale mass_mailing
+mass_mailing_sale_sms,Community,LGPL-3,Marketing/Email Marketing,absent,mass_mailing_sale mass_mailing_sms
+mass_mailing_slides,Community,LGPL-3,Marketing/Email Marketing,absent,website_slides mass_mailing
+mass_mailing_sms,Community,LGPL-3,Marketing/Email Marketing,absent,portal mass_mailing sms
+mass_mailing_themes,Community,LGPL-3,Marketing/Email Marketing,installed,mass_mailing
+microsoft_account,Community,LGPL-3,Hidden/Tools,absent,base_setup
+microsoft_calendar,Community,LGPL-3,Productivity,absent,microsoft_account calendar
+microsoft_outlook,Community,LGPL-3,Hidden,installed,mail
+mrp,Community,LGPL-3,Supply Chain/Manufacturing,installed,product stock resource
+mrp_account,Community,LGPL-3,Supply Chain/Manufacturing,installed,mrp stock_account
+mrp_delivery,Community,LGPL-3,Shipping Connectors,installed,mrp stock_delivery
+mrp_landed_costs,Community,LGPL-3,Supply Chain/Manufacturing,installed,stock_landed_costs mrp
+mrp_product_expiry,Community,LGPL-3,Supply Chain/Manufacturing,absent,mrp product_expiry
+mrp_repair,Community,LGPL-3,Supply Chain/Inventory,installed,repair mrp
+mrp_subcontracting,Community,LGPL-3,Supply Chain/Manufacturing,absent,mrp
+mrp_subcontracting_account,Community,LGPL-3,Supply Chain/Manufacturing,absent,mrp_subcontracting mrp_account
+mrp_subcontracting_dropshipping,Community,LGPL-3,Supply Chain/Purchase,absent,mrp_subcontracting stock_dropshipping
+mrp_subcontracting_landed_costs,Community,LGPL-3,Supply Chain/Manufacturing,absent,mrp_landed_costs mrp_subcontracting
+mrp_subcontracting_purchase,Community,LGPL-3,Supply Chain/Purchase,absent,mrp_subcontracting_account purchase_mrp
+mysubscription,Community,LGPL-3,Sales,installed,base web
+onboarding,Community,LGPL-3,Hidden,installed,web
+partner_autocomplete,Community,LGPL-3,Hidden/Tools,installed,iap_mail
+partnership,Community,LGPL-3,Sales/CRM,absent,crm sale
+payment,Community,LGPL-3,Hidden,installed,onboarding portal
+payment_adyen,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_aps,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_asiapay,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_authorize,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_buckaroo,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_custom,Community,LGPL-3,Accounting/Payment Providers,installed,payment
+payment_demo,Community,LGPL-3,Accounting/Accounting,absent,payment
+payment_dpo,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_ecpay,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_flutterwave,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_iyzico,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_mercado_pago,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_mollie,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_nuvei,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_paymob,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_paypal,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_payu,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_qfpay,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_razorpay,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_redsys,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_stripe,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_toss_payments,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_worldline,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+payment_xendit,Community,LGPL-3,Accounting/Payment Providers,absent,payment
+phone_validation,Community,LGPL-3,Hidden,installed,base mail
+point_of_sale,Community,LGPL-3,Sales/Point of Sale,installed,resource product account barcodes_gs1_nomenclature html_editor digest phone_validation google_address_autocomplete base_report_wkhtmltox iot_webserial
+populate,Community,LGPL-3,Hidden/Tools,absent,base
+portal,Community,LGPL-3,Hidden,installed,auth_signup base_address_extended html_editor http_routing mail web
+portal_discuss,Community,LGPL-3,Services,installed,mail portal
+portal_rating,Community,LGPL-3,Services,installed,portal rating
+pos_account_tax_python,Community,LGPL-3,Accounting/Accounting,absent,account_tax_python point_of_sale
+pos_adyen,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale payment_adyen
+pos_bancontact_pay,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_cashdro,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_cashmatic,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_discount,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_dpopay,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_edi_ubl,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale account_edi_ubl_cii
+pos_event,Community,LGPL-3,Technical,installed,point_of_sale event_product
+pos_event_sale,Community,LGPL-3,Technical,installed,pos_event pos_sale event_sale
+pos_glory_cash,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_hr,Community,LGPL-3,Sales/Point of Sale,installed,point_of_sale hr
+pos_hr_restaurant,Community,LGPL-3,Sales/Point of Sale,absent,pos_hr pos_restaurant
+pos_imin,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_loyalty,Community,LGPL-3,Sales/Point Of Sale,absent,loyalty point_of_sale
+pos_mercado_pago,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_mollie,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale payment_mollie
+pos_mrp,Community,LGPL-3,Sales/Point of Sale,installed,pos_stock mrp
+pos_online_payment,Community,LGPL-3,,installed,point_of_sale account_payment
+pos_online_payment_self_order,Community,LGPL-3,Sales/Point of Sale,absent,pos_online_payment pos_self_order
+pos_partner_autocomplete,Community,LGPL-3,Sales/Point of Sale,installed,partner_autocomplete point_of_sale
+pos_pine_labs,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_qfpay,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_razorpay,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_repair,Community,LGPL-3,Technical,installed,pos_stock repair
+pos_restaurant,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_restaurant_loyalty,Community,LGPL-3,Sales/Point of Sale,absent,pos_restaurant pos_loyalty
+pos_safaricom,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_sale,Community,LGPL-3,Sales/Point of Sale,installed,point_of_sale sale_management
+pos_sale_delivery,Community,LGPL-3,Hidden,installed,pos_sale stock_delivery
+pos_sale_loyalty,Community,LGPL-3,Sales/Point of Sale,absent,pos_sale pos_loyalty
+pos_sale_margin,Community,LGPL-3,Sales/Point of Sale,installed,pos_sale sale_margin
+pos_sale_stock,Community,LGPL-3,Sales/Point of Sale,installed,pos_stock pos_sale
+pos_self_order,Community,LGPL-3,Sales/Point Of Sale,absent,pos_restaurant http_routing link_tracker google_address_autocomplete base_geolocalize
+pos_self_order_bancontact_pay,Community,LGPL-3,Sales/Point of Sale,absent,pos_self_order pos_bancontact_pay
+pos_self_order_event,Community,LGPL-3,Sales/Point Of Sale,absent,pos_self_order pos_event
+pos_self_order_pine_labs,Community,LGPL-3,Sales/Point Of Sale,absent,pos_pine_labs pos_self_order
+pos_self_order_qfpay,Community,LGPL-3,Sales/Point Of Sale,absent,pos_qfpay pos_self_order
+pos_self_order_razorpay,Community,LGPL-3,Sales/Point Of Sale,absent,pos_razorpay pos_self_order
+pos_self_order_sale,Community,LGPL-3,Sales/Point Of Sale,absent,pos_sale pos_self_order
+pos_self_order_sms,Community,LGPL-3,Sales/Point Of Sale,absent,pos_self_order pos_sms
+pos_sms,Community,LGPL-3,Send sms to customer for order confirmation,absent,point_of_sale sms
+pos_stock,Community,LGPL-3,Sales/Point of Sale,installed,point_of_sale stock_account
+pos_stripe,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale payment_stripe
+pos_sumup,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_viva_com,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+pos_worldline,Community,LGPL-3,Sales/Point of Sale,absent,point_of_sale
+printer,Community,LGPL-3,,installed,base
+privacy_lookup,Community,LGPL-3,Hidden,installed,mail
+product,Community,LGPL-3,Sales/Sales,installed,base mail uom
+product_email_template,Community,LGPL-3,Accounting/Accounting,absent,account
+product_expiry,Community,LGPL-3,Supply Chain/Inventory,absent,stock
+product_margin,Community,LGPL-3,Sales/Sales,absent,account
+product_matrix,Community,LGPL-3,Sales/Sales,absent,account
+project,Community,LGPL-3,Services/Project,installed,analytic base_setup mail portal_rating resource web web_tour digest
+project_account,Community,LGPL-3,Accounting/Accounting,installed,account project
+project_hr_expense,Community,LGPL-3,Services/expenses,installed,project_account hr_expense
+project_hr_skills,Community,LGPL-3,Services/Project,installed,project hr_skills
+project_mail_plugin,Community,LGPL-3,Services/Project,installed,project mail_plugin
+project_mrp,Community,LGPL-3,Services/Project,installed,mrp project
+project_mrp_account,Community,LGPL-3,Services/Project,installed,mrp_account project_mrp project_stock_account
+project_mrp_sale,Community,LGPL-3,Services/Project,installed,project_mrp sale_mrp sale_project
+project_mrp_stock_landed_costs,Community,LGPL-3,Supply Chain/Manufacturing,installed,project_mrp_account mrp_landed_costs
+project_purchase,Community,LGPL-3,Services/Project,installed,purchase project_account
+project_purchase_stock,Community,LGPL-3,Services/Project,installed,project_purchase project_stock
+project_sale_expense,Community,LGPL-3,Services/Project,installed,sale_project sale_expense project_hr_expense
+project_sms,Community,LGPL-3,Services/Project,installed,project sms
+project_stock,Community,LGPL-3,Services/Project,installed,stock project
+project_stock_account,Community,LGPL-3,Services/Project,installed,stock_account project_stock
+project_stock_landed_costs,Community,LGPL-3,Supply Chain/Inventory,installed,project_stock_account stock_landed_costs
+project_timesheet_holidays,Community,LGPL-3,Human Resources,installed,hr_timesheet hr_holidays
+project_todo,Community,LGPL-3,Productivity/To-Do,installed,project
+purchase,Community,LGPL-3,Supply Chain/Purchase,installed,account
+purchase_alternative,Community,LGPL-3,Supply Chain/Purchase,absent,purchase
+purchase_alternative_sale,Community,LGPL-3,Supply Chain/Purchase,absent,purchase_alternative sale_purchase
+purchase_alternative_stock,Community,LGPL-3,Supply Chain/Purchase,absent,purchase_alternative purchase_stock
+purchase_edi_ubl_bis3,Community,LGPL-3,Supply Chain/Purchase,installed,purchase account_edi_ubl_cii
+purchase_mrp,Community,LGPL-3,Supply Chain/Purchase,installed,mrp purchase_stock
+purchase_product_matrix,Community,LGPL-3,Supply Chain/Purchase,absent,purchase product_matrix
+purchase_repair,Community,LGPL-3,Supply Chain/Purchase,installed,repair purchase_stock
+purchase_requisition,Community,LGPL-3,Supply Chain/Purchase,installed,purchase
+purchase_requisition_stock,Community,LGPL-3,Supply Chain/Purchase,installed,purchase_requisition purchase_stock
+purchase_stock,Community,LGPL-3,Supply Chain/Purchase,installed,stock_account purchase
+rating,Community,LGPL-3,Productivity,installed,mail
+repair,Community,LGPL-3,Supply Chain/Inventory,installed,sale_stock sale_management
+resource,Community,LGPL-3,Hidden,installed,base web
+resource_mail,Community,LGPL-3,Hidden,installed,resource mail
+rpc,Community,LGPL-3,Extra Tools,installed,base
+sale,Community,LGPL-3,Sales/Sales,installed,sales_team account_payment utm
+sale_crm,Community,LGPL-3,Sales/Sales,installed,sale crm
+sale_edi_ubl,Community,LGPL-3,Sales/Sales,installed,sale account_edi_ubl_cii
+sale_expense,Community,LGPL-3,Sales/Sales,installed,sale_management hr_expense
+sale_expense_margin,Community,LGPL-3,Sales/Sales,installed,sale_expense sale_margin
+sale_gelato,Community,LGPL-3,Sales/Sales,absent,sale delivery
+sale_gelato_stock,Community,LGPL-3,Sales/Sales,absent,sale_gelato sale_stock
+sale_loyalty,Community,LGPL-3,Sales/Sales,absent,sale loyalty
+sale_loyalty_delivery,Community,LGPL-3,Sales/Sales,absent,sale_loyalty delivery
+sale_management,Community,LGPL-3,Sales/Sales,installed,sale digest
+sale_margin,Community,LGPL-3,Sales/Sales,installed,sale_management
+sale_mrp,Community,LGPL-3,Sales/Sales,installed,mrp sale_stock
+sale_mrp_margin,Community,LGPL-3,Sales/Sales,absent,sale_mrp sale_stock_margin
+sale_pdf_quote_builder,Community,LGPL-3,Sales/Sales,installed,sale_management
+sale_product_matrix,Community,LGPL-3,Sales/Sales,absent,sale product_matrix
+sale_project,Community,LGPL-3,Sales/Sales,installed,sale_management sale_service project_account
+sale_project_margin,Community,LGPL-3,Sales/Sales,installed,sale_margin sale_project
+sale_project_stock,Community,LGPL-3,Sales,installed,sale_project sale_stock project_stock_account
+sale_project_stock_account,Community,LGPL-3,Hidden,installed,sale_project project_stock_account
+sale_purchase,Community,LGPL-3,Sales/Sales,installed,sale purchase
+sale_purchase_project,Community,LGPL-3,Sales,installed,sale_purchase project_purchase sale_project
+sale_purchase_stock,Community,LGPL-3,Sales/Sales,installed,sale_stock purchase_stock sale_purchase
+sale_service,Community,LGPL-3,Sales/Sales,installed,sale_management
+sale_sms,Community,LGPL-3,Sales/Sales,installed,sale sms
+sale_stock,Community,LGPL-3,Sales/Sales,installed,sale stock_account
+sale_stock_margin,Community,LGPL-3,Sales/Sales,installed,sale_stock sale_margin
+sale_stock_product_expiry,Community,LGPL-3,Sales/Sales,absent,sale_stock product_expiry
+sale_timesheet,Community,LGPL-3,Sales/Sales,installed,sale_project hr_timesheet
+sale_timesheet_margin,Community,LGPL-3,Sales/Sales,installed,sale_margin sale_timesheet
+sales_team,Community,LGPL-3,Sales/Sales,installed,base mail
+sms,Community,LGPL-3,Sales/Sales,installed,base iap_mail mail phone_validation
+sms_twilio,Community,LGPL-3,Hidden/Tools,absent,sms
+snailmail,Community,LGPL-3,Hidden/Tools,absent,iap_mail mail
+snailmail_account,Community,LGPL-3,Hidden/Tools,absent,account snailmail
+social_media,Community,LGPL-3,Marketing/Social Marketing,installed,base
+spreadsheet,Community,LGPL-3,Productivity/Dashboard,installed,bus web portal
+spreadsheet_account,Community,LGPL-3,Accounting,installed,spreadsheet account
+spreadsheet_dashboard,Community,LGPL-3,Productivity/Dashboard,installed,spreadsheet
+spreadsheet_dashboard_account,Community,LGPL-3,Productivity/Dashboard,installed,spreadsheet_dashboard spreadsheet_account
+spreadsheet_dashboard_event_sale,Community,LGPL-3,Productivity/Dashboard,installed,spreadsheet_dashboard event_sale
+spreadsheet_dashboard_hr_expense,Community,LGPL-3,Productivity/Dashboard,installed,spreadsheet_dashboard sale_expense
+spreadsheet_dashboard_hr_timesheet,Community,LGPL-3,Productivity/Dashboard,installed,spreadsheet_dashboard hr_timesheet
+spreadsheet_dashboard_im_livechat,Community,LGPL-3,Productivity/Dashboard,absent,spreadsheet_dashboard im_livechat
+spreadsheet_dashboard_pos_hr,Community,LGPL-3,Productivity/Dashboard,installed,spreadsheet_dashboard pos_hr
+spreadsheet_dashboard_pos_restaurant,Community,LGPL-3,Productivity/Dashboard,absent,spreadsheet_dashboard pos_hr pos_restaurant
+spreadsheet_dashboard_sale,Community,LGPL-3,Productivity/Dashboard,installed,spreadsheet_dashboard sale
+spreadsheet_dashboard_sale_timesheet,Community,LGPL-3,Productivity/Dashboard,installed,spreadsheet_dashboard sale_timesheet
+spreadsheet_dashboard_stock_account,Community,LGPL-3,Productivity/Dashboard,installed,spreadsheet_dashboard stock_account
+spreadsheet_dashboard_website_sale,Community,LGPL-3,Productivity/Dashboard,installed,spreadsheet_dashboard website_sale
+spreadsheet_dashboard_website_sale_slides,Community,LGPL-3,Productivity/Dashboard,absent,spreadsheet_dashboard website_sale_slides
+stock,Community,LGPL-3,Supply Chain/Inventory,installed,product barcodes_gs1_nomenclature digest
+stock_account,Community,LGPL-3,Supply Chain/Inventory,installed,stock account
+stock_delivery,Community,LGPL-3,Shipping Connectors,installed,printer sale_stock delivery
+stock_dropshipping,Community,LGPL-3,Supply Chain/Inventory,absent,sale_purchase_stock
+stock_fleet,Community,LGPL-3,,absent,stock fleet
+stock_landed_costs,Community,LGPL-3,Supply Chain/Inventory,installed,stock_account purchase_stock
+stock_maintenance,Community,LGPL-3,Supply Chain/Inventory,installed,stock maintenance
+stock_sms,Community,LGPL-3,Supply Chain/Inventory,installed,stock sms
+survey,Community,LGPL-3,Marketing/Surveys,installed,auth_signup http_routing mail web_tour gamification digest
+survey_crm,Community,LGPL-3,Marketing/Surveys,installed,survey crm
+test_base_automation,Community,LGPL-3,Hidden,absent,base_automation
+test_crm_full,Community,LGPL-3,Hidden/Tests,absent,crm crm_iap_enrich crm_iap_mine crm_sms event_crm sale_crm website_crm website_crm_iap_reveal website_crm_partner_assign website_crm_livechat
+test_discuss_full,Community,LGPL-3,Productivity/Discuss,absent,calendar crm crm_livechat hr_attendance hr_fleet hr_holidays im_livechat mail mail_bot microsoft_calendar project_todo website_livechat website_sale website_slides
+test_event_full,Community,LGPL-3,Hidden/Tests,absent,event event_booth event_crm event_crm_sale event_sale event_sms payment_demo website_event_booth_sale_exhibitor website_event_exhibitor website_event_sale website_event_track website_event_track_live website_event_track_quiz
+test_html_field_history,Community,LGPL-3,Hidden,absent,html_editor
+test_import_export,Community,LGPL-3,Hidden,absent,web base_import website test_base
+test_mail,Community,LGPL-3,Hidden,absent,mail test_base phone_validation mail_tracking
+test_mail_full,Community,LGPL-3,Hidden,absent,mail mail_bot mail_tracking_mass_mailing mass_mailing mass_mailing_sms phone_validation portal rating sms test_mail test_mail_sms test_mass_mailing
+test_mail_sms,Community,LGPL-3,Hidden,absent,mail mail_tracking_sms sms sms_twilio test_base
+test_mass_mailing,Community,LGPL-3,Marketing/Email Marketing,absent,mail_tracking_mass_mailing mass_mailing mass_mailing_sms sms_twilio test_mail test_mail_sms
+test_populate,Community,LGPL-3,Hidden/Tests,absent,populate
+test_resource,Community,LGPL-3,Hidden,absent,resource
+test_sale_product_configurators,Community,LGPL-3,Hidden,absent,event_sale sale_management sale_product_matrix
+test_sale_purchase_edi_ubl,Community,LGPL-3,Hidden,absent,purchase_edi_ubl_bis3 sale_edi_ubl
+test_spreadsheet,Community,LGPL-3,Hidden,absent,spreadsheet
+test_translation_mode,Community,LGPL-3,Hidden,absent,web
+test_utm,Community,LGPL-3,Hidden,absent,utm
+test_website,Community,LGPL-3,Hidden,absent,web_unsplash website theme_default
+test_website_modules,Community,LGPL-3,Hidden,absent,theme_default website website_blog website_event_sale website_slides website_livechat website_crm_iap_reveal website_sale
+test_website_slides_full,Community,LGPL-3,Hidden/Tests,absent,website_sale_slides website_slides_forum website_slides_survey
+theme_default,Community,LGPL-3,Theme,absent,website
+uom,Community,LGPL-3,Sales/Sales,installed,base
+utm,Community,LGPL-3,Marketing,installed,base web
+web,Community,LGPL-3,Hidden,installed,base
+web_hierarchy,Community,LGPL-3,Hidden,installed,web
+web_tour,Community,LGPL-3,Hidden,installed,web
+web_unsplash,Community,LGPL-3,Hidden,installed,base_setup html_editor
+website,Community,LGPL-3,Website/Website,installed,digest web html_editor http_routing portal social_media auth_signup mail google_recaptcha utm html_builder
+website_address_autocomplete,Community,LGPL-3,Website/Website,installed,website google_address_autocomplete
+website_blog,Community,LGPL-3,Website/Website,absent,website_mail website_partner html_builder
+website_cf_turnstile,Community,LGPL-3,Website/Website,absent,website
+website_crm,Community,LGPL-3,Website/Website,installed,website crm
+website_crm_iap_reveal,Community,LGPL-3,Sales/CRM,absent,iap_crm iap_mail crm_iap_mine website_crm
+website_crm_livechat,Community,LGPL-3,Website/Website,absent,website_crm website_livechat crm_livechat
+website_crm_partner_assign,Community,LGPL-3,Website/Website,absent,base_geolocalize crm account website_partnership website_partner website_google_map portal
+website_crm_sms,Community,LGPL-3,Website/Website,installed,website_sms crm
+website_customer,Community,LGPL-3,Website/Website,absent,website_crm_partner_assign website_partner website_google_map
+website_event,Community,LGPL-3,Marketing/Events,absent,event website website_partner website_mail html_builder
+website_event_booth,Community,LGPL-3,Marketing/Events,absent,website_event event_booth
+website_event_booth_exhibitor,Community,LGPL-3,Marketing/Events,absent,website_event_exhibitor website_event_booth
+website_event_booth_sale,Community,LGPL-3,Marketing/Events,absent,event_booth_sale website_event_booth website_sale
+website_event_booth_sale_exhibitor,Community,LGPL-3,Marketing/Events,absent,website_event_exhibitor website_event_booth_sale
+website_event_crm,Community,LGPL-3,Website/Website,absent,event_crm website_event
+website_event_exhibitor,Community,LGPL-3,Marketing/Events,absent,website_event
+website_event_sale,Community,LGPL-3,Website/Website,absent,website_event event_sale website_sale
+website_event_track,Community,LGPL-3,Marketing,absent,website_event
+website_event_track_live,Community,LGPL-3,Marketing/Events,absent,website_event_track
+website_event_track_live_quiz,Community,LGPL-3,Marketing/Events,absent,website_event_track_live website_event_track_quiz
+website_event_track_quiz,Community,LGPL-3,Marketing/Events,absent,website_profile website_event_track
+website_forum,Community,LGPL-3,Website/Website,absent,auth_signup website_mail website_profile
+website_google_map,Community,LGPL-3,Website/Website,absent,base_geolocalize website_partner
+website_hr_recruitment,Community,LGPL-3,Website/Website,installed,hr_recruitment website_mail
+website_hr_recruitment_livechat,Community,LGPL-3,Website/Live Chat,absent,website_hr_recruitment im_livechat
+website_links,Community,LGPL-3,Website/Website,installed,website link_tracker
+website_livechat,Community,LGPL-3,Website/Live Chat,absent,website im_livechat
+website_mail,Community,LGPL-3,Website/Website,installed,website mail
+website_mail_group,Community,LGPL-3,,absent,mail_group website
+website_mass_mailing,Community,LGPL-3,Website/Website,installed,website mass_mailing google_recaptcha
+website_mass_mailing_event,Community,LGPL-3,Marketing/Email Marketing/Website,absent,mass_mailing website_event
+website_mass_mailing_sms,Community,LGPL-3,Website/Website,absent,website_mass_mailing mass_mailing_sms
+website_partner,Community,LGPL-3,Website/Website,absent,website
+website_partnership,Community,LGPL-3,Website/Website,absent,partnership website_partner
+website_payment,Community,LGPL-3,Website/Website,installed,website account_payment portal
+website_profile,Community,LGPL-3,Website/Website,absent,html_editor website_partner gamification
+website_project,Community,LGPL-3,Website/Website,installed,website project
+website_sale,Community,LGPL-3,Website/Website,installed,website sale website_payment website_mail portal_rating digest delivery html_builder
+website_sale_collect,Community,LGPL-3,Website/Website,absent,base_geolocalize payment_custom website_sale_stock
+website_sale_gelato,Community,LGPL-3,Website/Website,absent,sale_gelato website_sale
+website_sale_loyalty,Community,LGPL-3,Website/Website,absent,website_sale website_links sale_loyalty
+website_sale_mass_mailing,Community,LGPL-3,Website/Website,installed,website_sale website_mass_mailing mass_mailing_sale
+website_sale_mrp,Community,LGPL-3,Website/Website,installed,website_sale_stock sale_mrp
+website_sale_project,Community,LGPL-3,Website/Website,installed,website_sale project
+website_sale_slides,Community,LGPL-3,Website/eLearning,absent,website_slides website_sale
+website_sale_stock,Community,LGPL-3,Website/Website,installed,website_sale sale_stock stock_delivery
+website_slides,Community,LGPL-3,Website/eLearning,absent,portal_rating website website_mail website_profile digest
+website_slides_forum,Community,LGPL-3,Website/eLearning,absent,website_slides website_forum
+website_slides_survey,Community,LGPL-3,Website/eLearning,absent,website_slides survey
+website_sms,Community,LGPL-3,Website/Website,installed,website sms
+website_timesheet,Community,LGPL-3,Website/Website,installed,website hr_timesheet
+base,Core,LGPL-3,Hidden,installed,
+test_assetsbundle,Core,LGPL-3,Hidden/Tests,absent,base
+test_base,Core,LGPL-3,Hidden/Tests,absent,base
+test_data_module,Core,LGPL-3,Hidden/Tests,absent,
+test_data_module_install,Core,LGPL-3,Hidden/Tests,absent,test_data_module
+test_http,Core,LGPL-3,Hidden/Tests,absent,web web_tour mail rpc
+test_inherit,Core,LGPL-3,Hidden/Tests,absent,base test_base
+test_inherit_depends,Core,LGPL-3,Hidden/Tests,absent,test_inherit test_base
+test_inherits_depends,Core,LGPL-3,Hidden/Tests,absent,test_base
+test_l10n,Core,LGPL-3,Hidden/Tests,absent,base
+test_lint,Core,LGPL-3,Hidden/Tests,absent,base
+test_main_flows,Core,LGPL-3,Hidden/Tests,absent,web_tour crm sale_timesheet purchase_stock mrp account
+test_tests,Core,LGPL-3,Hidden/Tests,absent,base web
+test_translation,Core,LGPL-3,Hidden/Tests,absent,base web_tour
+test_uninstall,Core,LGPL-3,Hidden/Tests,absent,base
+test_web,Core,LGPL-3,Hidden/Tests,absent,web test_base
+fieldhub_operations,FieldHub,LGPL-3,,installed,orbit_bridge sale_project project_purchase project_mrp purchase_requisition stock_landed_costs maintenance repair fleet hr_recruitment hr_skills point_of_sale website_sale mass_mailing survey event
+orbit_bridge,FieldHub,LGPL-3,,installed,web auth_totp auth_oauth sale_crm sale_management sale_stock purchase_stock l10n_mt project hr_timesheet hr_holidays hr_attendance hr_expense mrp

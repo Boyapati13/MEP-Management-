@@ -1,6 +1,6 @@
 {
     "name": "Orbit workspace bridge",
-    "version": "20.0.1.0.0",
+    "version": "20.0.1.2.0",
     "author": "Orbit",
     "license": "LGPL-3",
     "depends": [
