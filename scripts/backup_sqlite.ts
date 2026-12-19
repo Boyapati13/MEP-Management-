@@ -23,8 +23,14 @@ function timestamp(): string {
 }
 
 function sha256file(filePath: string): string {
-  const content = fs.readFileSync(filePath);
-  return crypto.createHash('sha256').update(content).digest('hex');
+  const fd=fs.openSync(filePath,'r');
+  const hash=crypto.createHash('sha256');
+  const chunk=Buffer.alloc(1024*1024);
+  try {
+    let count;
+    while ((count=fs.readSync(fd,chunk,0,chunk.length,null))>0) hash.update(chunk.subarray(0,count));
+    return hash.digest('hex');
+  } finally { fs.closeSync(fd); }
 }
 
 function ensureDir(dir: string) {
@@ -151,7 +157,18 @@ async function main() {
   console.log('  MEP Management Platform — SQLite Backup Utility v1.4.1');
   console.log('═══════════════════════════════════════════════════════');
 
-  if (mode === '--restore' && args[1]) {
+  if (!Number.isFinite(RETENTION_DAYS) || RETENTION_DAYS<1) throw Error('Invalid retention');
+  if (mode && !['--scheduled','--verify','--restore'].includes(mode)) throw Error('Unknown backup command');
+  if(mode==='--scheduled'){
+    ensureDir(BACKUP_DIR);
+    const latest=fs.readdirSync(BACKUP_DIR).filter(f=>BACKUP_NAME.test(f)).sort().pop();
+    if(latest){
+      const file=path.join(BACKUP_DIR,latest);
+      if(Date.now()-fs.statSync(file).mtimeMs<24*3600000 && verifyBackup(file))return;
+    }
+  }
+  if (mode === '--restore') {
+    if(!args[1])throw Error('Provide a verified backup to restore');
     const src = args[1];
     logStep(`Restoring database from: ${src}`);
     if (!verifyBackup(src)) {
@@ -161,10 +178,27 @@ async function main() {
     if (['-wal', '-shm', '-journal'].some(suffix => fs.existsSync(DB_PATH + suffix))) {
       throw new Error('Stop the application and close all connections before restoring its database.');
     }
-    const restorePath = `${DB_PATH}.restore_${timestamp()}`;
-    fs.copyFileSync(DB_PATH, restorePath);
-    logStep(`Current DB backed up to: ${restorePath}`);
-    fs.copyFileSync(src, DB_PATH);
+    if(path.resolve(src)===path.resolve(DB_PATH))throw Error("Choose a separate target database");
+    const pending=DB_PATH+'.pending-'+crypto.randomUUID();
+    try {
+      fs.copyFileSync(src,pending,fs.constants.COPYFILE_EXCL);
+      fs.chmodSync(pending,0o600);
+      const expected=fs.readFileSync(src+'.sha256','utf8').trim().split(/\s+/)[0];
+      if(sha256file(pending)!==expected)throw Error('Restore copy failed verification');
+      const restored=new DatabaseSync(pending);
+      try {
+        // A recovery must never reactivate previously revoked sessions.
+        if(restored.prepare("SELECT 1 FROM sqlite_schema WHERE name='sessions'").get()) restored.exec("DELETE FROM sessions");
+        restored.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+        if(restored.prepare('PRAGMA quick_check').get()?.quick_check!=='ok')throw Error('Restore integrity check failed');
+      } finally {restored.close()}
+      if(fs.existsSync(DB_PATH)){
+        const restorePath=DB_PATH+'.restore_'+timestamp()+'_'+crypto.randomUUID();
+        fs.copyFileSync(DB_PATH,restorePath,fs.constants.COPYFILE_EXCL);
+        logStep(`Current DB backed up to: ${restorePath}`);
+      }
+      fs.renameSync(pending,DB_PATH);
+    } finally {fs.rmSync(pending,{force:true})}
     logStep(`Database restored successfully from ${src}`);
     return;
   }

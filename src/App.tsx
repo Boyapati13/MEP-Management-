@@ -553,15 +553,12 @@ function AppShell() {
   }, [navigate]);
 
   const role = user?.role || '';
-  const isSaasVendor =
-    user?.username === 'admin' ||
-    String(user?.email || '').toLowerCase() === 'admin@mepfieldhub.com' ||
-    user?.stakeholder_type === 'SaaS Vendor';
   const isWorkerOnly = role === 'Worker';
   const [workerMobileMode, setWorkerMobileMode] = useState(isWorkerOnly);
 
-  if (isSaasVendor) {
-    return <SaasVendorPortal user={user} logout={logout} />;
+  if (role === 'Admin' && user?.stakeholder_type === 'SaaS Vendor' &&
+      page === 'admin-profile' && pageParam === 'licensing') {
+    return <SaasVendorPortal user={user} logout={logout} onDashboard={() => navigate('dashboard')} />;
   }
 
   if (isWorkerOnly || workerMobileMode) {
@@ -1608,8 +1605,8 @@ function WorkersPage({ navigate }: { navigate: (p: Page, param?: string) => void
                 <FormField label="Username" required>
                   <input className={inputCls} value={form.username} onChange={e => setForm({...form, username: e.target.value})} placeholder="emp.name" required />
                 </FormField>
-                <FormField label="Password (min 6 chars)" required>
-                  <input type="password" minLength={6} className={inputCls} value={form.password} onChange={e => setForm({...form, password: e.target.value})} placeholder="••••••" required />
+                <FormField label="Temporary password (12+ characters)" required>
+                  <input type="password" minLength={12} autoComplete="new-password" className={inputCls} value={form.password} onChange={e => setForm({...form, password: e.target.value})} placeholder="••••••" required />
                 </FormField>
               </div>
             )}

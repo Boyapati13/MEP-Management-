@@ -1,3 +1,4 @@
+import {reconcileWarehouse} from "../services/warehouseReconciliation";
 import {registerMaterialReturns} from './materialReturns';
 import type { Express, Request } from 'express';
 import { randomUUID } from 'node:crypto';
@@ -201,6 +202,12 @@ export function registerStores(app:Express) {
     writeAudit(u.user_id,'restocks',id,'',action,null,{state});
     res.json({state});
   });
+  db.exec('CREATE INDEX IF NOT EXISTS warehouse_order_postings ON warehouse_ledger(order_id,owner,project_id)');
+  app.post('/api/warehouse/reconcile',authRequired,(req,res)=>{
+    const u=req.user!, org=owner(req);
+    check(u.role==='Admin','Administrator required',403);
+    res.json(transaction(()=>reconcileWarehouse(org,u.user_id)));
+  });
   app.get('/api/warehouse',authRequired,(req,res)=>{
     const u=req.user!, org=owner(req);
     check(warehouse(u.role),'Warehouse access required',403);
@@ -218,7 +225,7 @@ export function registerStores(app:Express) {
       WHERE r.owner=? ORDER BY r.created DESC`).all(org).map((r:any)=>({...r,quotes:JSON.parse(r.quotes)}));
     const moves=db.prepare(`SELECT m.*,i.sku,u.name FROM bin_moves m JOIN warehouse_stock i ON i.id=m.item_id
       LEFT JOIN users u ON u.id=m.actor WHERE m.owner=? ORDER BY m.posted DESC LIMIT 100`).all(org);
-    res.json({items,moves,restocks,canApprove:u.role!=='ProjectManager',journal:journal.filter(visible),queue:queue.filter(visible)});
+    res.json({reconciliation:u.role==='Admin'?reconcileWarehouse(org):undefined,items,moves,restocks,canApprove:u.role!=='ProjectManager',journal:journal.filter(visible),queue:queue.filter(visible)});
   });
   app.post('/api/warehouse/receive',authRequired,(req,res)=>{
     const org=owner(req), u=req.user!, {id,quantity,reference}=req.body||{};
@@ -357,6 +364,10 @@ export function registerStores(app:Express) {
       const order=db.prepare('SELECT * FROM site_orders WHERE id=? AND project_id=?').get(id,pid) as any;
       check(order && (order.owner===org || (order.receiver===u.user_id && action==='receive')),'Order unavailable',404);
       check(body.version===order.version,'Order changed. Refresh first.',409);
+      if(action==='accept'||action==='receive'){
+        const report=reconcileWarehouse(String(order.owner),u.user_id);
+        check(!report.issues.length,'Warehouse delivery and reservation records disagree. Ask the administrator to review.',409);
+      }
       const lines:Line[]=JSON.parse(order.lines);
       if (action==='accept' || action==='reject') {
         check(warehouse(u.role),'Warehouse approval required',403);

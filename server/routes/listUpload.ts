@@ -1,3 +1,4 @@
+import { validPassword, loginTaken } from "../accountPolicy";
 import type { Express } from 'express';
 import multer from 'multer';
 import { createHash, randomUUID } from 'node:crypto';
@@ -141,8 +142,8 @@ export function registerLists(app:Express){
     check(w && !w.user_id && ['Admin','ProjectManager'].includes(u.role) && canAccessWorker(u,w,'edit') &&
       (!org || w.company_id===org),'Employee unavailable or already linked',403);
     const {username,password}=req.body||{};
-    check(typeof username==='string' && username.trim() && typeof password==='string' && password.length>=12,'Enter a username and at least 12 password characters');
-    check(!db.prepare('SELECT id FROM users WHERE username=? COLLATE NOCASE').get(username.trim()),'Username already in use',409);
+    check(typeof username==='string' && username.trim() && validPassword(password),'Enter a username and at least 12 password characters');
+    check(!loginTaken(username),'Username already in use',409);
     const id=randomUUID();
     transaction(()=>{
       db.prepare(`INSERT INTO users(id,username,name,role,password_hash,company_id,worker_id,status,must_change_password,created_at)

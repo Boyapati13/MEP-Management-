@@ -19,7 +19,10 @@ import os from 'node:os';
 
 const TEST_PORT = 3196;
 
-function req(options: { path: string; method?: string; body?: any; token?: string | null }): Promise<{ status: number; body: any; headers: any }> {
+import { provisionFixtures } from './provisionFixture';
+const req = provisionFixtures(sendRequest);
+
+function sendRequest(options: { path: string; method?: string; body?: any; token?: string | null }): Promise<{ status: number; body: any; headers: any }> {
   return new Promise((resolve, reject) => {
     const data = options.body ? JSON.stringify(options.body) : null;
     const r = http.request({

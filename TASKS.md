@@ -79,3 +79,34 @@ See [installation and API notes](erp/README.md) and [real service tests](tests/e
 - [x] Test native and Community 20 in Chromium on disposable databases. Verify project links, time entry and duplicate rejection, company scope, Excel, catalogue imports, warehouse issue and return.
 - [ ] Reconcile historical commercial records and supplier documents before switching engines. FieldHub project orders and bills have no automatic link to supplier RFQs or vendor bills. No historic data was migrated.
 - [ ] Validate the production volume, backup and backend health before relying on live business data.
+
+## 1.6.2 consolidation candidate
+
+New business modules are on hold. FieldHub provides the interface and session. The private Community engine remains optional.
+
+- [x] Use FieldHub task and package IDs for allocations and crew issues. Link an unambiguous workday to attendance and reject inconsistent references.
+- [x] Compare active transfer orders, signed receipt quantities and warehouse and project postings. Rebuild only derived reservations. Block ambiguous evidence. Keep cancelled dispatch reversals separate from crew returns.
+- [x] Test one request, commercial review and project order flow in Chromium in native and connected modes. Carry net order value into stock at receipt and cap linked quantity-based supplier approvals by receipts. Display crew usage separately from forecast costs.
+- [x] Exercise packaged SQLite backup, corruption rejection, session invalidation and recovery on disposable files.
+- [x] Compile and start the native x64 executable on a Windows runner with its own runtime and a disposable database. Exercise task selection in browser time entry in both configurations and verify the average value of crew returns after later price changes.
+- [ ] Verify upgrade on a copy of the specific company database and test its external file recovery. No automatic migration between databases.
+- [ ] Resolve remaining independent business identities, historic duplicate and unlinked supplier records, non-project RFQs and order approvals, native ledger and external posting paths. Historical warehouse balances and externally posted documents need reconciliation with the company source. Do not infer identity by name alone.
+- [ ] Test recovery of actual company backups, including external PostgreSQL and attachments, with access to the environment. The hosted backend remains offline following trial expiry.
+
+## 1.6.2 account administration and first login
+
+- [x] Tested all 11 roles on a disposable production-mode server and standalone desktop payload. Verified username and email sign-in, forced password rotation, stale session rejection, suspension, reactivation, reset and administrator-only provisioning.
+- [x] Tested Settings → Users → Create user in Chromium. Selected Site Supervisor, changed the temporary password at mobile width, signed in by email and exercised reset, suspend and activate from the user table.
+- [x] Rechecked native workflows and optional Odoo workflows against disposable databases. Verified local desktop backup and recovery. No business records or production settings changed.
+- [ ] Review existing duplicate identities and legacy accounts manually before rollout. These changes apply on creation or reset. Existing passwords are not rotated automatically.
+- [ ] Test a signed Windows installation on the target laptop and run a recovery drill with an approved off-device backup before production use.
+- [x] Tested employee register and organisation administrator onboarding in the extracted payload. The enterprise suite passed 119/119 after adding explicit session expiry and fresh login checks on company changes.
+
+## 1.6.2 application-wide release checks
+
+- [x] Run the drawing, BOQ, task, message and client selection suites on a disposable seeded database. These checks cover sample data only. The new runner isolates legacy seed scripts in a temporary working directory.
+- [x] Verify rejection of unreviewed and repeated orders, reviewed BOQ specifications and exactly one EUR 170,000 commitment on the sample dashboard. All 43 data-flow assertions passed locally. Added these checks to CI alongside the theme and seeded suites.
+- [x] Run the separate staging load simulation on a local test server. 479 requests completed without request or SQLite busy errors.
+- [x] Disable inbound Octo messages when OCTO_INGEST_TOKEN is missing. Test the disabled and configured paths with disposable credentials. The bridge and server need the same configured secret.
+- [ ] Verify real devices, customer backups, external messaging delivery and production service availability independently from the test fixtures.
+- [x] Verified the first local administrator reaches the dashboard, can open licensing from Settings > Profile and return. FIELDHUB_TEST_NAVIGATION=1 covered 45 administrator screens in Chromium on an empty test project.

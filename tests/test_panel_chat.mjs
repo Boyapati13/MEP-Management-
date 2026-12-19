@@ -1,3 +1,4 @@
+import {DatabaseSync} from "node:sqlite";
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,6 +34,7 @@ try {
     start_date: '2026-01-01', end_date: '2026-12-31', budget: 1200 });
   await request('users', admin, { username: 'reviewer', name: 'Reviewer', role: 'Client', password, project_ids: [id] });
   const client = await login('reviewer');
+  await request('me/password',client,{current_password:password,new_password:crypto.randomUUID()},'PUT');
   const project = 'projects/' + id;
   await assert.rejects(request('projects',admin,{name:'Duplicate project',code:' test-dup '}),/409/);
   const report=await request('progress_reports/auto-compile',admin,{project_id:id,period_end:'2026-03-01'});
@@ -116,6 +118,7 @@ try {
   await request('users', admin, { username: 'package_manager', name: 'Package Manager', role: 'ProjectManager',
     company_id: company.id, password });
   const manager = await login('package_manager');
+  await request('me/password',manager,{current_password:password,new_password:crypto.randomUUID()},'PUT');
   const created = await request('projects', manager, { name: 'Package site', client: 'Test client', currency: 'EUR' });
   assert.ok((await request('projects', manager)).some(row => row.id === created.id));
   const supervisors = await request('projects/' + created.id + '/task-supervisors', manager);
@@ -210,6 +213,22 @@ try {
   assert.equal((await onSite()).find(x=>x.sku==='W1').current_stock,4);
   assert.equal((await onSite()).find(x=>x.sku==='W2').current_stock,6);
   assert.equal((await transferred()).length,2);
+  const fixture=new DatabaseSync(join(temp,'test.db'));
+  fixture.prepare("DELETE FROM site_reservations WHERE order_id=?").run(order1.id);
+  const originalReceipt=fixture.prepare("SELECT id,quantities FROM site_receipts WHERE order_id=?").get(order1.id);
+  fixture.prepare("UPDATE site_receipts SET quantities='[9,9]' WHERE id=?").run(originalReceipt.id);
+  await assert.rejects(request("warehouse/reconcile",mobile,{}),/403/);
+  const held=await request("warehouse/reconcile",admin,{});
+  assert.equal(held.repaired,0);
+  assert.deepEqual(held.issues,[order1.id]);
+  fixture.prepare("UPDATE site_receipts SET quantities=? WHERE id=?").run(originalReceipt.quantities,originalReceipt.id);
+  assert.equal((await request('warehouse',admin)).reconciliation.differences,1);
+  assert.equal((await request("warehouse/reconcile",admin,{})).repaired,1);
+  assert.equal((await request("warehouse/reconcile",admin,{})).repaired,0);
+  assert.equal((await request('warehouse',admin)).items[0].reserved,2);
+  fixture.prepare("DELETE FROM site_reservations WHERE order_id=?").run(order1.id);
+  fixture.close();
+  console.log("PASS reconciliation blocks conflicting evidence, restores only derived reservations and replays safely");
   await assert.rejects(request(action+'receive',mobile,receipt));
   assert.equal((await request(action+'receive',mobile,{...receipt,version:3,quantities:receipt.quantities.map(q=>({...q,quantity:2}))})).state,'Delivered');
   const credited=await onSite();
@@ -237,6 +256,9 @@ try {
   const materials = await request('material_requests',admin,{project_id:id,material:"Test valve",specification:"A",quantity:10,unit:"pc",status:"Approved"});
   const convert="material_requests/"+materials.id+"/create-po";
   const issueBody={po_number:"PUR-100",unit_rate:10,vendor:"Valve supplier"};
+  const pendingRequest=await request('material_requests',admin,{project_id:id,material:"Unapproved",quantity:2,unit:"pc",status:"Draft"});
+  await assert.rejects(request("material_requests/"+pendingRequest.id+"/create-po",admin,issueBody),/409/);
+  await assert.rejects(request("material_requests/"+materials.id+"/receive",admin,{received_quantity:1,delivery_note_ref:"NO-ORDER"}),/409/);
   const firstPo=await request(convert,admin,issueBody);
   await assert.rejects(request("purchase_orders",admin,{project_id:id,po_number:" pur-100 ",vendor:"Supplier"}),/409/);
   const costsBefore=await request('costs?project_id='+id,admin);
@@ -245,11 +267,18 @@ try {
   const poReceipt="purchase_orders/"+firstPo.purchase_order.id+"/receive";
   const mrReceipt="material_requests/"+materials.id+"/receive";
   await request(poReceipt,admin,{received_quantity:4,delivery_note_ref:"NOTE-1"});
+  const matched=await request(books,admin,{...invoice,kind:"Supplier",number:"SUP-01",supplier:"Valve supplier",net:"100.00",vat:"18.00",po:firstPo.purchase_order.id});
+  const approveMatched={...approval,id:matched.id};
+  await assert.rejects(request(books,admin,approveMatched),/409/);
   await assert.rejects(request(mrReceipt,admin,{received_quantity:4,delivery_note_ref:" note-1 "}),/409/);
   await request(mrReceipt,admin,{received_quantity:6,delivery_note_ref:"NOTE-2"});
   const valves=(await onSite()).filter(row=>row.material.startsWith("Test valve"));
   assert.equal(valves.length,1);
   assert.equal(valves[0].current_stock,10);
+  assert.equal(valves[0].unit_cost,10);
+  await request(books,admin,approveMatched);
+  const approvedCost=await request(books,admin);
+  assert.equal(approvedCost.direct,20010);
   const crewStock="inventory/"+valves[0].id+"/";
   const issueCrew={quantity:3,reference_no:"ISS-A"};
   const returnCrew={quantity:1,reference_no:"RET-A"};
@@ -258,11 +287,28 @@ try {
   await request(crewStock+"issue",admin,issueCrew);
   await assert.rejects(request(crewStock+"issue",admin,{...issueCrew,reference_no:" iss-a "}),/409/);
   await request(crewStock+"return",admin,returnCrew);
+  const afterUsage=await request(books,admin);
+  assert.equal(afterUsage.consumed,2000);
+  assert.equal(afterUsage.cost,approvedCost.cost);
+  console.log("PASS approval, receipt valuation, matched supplier bill and crew usage without double counting");
   await assert.rejects(request(crewStock+"return",admin,returnCrew),/409/);
   await assert.rejects(request(crewStock+"return",admin,{quantity:3,reference_no:"RET-B"}),/409/);
   const returnedCrew=await request(crewStock+"return",admin,{quantity:2,reference_no:"RET-B"});
   assert.equal(returnedCrew.item.current_stock,10);
-  console.log("PASS crew issue, partial returns, replay and over-return checks");
+  await request(crewStock+"issue",admin,{quantity:2,reference_no:"ISS-RATE"});
+  const revised=await request('material_requests',admin,{project_id:id,material:"Test valve",specification:"A",quantity:2,unit:"pc",status:"Submitted"});
+  const review={project:id,currency,status:revised.status,material:revised.material,specification:revised.specification,quantity:revised.quantity,unit:revised.unit};
+  const approveOrder={vendor:"Valve supplier",amount:40,review};
+  const approvalPath="material_requests/"+revised.id+"/create-po";
+  await assert.rejects(request(approvalPath,admin,{...approveOrder,review:{...review,quantity:3}}),/409/);
+  const revisedOrder=await request(approvalPath,admin,approveOrder);
+  await assert.rejects(request(approvalPath,admin,approveOrder),/409/);
+  await request("purchase_orders/"+revisedOrder.purchase_order.id+"/receive",admin,{received_quantity:2,delivery_note_ref:"NOTE-3"});
+  const replenished=await request(crewStock+"return",admin,{quantity:2,reference_no:"RET-RATE"});
+  assert.equal(replenished.item.current_stock,12);
+  assert.ok(Math.abs(replenished.item.unit_cost*12-140)<0.00001);
+  assert.equal((await request(books,admin)).consumed,0);
+  console.log("PASS crew return after price change, stale review, replay and over-return checks");
   console.log("PASS repeat order cost, project SKU and mixed-screen receipt protection");
   const pending=await postList(stock,'sku,current_stock\nW1,1');
   await request('warehouse/receive',admin,{...incoming,reference:'GRN-02'});
@@ -388,7 +434,79 @@ try {
   assert.equal(await mainBalance(),beforeReturn+1.5);
   assert.equal((await returnOptions()).options.find(i=>i.id===original.id).available,2.5);
   assert.equal((await request(returnPath,admin)).history.length,2);
+  const cable="inventory/"+(await onSite()).find(i=>i.sku==="W1").id+"/";
+  await request(cable+"issue",admin,{quantity:1,reference_no:"CABLE-I"});
+  await request(cable+"return",admin,{quantity:1,reference_no:"CABLE-R"});
+  assert.equal(await siteBalance(),4.5);
   console.log('PASS warehouse returns, receipt limits, in-transit balances, isolation, duplicate rejection and cancellation');
+  async function expectStatus(path, token, body, expected, method = body ? 'POST' : 'GET') {
+    const response = await fetch(base + path, { method, headers: {
+      'Content-Type': 'application/json', Authorization: 'Bearer ' + token
+    }, body: JSON.stringify(body) });
+    assert.equal(response.status, expected, path + ' expected ' + expected + ' got ' + response.status);
+  }
+  const assign = 'admin/assign-hierarchy';
+  const form = {action: 'provision_stakeholder', project_id:id, name:'Test account',
+    username:'fixture', email:'fixture@example.test', password, role:'SiteEngineer'};
+  await expectStatus(assign, admin, {...form, password:''}, 400);
+  await expectStatus(assign, admin, {...form, role:'Unsupported'}, 400);
+  await expectStatus('users', admin, {...form, password:'short'}, 400);
+  await expectStatus(assign, admin, {...form, action:'authorize_main_admin', admin_name:'Test', company_name:'Test', password:''}, 400);
+  for (const role of ['ProjectManager','CommercialManager','SiteEngineer','SiteSupervisor',
+    'Worker','QAQC','SafetyOfficer','Subcontractor','Client','Consultant','Admin']) {
+    const username = 'test_' + role.toLowerCase();
+    const email = username+'@example.test';
+    const payload = {...form, username, email, role, company:'Company '+role};
+    if (role === 'Admin') Object.assign(payload, { action:'authorize_main_admin', admin_name:'Admin', company_name:'Test' });
+    if (role === 'SiteSupervisor') payload.action='create_staff';
+    const created = await request(assign, admin, payload);
+    const uid = created.user_id || created.id;
+    assert.ok(uid);
+    await expectStatus(assign, admin, {...form, username:email.toUpperCase()}, 409);
+    await expectStatus('users', admin, {...form, email:username.toUpperCase()}, 409);
+    const first = await login(username);
+    const second = await login(email);
+    const me = await request('me', first);
+    assert.equal(me.role, role);
+    assert.equal(me.id, uid);
+    assert.equal(me.must_change_password, true);
+    await expectStatus('projects', first, undefined, 401);
+    await expectStatus('me/password', first, {current_password:password,new_password:password}, 400, 'PUT');
+    const chosen = crypto.randomUUID();
+    await request('me/password', first, {current_password:password,new_password:chosen},'PUT');
+    await expectStatus('me', second, undefined, 401);
+    assert.equal((await request('me', first)).must_change_password,false);
+    const returning = await request('login', null, {username:email,password:chosen});
+    assert.equal(returning.id,uid);
+    if (role !== 'Admin') {
+      await expectStatus(assign, first, payload, 403);
+      await expectStatus('admin/command-hierarchy', first, undefined, 403);
+      await expectStatus('users', first, form, 403);
+    }
+    const route = 'users/'+uid;
+    await request(route+'/toggle-status',admin,{});
+    await expectStatus('login', '', {username,password:chosen},403);
+    await request(route+'/toggle-status',admin,{});
+    await expectStatus('me',returning.token,undefined,401);
+    const active = await request('login',null,{username,password:chosen});
+    await request(route+'/reset-password',admin,{new_password:password});
+    await expectStatus('me',active.token,undefined,401);
+    assert.equal((await request('me', await login(username))).must_change_password,true);
+    console.log('PASS account lifecycle', role);
+  }
+  const orgAccount = {username:'org_manager', email:'org_manager@example.test', password,
+    organization_name:'Trial company', admin_name:'Manager'};
+  const registered = await request('auth/register-organization',admin,orgAccount);
+  assert.equal(registered.organization.id, registered.user.organization_id);
+  assert.equal((await request('me',await login(orgAccount.username))).must_change_password,true);
+  await expectStatus('auth/register-organization',admin,orgAccount,409);
+  const employee = await request('workers',admin,{project_id:id,create_account:true,name:'Specialist',
+    username:'specialist',email:'specialist@example.test',password});
+  const profile = await request('me',await login('specialist'));
+  assert.equal(profile.id,employee.user_id);
+  assert.equal(profile.must_change_password,true);
+  await expectStatus(assign,admin,{...form,role:'Worker',email:'specialist@example.test'},409);
+  console.log('PASS organisation administrator and employee register onboarding');
 } finally {
   if (server.exitCode === null) {
     const stopped = new Promise(resolve => server.once('exit', resolve));

@@ -334,6 +334,15 @@ export function Warehouse({projects,selected}:{projects:any[];selected:string}){
     <div className="ops-tools"><h1>Warehouse</h1><button className="store-btn" onClick={load}>Refresh</button></div>
     {error && <p role="alert">{error}</p>}
     {book && <>
+      {book.reconciliation?.issues.length>0 ? <p role="alert">Check signed deliveries and stock before processing orders. {book.reconciliation.issues.join(", ")}</p>
+        : book.reconciliation?.differences>0 && <div role="alert">
+          {book.reconciliation.differences} reservation records differ from signed deliveries.
+          <button className="ops-tab" disabled={busy} onClick={async()=>{
+            setBusy(true);
+            try {await api.post('/api/warehouse/reconcile',{});await load()}
+            catch(e:any){setError(e.message)} finally{setBusy(false)}
+          }}>Rebuild reservations</button>
+        </div>}
       <div className="store-row">
         {['Stock','Job orders','Postings','Replenishment'].map((name,i)=><button key={name} className="ops-tab" aria-pressed={tab===name}
           onClick={()=>{setTransfer('');setNotice('');setTab(name);setTarget(undefined);setQuery('');if(i===2)setJob('');else if(i===1)setJob(selected)}}>{name} · {[book.items.length,book.queue.length,book.journal.length,pendingStock.length][i]}</button>)}

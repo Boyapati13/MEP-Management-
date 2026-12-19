@@ -17,9 +17,12 @@ binding = json.loads(os.getenv("ERP_TEST_BINDING", "{}"))
 native = not binding
 
 
-def call(path, body, token="", status=200):
+def call(path, body, token="", status=200, method=None):
+    if path == "users" and body:
+        body = dict(body, password=secrets.token_hex(18))
     req = urllib.request.Request(
         base + "/api/" + path,
+        method=method,
         data=json.dumps(body).encode() if body is not None else None,
         headers={
             "Content-Type": "application/json",
@@ -38,6 +41,11 @@ def call(path, body, token="", status=200):
         response.status,
         result.get("error"),
     )
+    if path == "users" and response.status == 201:
+        session = call("login", dict(username=body["username"], password=body["password"]))
+        assert session["must_change_password"]
+        call("me/password", dict(current_password=body["password"], new_password=password),
+             session["token"], method="PUT")
     return result
 
 
@@ -73,6 +81,77 @@ def server(users):
     finally:
         p.terminate()
         p.wait(timeout=10)
+
+
+def check_admin_navigation():
+    from playwright.sync_api import sync_playwright
+    from urllib.parse import urlparse
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            executable_path=os.environ["ERP_CHROME"], args=["--no-sandbox"]
+        )
+        page = browser.new_page(viewport={"width": 1480, "height": 960})
+        page.set_default_timeout(6000)
+        failures = []
+        page.on("pageerror", lambda error: failures.append(str(error)))
+        page.on("response", lambda r: failures.append((r.status, urlparse(r.url).path))
+                if r.status >= 400 and r.url.startswith(base + "/api/") else None)
+        page.goto(base)
+        page.locator("#mep-login-username").fill("admin")
+        page.locator("#mep-login-password").fill(password)
+        page.locator("#mep-login-password").press("Enter")
+        nav = page.locator('nav[aria-label="Primary Navigation"]:visible').first
+        nav.wait_for()
+        page.get_by_text("FieldHub dashboard", exact=True).first.wait_for()
+        nav.get_by_text("Settings", exact=True).click()
+        page.get_by_role("button", name="Company licensing", exact=True).click()
+        page.get_by_role("button", name="Dashboard", exact=True).click()
+        nav.wait_for()
+        page.get_by_text("FieldHub dashboard", exact=True).first.wait_for()
+        print("PASS first administrator login, licensing and return to dashboard")
+        # Use a fresh project so a broken empty state cannot hide behind demo data.
+        if os.getenv("FIELDHUB_TEST_NAVIGATION"):
+            manager = call("login", dict(username="admin", password=password))["token"]
+            pid = call("projects", dict(name="Menu check", client="Test", currency="EUR",
+                       budget=4000, start_date="2026-01-01", end_date="2026-12-31",
+                       status="Active"), manager)["id"]
+            page.reload()
+            page.locator("#sidebar-project-select").select_option(pid)
+            groups = nav.locator(":scope > div")
+            seen = set()
+            for index in range(groups.count()):
+                group = groups.nth(index)
+                top = group.locator(":scope > button")
+                if not top.count():
+                    continue
+                if top.get_attribute("aria-expanded") != "true":
+                    top.click()
+                group.locator("div button").first.wait_for()
+                for title in group.locator("div button").all_text_contents():
+                    link = group.get_by_text(title, exact=True).last
+                    if not link.is_visible():
+                        group.locator("details:not([open]) summary").click()
+                    link.click()
+                    nav.locator('button[aria-current="page"]').get_by_text(title, exact=True).or_(
+                        nav.locator('button[aria-current="page"]').filter(has_text=title)
+                    ).first.wait_for()
+                    page.wait_for_timeout(350)
+                    content = page.locator("main").first.inner_text().strip()
+                    assert content and "Something went wrong" not in content, title
+                    assert title not in seen, title
+                    seen.add(title)
+            assert len(seen) >= 45, seen
+            print("PASS", len(seen), "administrator menu screens")
+        browser.close()
+        assert not failures, failures
+
+
+if native and os.environ.get("ERP_CHROME"):
+    with tempfile.TemporaryDirectory() as isolated:
+        db = isolated + "/first-run.db"
+        with server([]):
+            check_admin_navigation()
 
 
 with tempfile.TemporaryDirectory() as temp:
@@ -356,7 +435,13 @@ with tempfile.TemporaryDirectory() as temp:
                            status="Open", start="2026-12-01", end="2026-12-05", progress=0), admin)
         with sqlite3.connect(db) as conn:
             conn.execute("INSERT INTO workers(id,name,company_id,project_id) VALUES('tech','Installer',?,?)", (org,pid))
-        allocation = dict(worker_id="tech",project_id=pid,work_date="2026-12-01",hours=2.5)
+            task_id = conn.execute("SELECT id FROM tasks WHERE project_id=? AND title='Air balancing'",(pid,)).fetchone()[0]
+            conn.execute("INSERT INTO work_packages(id,project_id,name,code,discipline) VALUES('duct',?,'Duct installation','D-01','HVAC')",(pid,))
+            conn.execute("UPDATE tasks SET work_package_id='duct' WHERE id=?",(task_id,))
+            conn.execute("INSERT INTO attendance(id,project_id,user_id,worker_id,worker,work_date,punch_in,punch_out) VALUES('punch',?,?,'tech','Previous name','2026-12-01','08:00','13:00')",(pid,user))
+        allocation = dict(worker_id="tech",project_id=pid,work_date="2026-12-01",hours=2.5,task_id=task_id)
+        call("worker_time_allocations", dict(allocation,work_package_id="wrong"), admin,409)
+        call("worker_time_allocations", dict(allocation,attendance_id="punch",work_date="2026-12-03"), admin,422)
         call("worker_time_allocations", allocation, admin)
         assert call("worker_time_allocations?project_id="+pid, None, admin)[0]["hours"] == 2.5
         call("worker_time_allocations", allocation, admin, 409)
@@ -365,6 +450,7 @@ with tempfile.TemporaryDirectory() as temp:
         if native:
             call("worker_time_allocations", allocation, other_token, 403)
             assert not call("worker_time_allocations", None, other_token)
+            call("worker_time_allocations/options?project_id="+pid,None,other_token,403)
         counts = work("summary")["counts"]
         assert counts["customers"] >= 1 and counts["quotes"] >= 1
         assert counts["tasks"] == counts["people"] == 1
@@ -374,6 +460,10 @@ with tempfile.TemporaryDirectory() as temp:
             assert not call("erp/work", {"action":"read"},other_token)["views"]["people"]
         views = work("read")["views"]
         assert views["tasks"][0]["name"] == "Air balancing"
+        assert views["packages"][0]["tasks"] == 1
+        assert views["attendance"][0]["worker"] == "Installer"
+        assert views["timesheets"][0]["punch_in"] == "08:00"
+        assert views["tasks"][0]["work_package"] == views["timesheets"][0]["work_package"] == "Duct installation"
         assert views["timesheets"][0]["name"] == "Installer" and views["timesheets"][0]["hours"] == 2.5
         print("PASS shared project, worker, hours, Excel and dashboard")
         assert any(
@@ -518,6 +608,20 @@ with tempfile.TemporaryDirectory() as temp:
                 print("PASS one login, dashboard to live tasks and back")
                 page.locator("#sidebar-project-select").select_option(pid)
                 page.get_by_text("Commercial", exact=True).first.click()
+                page.get_by_text("Material Orders",exact=True).first.click()
+                page.get_by_role("button", name="Request material", exact=True).click()
+                page.get_by_placeholder("Chilled Water Air Handling Unit").fill("Isolation valve")
+                page.get_by_placeholder("Full technical specification",exact=False).fill("DN25 PN16")
+                page.get_by_role("button", name="Submit Material Request").click()
+                page.get_by_role("button", name="Review order",exact=True).click()
+                page.get_by_label("Order supplier").fill("Malta Mechanical")
+                page.get_by_label("Net order value").fill("75.35")
+                page.get_by_role("button", name="Approve and issue order").click()
+                page.get_by_text("Approved and issued PO-",exact=False).first.wait_for()
+                issued=work("read")["views"]["projectOrders"]
+                assert len(issued)==1 and issued[0]["amount"]==75.35
+                assert issued[0]["vendor"]=="Malta Mechanical"
+                print("PASS single reviewed request to purchase order and shared register")
                 if native:
                     worker = call(
                         "users",
@@ -597,12 +701,15 @@ with tempfile.TemporaryDirectory() as temp:
                 page.get_by_role("button", name="New time entry").click()
                 dialog = page.locator("dialog[open]")
                 dialog.locator("select[name=worker_id]").select_option("tech")
+                dialog.locator("select[name=task_id]").select_option(task_id)
                 dialog.locator("input[name=work_date]").fill("2026-12-02")
                 dialog.locator("input[name=hours]").fill("3.25")
                 dialog.get_by_role("button", name="Save", exact=True).click()
                 dialog.wait_for(state="hidden")
                 page.locator(".fh-erp td").filter(has_text="3.25").first.wait_for()
-                assert work("read")["views"]["timesheets"][0]["hours"] == 3.25
+                saved=work("read")["views"]["timesheets"][0]
+                assert saved["hours"] == 3.25 and saved["work_package"]=="Duct installation"
+                assert saved["task"]=="Air balancing"
                 print("PASS one workforce time entry through FieldHub")
                 if native:
                     menu.select_option("postings")
@@ -715,6 +822,55 @@ with tempfile.TemporaryDirectory() as temp:
                     "document.documentElement.scrollWidth <= innerWidth"
                 )
                 print("PASS browser")
+                if native:
+                    page.set_viewport_size({"width": 1450, "height": 920})
+                    page.get_by_text("Settings", exact=True).first.click()
+                    page.get_by_text("Users", exact=True).first.click()
+                    page.get_by_role("button", name="Create user").first.click()
+                    form = page.locator("form").filter(has=page.get_by_label("Account role"))
+                    form.locator("input").first.fill("Test Supervisor")
+                    form.locator("input[type=email]").fill("lead@example.test")
+                    form.get_by_placeholder("Auto from email").fill("test_lead")
+                    form.locator("input[type=password]").fill(password)
+                    roles = form.get_by_label("Account role")
+                    assert set(roles.locator("option").evaluate_all("opts => opts.map(o => o.value)")) == {
+                        "SiteSupervisor", "SiteEngineer", "Worker", "CommercialManager",
+                        "ProjectManager", "QAQC", "SafetyOfficer", "Subcontractor", "Client", "Consultant"
+                    }
+                    roles.select_option("SiteSupervisor")
+                    form.get_by_label("Project scope").select_option(pid)
+                    with page.expect_response("**/api/admin/assign-hierarchy") as submission:
+                        form.locator("button[type=submit]").click()
+                    assert submission.value.status == 201
+                    page.get_by_text("@test_lead", exact=True).wait_for()
+                    phone = browser.new_page(viewport={"width": 390, "height": 840})
+                    phone.set_default_timeout(6000)
+                    phone.goto(base)
+                    phone.locator("#mep-login-username").fill("test_lead")
+                    phone.locator("#mep-login-password").fill(password)
+                    phone.locator("#mep-login-password").press("Enter")
+                    phone.get_by_role("heading", name="Change your password").wait_for()
+                    phone.locator("input[autocomplete=current-password]").fill(password)
+                    personal = secrets.token_hex(18)
+                    phone.locator("input[autocomplete=new-password]").fill(personal)
+                    with phone.expect_response("**/api/me/password") as changed:
+                        phone.get_by_role("button", name="Change password").click()
+                    assert changed.value.ok
+                    phone.locator("input[autocomplete=new-password]").wait_for(state="detached")
+                    signed = call("login", dict(username="lead@example.test", password=personal))
+                    assert signed["role"] == "SiteSupervisor" and not signed["must_change_password"]
+                    row = page.get_by_role("row").filter(has_text="@test_lead")
+                    row.get_by_role("button", name="Reset password").click()
+                    dialog = page.get_by_role("dialog", name="Reset password")
+                    dialog.get_by_label("Temporary password").fill(password)
+                    dialog.get_by_role("button", name="Reset password").click()
+                    row.get_by_text("Password change due").wait_for()
+                    call("me", None, signed["token"], 401)
+                    row.get_by_role("button", name="Suspend").click()
+                    row.get_by_role("button", name="Activate").click()
+                    row.get_by_role("button", name="Suspend").wait_for()
+                    assert call("login", dict(username="test_lead", password=password))["must_change_password"]
+                    print("PASS supervisor creation, mobile activation, email login, password reset and suspension")
                 browser.close()
 
     with server([binding]) as fresh:

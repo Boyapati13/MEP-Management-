@@ -37,8 +37,8 @@ export function RequiredPasswordChange({ onComplete, onSignOut }: Props) {
             onChange={(event) => setCurrent(event.target.value)} className="mt-1 w-full rounded-lg border p-2" />
         </label>
         <label className="block text-sm font-medium">
-          New password
-          <input type="password" autoComplete="new-password" minLength={8} required value={next}
+          New password (12 or more characters)
+          <input type="password" autoComplete="new-password" minLength={12} required value={next}
             onChange={(event) => setNext(event.target.value)} className="mt-1 w-full rounded-lg border p-2" />
         </label>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}

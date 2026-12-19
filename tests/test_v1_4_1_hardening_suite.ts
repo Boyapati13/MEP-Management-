@@ -86,6 +86,10 @@ async function login(username: string, password = 'Password123!'): Promise<strin
   const tryPasswords = [password, 'ChangeMe123!', 'admin123', 'password123'];
   for (const pw of tryPasswords) {
     let res = await req('POST', '/api/login', { username, password: pw });
+    if (res.body?.must_change_password) {
+      const changed = await req('PUT', '/api/me/password', { current_password: pw, new_password: crypto.randomUUID() }, res.body.token);
+      if (changed.status !== 200) throw Error('Password change failed');
+    }
     if (res.body?.token) return res.body.token;
     res = await req('POST', '/api/auth/login', { username, password: pw });
     if (res.body?.token) return res.body.token;

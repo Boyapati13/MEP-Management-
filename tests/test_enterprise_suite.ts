@@ -9,7 +9,10 @@ interface RequestOptions {
   headers?: Record<string, string>;
 }
 
-function req({ path, method = 'GET', body = null, token = null, headers = {} }: RequestOptions): Promise<{ status: number; body: any; headers: any }> {
+import { provisionFixtures } from './provisionFixture';
+const req = provisionFixtures(sendRequest);
+
+function sendRequest({ path, method = 'GET', body = null, token = null, headers = {} }: RequestOptions): Promise<{ status: number; body: any; headers: any }> {
   return new Promise((resolve, reject) => {
     const data = body !== null ? JSON.stringify(body) : null;
     const reqHeaders: Record<string, any> = {
@@ -399,6 +402,12 @@ async function runEnterpriseSuite() {
     // Assign internal roles to Project A
     for (const r of ['ProjectManager', 'SiteEngineer', 'CommercialManager', 'QAQC', 'SafetyOfficer', 'Consultant']) {
       await req({ path: `/api/users/${usersByRole[r].id}`, method: 'PUT', body: { project_ids: [projAId], company_id: r === 'Consultant' ? consultCoId : apexCoId }, token: adminToken });
+      const expired = await req({ path: '/api/me', token: tokensByRole[r] });
+      assert(expired.status === 401, `${r} session expires on company reassignment`);
+      const refreshed = await req({ path: '/api/login', method: 'POST',
+        body: { username: usersByRole[r].username, password: 'Password123!' } });
+      assert(refreshed.status === 200 && refreshed.body.role === r, `${r} signs in to the assigned company`);
+      tokensByRole[r] = refreshed.body.token;
     }
 
     // Assign CLIENT-B and ELEC-B to Project B

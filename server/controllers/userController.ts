@@ -1,3 +1,4 @@
+import { validRole, validPassword, loginTaken, accountWrite } from "../accountPolicy";
 import { Express, Request, Response } from "express";
 import crypto from "crypto";
 import multer from "multer";
@@ -99,7 +100,7 @@ export function registerUserController(app: Express): void {
     }
     const rows = db.prepare(`
       SELECT u.id, u.username, u.name, u.role, u.email, u.phone, u.company_id, u.company, u.trade, u.work_package_id,
-        u.stakeholder_type, u.created_by_admin,
+        u.stakeholder_type, u.created_by_admin, u.must_change_password,
         COALESCE(u.status, 'Active') as status, u.created_at, u.last_login,
         (SELECT COUNT(*) FROM project_memberships pm WHERE pm.user_id = u.id AND pm.active = 1) as project_count,
         (SELECT GROUP_CONCAT(p.name, ', ') FROM project_memberships pm JOIN projects p ON p.id = pm.project_id WHERE pm.user_id = u.id AND pm.active = 1) as project_names
@@ -115,66 +116,67 @@ export function registerUserController(app: Express): void {
       return;
     }
     const { username, name, password, role, email, phone, company_id, company, trade, work_package_id, status, project_ids, project_id, access_scope, allowed_work_package_ids } = req.body || {};
-    if (!username || !password) {
-      res.status(400).json({ error: "Username and password required" });
+    if (typeof username !== "string" || !username.trim() || !validPassword(password) || !validRole(role)) {
+      res.status(400).json({ error: "Enter a username, valid role and at least 12 password characters." });
       return;
     }
-    const existing = db.prepare("SELECT id FROM users WHERE username=?").get(username.trim());
-    if (existing) {
-      res.status(400).json({ error: "A user with this username already exists" });
+    if (loginTaken(username, String(email || ""))) {
+      res.status(409).json({ error: "Email or username already in use." });
       return;
     }
     const id = crypto.randomUUID();
-    const assignedRole = role || "SiteEngineer";
+    const assignedRole = role;
     const userStatus = status || "Active";
     const now = new Date().toISOString();
     const scope = access_scope || (assignedRole === 'Subcontractor' ? 'work_package' : null);
     const allowedWpIds = allowed_work_package_ids ? (Array.isArray(allowed_work_package_ids) ? JSON.stringify(allowed_work_package_ids) : String(allowed_work_package_ids)) : null;
 
     try {
-      db.prepare(`
-        INSERT INTO users (id, username, name, password_hash, role, email, phone, company_id, company, trade, work_package_id, status, access_scope, allowed_work_package_ids, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        id, username.trim(), (name || username).trim(), hashPassword(password), assignedRole,
-        email ? String(email).trim() : null,
-        phone ? String(phone).trim() : null,
-        company_id ? String(company_id).trim() : null,
-        company ? String(company).trim() : null,
-        trade ? String(trade).trim() : "General MEP",
-        work_package_id ? String(work_package_id).trim() : null,
-        userStatus,
-        scope,
-        allowedWpIds,
-        now
-      );
+      accountWrite(() => {
+        db.prepare(`
+          INSERT INTO users (id, username, name, password_hash, role, email, phone, company_id, company, trade, work_package_id, status, access_scope, allowed_work_package_ids, created_at, must_change_password)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        `).run(
+          id, username.trim(), (name || username).trim(), hashPassword(password), assignedRole,
+          email ? String(email).trim() : null,
+          phone ? String(phone).trim() : null,
+          company_id ? String(company_id).trim() : null,
+          company ? String(company).trim() : null,
+          trade ? String(trade).trim() : "General MEP",
+          work_package_id ? String(work_package_id).trim() : null,
+          userStatus,
+          scope,
+          allowedWpIds,
+          now
+        );
 
-      // Project assignments
-      const allProjectIds = new Set<string>();
-      if (Array.isArray(project_ids)) {
-        project_ids.forEach(p => p && allProjectIds.add(p));
-      }
-      if (project_id) {
-        allProjectIds.add(project_id);
-      }
-
-      if (assignedRole === "Admin" || (Array.isArray(project_ids) && project_ids.includes("ALL"))) {
-        const projects = db.prepare("SELECT id FROM projects").all() as { id: string }[];
-        const insertMem = db.prepare("INSERT OR IGNORE INTO project_memberships VALUES (?, ?, ?, 1)");
-        for (const p of projects) {
-          insertMem.run(id, p.id, assignedRole === "Admin" ? "Executive" : assignedRole);
+        // Project assignments
+        const allProjectIds = new Set<string>();
+        if (Array.isArray(project_ids)) {
+          project_ids.forEach(p => p && allProjectIds.add(p));
         }
-      } else if (allProjectIds.size > 0) {
-        const insertMem = db.prepare("INSERT OR IGNORE INTO project_memberships VALUES (?, ?, ?, 1)");
-        for (const pid of allProjectIds) {
-          insertMem.run(id, pid, assignedRole);
+        if (project_id) {
+          allProjectIds.add(project_id);
         }
-      }
 
-      writeAudit(req.user!.user_id, "users", id, "SYSTEM", "CREATE_USER", null, {
-        username, name, role: assignedRole, email, company_id, company, trade, work_package_id, status: userStatus, project_ids
+        if (assignedRole === "Admin" || (Array.isArray(project_ids) && project_ids.includes("ALL"))) {
+          const projects = db.prepare("SELECT id FROM projects").all() as { id: string }[];
+          const insertMem = db.prepare("INSERT OR IGNORE INTO project_memberships VALUES (?, ?, ?, 1)");
+          for (const p of projects) {
+            insertMem.run(id, p.id, assignedRole === "Admin" ? "Executive" : assignedRole);
+          }
+        } else if (allProjectIds.size > 0) {
+          const insertMem = db.prepare("INSERT OR IGNORE INTO project_memberships VALUES (?, ?, ?, 1)");
+          for (const pid of allProjectIds) {
+            insertMem.run(id, pid, assignedRole);
+          }
+        }
+
+        writeAudit(req.user!.user_id, "users", id, "SYSTEM", "CREATE_USER", null, {
+          username, name, role: assignedRole, email, company_id, company, trade, work_package_id, status: userStatus, project_ids
       });
 
+      });
       res.status(201).json({ id, username, name, role: assignedRole, status: userStatus });
     } catch (err: any) {
       res.status(400).json({ error: err.message || "Failed to create user" });
@@ -202,45 +204,61 @@ export function registerUserController(app: Express): void {
     const work_package_id = data.work_package_id !== undefined ? String(data.work_package_id).trim() : user.work_package_id;
     const status = data.status !== undefined ? String(data.status).trim() : (user.status || "Active");
 
-    let pwHash = user.password_hash;
-    if (data.password && String(data.password).trim().length > 0) {
-      pwHash = hashPassword(String(data.password).trim());
+    if (!validRole(role) || (user.id === req.user.user_id && (role !== "Admin" || status !== "Active"))) {
+      res.status(400).json({ error: "Invalid role or change to own administrator access." });
+      return;
     }
+    if (loginTaken(user.username, email || "", user.id)) {
+      res.status(409).json({ error: "Email already in use." });
+      return;
+    }
+    const reset = data.password !== undefined && data.password !== "";
+    if (reset && !validPassword(data.password)) {
+      res.status(400).json({ error: "Enter at least 12 password characters." });
+      return;
+    }
+    const pwHash = reset ? hashPassword(data.password) : user.password_hash;
+    accountWrite(() => {
+      if (reset || role !== user.role || status !== user.status || company_id !== user.company_id) {
+        db.prepare("DELETE FROM sessions WHERE user_id=?").run(user.id);
+      }
+      if (reset) db.prepare("UPDATE users SET must_change_password=1 WHERE id=?").run(user.id);
+      if (role !== user.role) db.prepare("UPDATE project_memberships SET access_role=? WHERE user_id=?").run(role === "Admin" ? "Executive" : role, user.id);
+      db.prepare(`
+        UPDATE users SET name=?, role=?, email=?, phone=?, company_id=?, company=?, trade=?, work_package_id=?, status=?, password_hash=?
+        WHERE id=?
+      `).run(name, role, email, phone, company_id, company, trade, work_package_id, status, pwHash, req.params.id);
 
-    db.prepare(`
-      UPDATE users SET name=?, role=?, email=?, phone=?, company_id=?, company=?, trade=?, work_package_id=?, status=?, password_hash=?
-      WHERE id=?
-    `).run(name, role, email, phone, company_id, company, trade, work_package_id, status, pwHash, req.params.id);
-
-    // Update project memberships if provided
-    if (Array.isArray(data.project_ids)) {
-      db.prepare("UPDATE project_memberships SET active=0 WHERE user_id=?").run(req.params.id);
-      if (role === "Admin" || data.project_ids.includes("ALL")) {
-        const projects = db.prepare("SELECT id FROM projects").all() as { id: string }[];
-        const ins = db.prepare(`
-          INSERT INTO project_memberships (user_id, project_id, access_role, active)
-          VALUES (?, ?, ?, 1)
-          ON CONFLICT(user_id, project_id) DO UPDATE SET active=1, access_role=excluded.access_role
-        `);
-        for (const p of projects) {
-          ins.run(req.params.id, p.id, role === "Admin" ? "Executive" : role);
-        }
-      } else {
-        const ins = db.prepare(`
-          INSERT INTO project_memberships (user_id, project_id, access_role, active)
-          VALUES (?, ?, ?, 1)
-          ON CONFLICT(user_id, project_id) DO UPDATE SET active=1, access_role=excluded.access_role
-        `);
-        for (const pid of data.project_ids) {
-          if (pid) ins.run(req.params.id, pid, role);
+      // Update project memberships if provided
+      if (Array.isArray(data.project_ids)) {
+        db.prepare("UPDATE project_memberships SET active=0 WHERE user_id=?").run(req.params.id);
+        if (role === "Admin" || data.project_ids.includes("ALL")) {
+          const projects = db.prepare("SELECT id FROM projects").all() as { id: string }[];
+          const ins = db.prepare(`
+            INSERT INTO project_memberships (user_id, project_id, access_role, active)
+            VALUES (?, ?, ?, 1)
+            ON CONFLICT(user_id, project_id) DO UPDATE SET active=1, access_role=excluded.access_role
+          `);
+          for (const p of projects) {
+            ins.run(req.params.id, p.id, role === "Admin" ? "Executive" : role);
+          }
+        } else {
+          const ins = db.prepare(`
+            INSERT INTO project_memberships (user_id, project_id, access_role, active)
+            VALUES (?, ?, ?, 1)
+            ON CONFLICT(user_id, project_id) DO UPDATE SET active=1, access_role=excluded.access_role
+          `);
+          for (const pid of data.project_ids) {
+            if (pid) ins.run(req.params.id, pid, role);
+          }
         }
       }
-    }
 
-    writeAudit(req.user!.user_id, "users", req.params.id, "SYSTEM", "UPDATE_USER", {
-      name: user.name, role: user.role, status: user.status
-    }, { name, role, email, phone, company_id, company, trade, work_package_id, status });
+      writeAudit(req.user!.user_id, "users", req.params.id, "SYSTEM", "UPDATE_USER", {
+        name: user.name, role: user.role, status: user.status
+      }, { name, role, email, phone, company_id, company, trade, work_package_id, status });
 
+    });
     res.json({ id: req.params.id, username: user.username, name, role, email, phone, company_id, company, trade, work_package_id, status });
   });
 
@@ -259,6 +277,7 @@ export function registerUserController(app: Express): void {
       return;
     }
     const newStatus = (user.status === "Inactive") ? "Active" : "Inactive";
+    db.prepare("DELETE FROM sessions WHERE user_id=?").run(req.params.id);
     db.prepare("UPDATE users SET status=? WHERE id=?").run(newStatus, req.params.id);
     writeAudit(req.user!.user_id, "users", req.params.id, "SYSTEM", "TOGGLE_USER_STATUS", { status: user.status }, { status: newStatus });
     res.json({ ok: true, status: newStatus });
@@ -270,8 +289,8 @@ export function registerUserController(app: Express): void {
       return;
     }
     const { new_password } = req.body || {};
-    if (!new_password) {
-      res.status(400).json({ error: "New password required" });
+    if (!validPassword(new_password)) {
+      res.status(400).json({ error: "Enter at least 12 password characters." });
       return;
     }
     const user = db.prepare("SELECT * FROM users WHERE id=?").get(req.params.id) as any;
@@ -279,7 +298,8 @@ export function registerUserController(app: Express): void {
       res.status(404).json({ error: "User not found" });
       return;
     }
-    db.prepare("UPDATE users SET password_hash=? WHERE id=?").run(hashPassword(new_password), req.params.id);
+    db.prepare("DELETE FROM sessions WHERE user_id=?").run(req.params.id);
+    db.prepare("UPDATE users SET password_hash=?, must_change_password=1 WHERE id=?").run(hashPassword(new_password), req.params.id);
     writeAudit(req.user!.user_id, "users", req.params.id, "SYSTEM", "RESET_USER_PASSWORD", null, { username: user.username });
     res.json({ ok: true });
   });

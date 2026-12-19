@@ -94,6 +94,10 @@ async function req(
 
 async function login(username: string, password = 'password123'): Promise<string> {
   const res = await req('POST', '/api/login', { username, password });
+  if (res.body?.must_change_password) {
+    const changed = await req('PUT', '/api/me/password', { current_password: password, new_password: crypto.randomUUID() }, res.body.token);
+    if (changed.status !== 200) throw Error('Password change failed');
+  }
   return res.body?.token ?? '';
 }
 

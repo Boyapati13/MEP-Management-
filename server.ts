@@ -1,3 +1,4 @@
+import {execFile} from "node:child_process";
 import express from "express";
 import fs from "fs";
 import path from "path";
@@ -12,6 +13,22 @@ async function startServer() {
   db.exec("PRAGMA journal_mode = WAL;");
   initDb();
   runMigrations(db);
+
+  if (process.env.FIELDHUB_DESKTOP_LOCAL==="1" && fs.existsSync("runtime/backup.cjs")) {
+    let running=false;
+    const schedule=()=>{
+      if(running)return;
+      running=true;
+      execFile(process.execPath,[path.resolve("runtime/backup.cjs"),"--scheduled"],{
+        windowsHide:true,env:{...process.env,MEP_BOOTSTRAP_ADMIN_PASSWORD:""}
+      },error=>{
+        running=false;
+        if(error)console.error(JSON.stringify({event:"desktop_backup_failed",code:error.code}));
+      });
+    };
+    schedule();
+    setInterval(schedule,3600000).unref();
+  }
 
   const app = express();
   app.disable("x-powered-by");

@@ -47,7 +47,7 @@ console.log('2. Packaging production assets into embedded payload...');
 function collectFiles(dir, base = '') {
   const entries = {};
   for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (item.name.endsWith('.exe') || item.name.endsWith('.map') || item.name === 'app-bundle.gz') continue;
+    if (['server.cjs','MepFieldHubLauncher.cs'].includes(item.name) || item.name.endsWith('.exe') || item.name.endsWith('.map') || item.name === 'app-bundle.gz') continue;
     const fullPath = path.join(dir, item.name);
     const relPath = base ? `${base}/${item.name}` : item.name;
     if (item.isDirectory()) {
@@ -67,7 +67,9 @@ for (const name of ['canvas', nativeCanvas]) {
   const relative = 'node_modules/@napi-rs/' + name;
   Object.assign(canvasFiles, collectFiles(path.join(rootDir, relative), relative));
 }
+const backup = require('esbuild').buildSync({entryPoints:['scripts/backup_sqlite.ts'],platform:'node',bundle:true,format:'cjs',write:false});
 const payloadMap = {
+  'runtime/backup.cjs': Buffer.from(backup.outputFiles[0].contents).toString('base64'),
   ...canvasFiles,
   ...collectFiles(distDir, 'dist'),
   ...collectFiles(path.join(rootDir, 'migrations'), 'migrations'),
@@ -80,6 +82,8 @@ try {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, Buffer.from(value, 'base64'));
   }
+  const recovery=spawnSync(process.execPath,[path.join(rootDir,'tests','test_backup_recovery.mjs'),'runtime/backup.cjs'],{cwd:testDir,stdio:'inherit',timeout:60000});
+  if(recovery.status!==0) throw Error('Packaged recovery failed');
   const test = spawnSync(process.execPath, [path.join(rootDir, 'tests', 'test_panel_chat.mjs')], {
     cwd: testDir, stdio: 'inherit', timeout: 120000,
     env: { ...process.env, FIELDHUB_DESKTOP_LOCAL: '1', MEP_TEST_SERVER_ARTIFACT: 'dist/server-standalone.cjs' },
@@ -99,189 +103,9 @@ fs.writeFileSync(payloadGzPath, zlib.gzipSync(Buffer.from(payloadJson, 'utf-8'))
 if (process.argv.includes('--bundle-only')) process.exit(0);
 console.log('3. Compiling native Windows Desktop executable (MEP-FieldHub-Windows.exe)...');
 const csSourcePath = path.join(distDir, 'MepFieldHubLauncher.cs');
-const csCode = `
-using System;
-using System.Diagnostics;
-using System.IO;
-using System.IO.Compression;
-using System.Net;
-using System.Reflection;
-using System.Text;
-using System.Threading;
-using System.Web.Script.Serialization;
-using System.Collections.Generic;
-using System.Windows.Forms;
-
-[assembly: AssemblyVersion("${version}.0")]
-[assembly: AssemblyFileVersion("${version}.0")]
-[assembly: AssemblyInformationalVersion("${version}")]
-
-namespace MepFieldHub
-{
-    static class Program
-    {
-        [STAThread]
-        static void Main(string[] args)
-        {
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-
-            bool useLocal = Array.Exists(args, a => a == "--local") || Environment.GetEnvironmentVariable("MEP_LOCAL") == "1";
-            string cloudUrl = Environment.GetEnvironmentVariable("MEP_CLOUD_URL") ?? "https://mep-server-production.up.railway.app";
-            if (!useLocal)
-            {
-                LaunchDesktopWindow(cloudUrl);
-                return;
-            }
-
-            string appUrl = "http://127.0.0.1:3000";
-            string workDir = AppDomain.CurrentDomain.BaseDirectory;
-
-            // If running from a folder that already has dist/server.cjs (e.g., workspace root or extracted folder), use it;
-            // otherwise extract embedded payload to %LOCALAPPDATA%\\MEP-FieldHub
-            string serverScript = Path.Combine(workDir, "dist", "server-standalone.cjs");
-            if (!File.Exists(serverScript))
-            {
-                string parentDir = Path.GetFullPath(Path.Combine(workDir, ".."));
-                if (File.Exists(Path.Combine(parentDir, "dist", "server-standalone.cjs")))
-                {
-                    workDir = parentDir;
-                    serverScript = Path.Combine(workDir, "dist", "server-standalone.cjs");
-                }
-                else
-                {
-                    workDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MEP-FieldHub");
-                    Directory.CreateDirectory(workDir);
-                    ExtractEmbeddedPayload(workDir);
-                    serverScript = Path.Combine(workDir, "dist", "server-standalone.cjs");
-                }
-            }
-
-            Process serverProc = null;
-            if (!IsServerHealthy(appUrl + "/api/health"))
-            {
-                try
-                {
-                    ProcessStartInfo psi = new ProcessStartInfo();
-                    psi.FileName = "node";
-                    psi.Arguments = "\\"" + serverScript + "\\"";
-                    psi.WorkingDirectory = workDir;
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    psi.EnvironmentVariables["NODE_ENV"] = "production";
-                    psi.EnvironmentVariables["PORT"] = "3000";
-                    psi.EnvironmentVariables["FIELDHUB_DESKTOP_LOCAL"] = "1";
-                    if (!File.Exists(Path.Combine(workDir, "mep_pm.db")) &&
-                        String.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEP_DB_PATH")) &&
-                        (Environment.GetEnvironmentVariable("MEP_BOOTSTRAP_ADMIN_PASSWORD") ?? "").Length < 12)
-                    {
-                        MessageBox.Show("First local start requires MEP_BOOTSTRAP_ADMIN_PASSWORD (at least 12 characters). The local database is separate from your hosted company.", "MEP FieldHub");
-                        return;
-                    }
-                    serverProc = Process.Start(psi);
-
-                    for (int i = 0; i < 25; i++)
-                    {
-                        if (IsServerHealthy(appUrl + "/api/health")) break;
-                        if (serverProc.HasExited) break;
-                        Thread.Sleep(400);
-                    }
-                    if (!IsServerHealthy(appUrl + "/api/health"))
-                    {
-                        MessageBox.Show("The local server did not start. Check your Node.js installation and local data folder.", "MEP FieldHub");
-                        return;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(
-                        "Failed to start MEP FieldHub background server. Ensure 64-bit Node.js 22.16+ is installed and on PATH.\\n\\nDetails: " + ex.Message,
-                        "MEP FieldHub Enterprise ERP",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Error
-                    );
-                    return;
-                }
-            }
-
-            LaunchDesktopWindow(appUrl);
-        }
-
-        static bool IsServerHealthy(string url)
-        {
-            try
-            {
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-                req.Timeout = 800;
-                using (HttpWebResponse res = (HttpWebResponse)req.GetResponse())
-                {
-                    return res.StatusCode == HttpStatusCode.OK;
-                }
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        static void ExtractEmbeddedPayload(string targetRoot)
-        {
-            try
-            {
-                Assembly asm = Assembly.GetExecutingAssembly();
-                using (Stream raw = asm.GetManifestResourceStream("app-bundle.gz"))
-                {
-                    if (raw == null) return;
-                    using (GZipStream gz = new GZipStream(raw, CompressionMode.Decompress))
-                    using (StreamReader sr = new StreamReader(gz, Encoding.UTF8))
-                    {
-                        string json = sr.ReadToEnd();
-                        JavaScriptSerializer ser = new JavaScriptSerializer();
-                        ser.MaxJsonLength = int.MaxValue;
-                        var root = ser.Deserialize<Dictionary<string, object>>(json);
-                        if (root != null && root.ContainsKey("files"))
-                        {
-                            var files = root["files"] as Dictionary<string, object>;
-                            if (files != null)
-                            {
-                                foreach (var kv in files)
-                                {
-                                    string outPath = Path.Combine(targetRoot, kv.Key.Replace("/", "\\\\"));
-                                    string outDir = Path.GetDirectoryName(outPath);
-                                    if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
-                                    byte[] bytes = Convert.FromBase64String(kv.Value.ToString());
-                                    File.WriteAllBytes(outPath, bytes);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        static void LaunchDesktopWindow(string url)
-        {
-            string[] edgePaths = new string[] {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\\Edge\\Application\\msedge.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Microsoft\\Edge\\Application\\msedge.exe")
-            };
-            foreach (string edge in edgePaths)
-            {
-                if (File.Exists(edge))
-                {
-                    Process.Start(new ProcessStartInfo(edge, "--app=" + url + " --window-size=1440,900") { UseShellExecute = true });
-                    return;
-                }
-            }
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        }
-    }
-}
-`;
-
+const csCode = fs.readFileSync(path.join(rootDir,'scripts','FieldHub.cs'),'utf8').replaceAll('__VERSION__',version);
+const license = path.join(path.dirname(process.execPath),'LICENSE');
+if (!fs.existsSync(license)) throw Error('Use the official Windows Node.js ZIP with its LICENSE file.');
 fs.writeFileSync(csSourcePath, csCode, 'utf-8');
 
 const cscCandidates = [
@@ -300,6 +124,9 @@ const compileRes = spawnSync(
   [
     '/nologo',
     '/target:winexe',
+    '/platform:x64',
+    `/resource:${process.execPath},node.exe`,
+    `/resource:${license},node-LICENSE.txt`,
     '/optimize+',
     `/out:${outExe}`,
     `/resource:${payloadGzPath},app-bundle.gz`,
@@ -320,5 +147,7 @@ if (compileRes.status !== 0 || !fs.existsSync(outExe)) {
   process.exit(1);
 }
 
+const smoke=spawnSync(outExe,['--verify-install'],{timeout:120000,windowsHide:true});
+if(smoke.status!==0)throw Error('Windows executable failed first-start check: '+smoke.status+' '+(smoke.error||''));
 const sizeMb = (fs.statSync(outExe).size / (1024 * 1024)).toFixed(2);
 console.log(`✓ Successfully built dist/MEP-FieldHub-Windows.exe (${sizeMb} MB)`);
