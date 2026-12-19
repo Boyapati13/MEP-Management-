@@ -1,3 +1,4 @@
+import { startRealtimeStream } from './realtimeClient';
 // ─────────────────────────────────────────────────────────────────────────────
 // MEP Management Platform — API Client Utilities
 // ─────────────────────────────────────────────────────────────────────────────
@@ -452,53 +453,20 @@ export const messagesApi = {
 };
 
 // Real-Time Server-Sent Events (SSE) Event Bus Client
+// Implementation lives in realtimeClient.ts (ticket auth, reconnect with backoff, resync, watchdog).
 export function subscribeRealtimeEvents(
   onEvent: (event: any) => void,
   onStatusChange?: (connected: boolean) => void
 ): () => void {
-  if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
-    return () => {};
-  }
-  const token = getToken();
-  if (!token) {
-    return () => {};
-  }
-  const baseUrl = getApiBaseUrl();
-  const streamUrl = `${baseUrl}/api/events/stream?token=${encodeURIComponent(token)}`;
-  let es: EventSource | null = null;
-  let closed = false;
-
-  const connect = () => {
-    if (closed) return;
-    try {
-      es = new EventSource(streamUrl);
-      es.onopen = () => {
-        onStatusChange?.(true);
-      };
-      es.onmessage = (msg) => {
-        try {
-          const data = JSON.parse(msg.data);
-          onEvent(data);
-          window.dispatchEvent(new CustomEvent('mep-realtime-event', { detail: data }));
-        } catch {}
-      };
-      es.onerror = () => {
-        onStatusChange?.(false);
-      };
-    } catch {
-      onStatusChange?.(false);
-    }
-  };
-
-  connect();
-
-  return () => {
-    closed = true;
-    if (es) {
-      es.close();
-      es = null;
-    }
-  };
+  if (typeof window === 'undefined') return () => {};
+  return startRealtimeStream(
+    (data) => {
+      onEvent(data);
+      window.dispatchEvent(new CustomEvent('mep-realtime-event', { detail: data }));
+    },
+    onStatusChange,
+    { getToken, getBaseUrl: getApiBaseUrl }
+  );
 }
 
 

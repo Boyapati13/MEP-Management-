@@ -83,9 +83,52 @@ import {
   normalizeDate,
 } from "../services/contractorDocIntelligence";
 
+const SSE_TICKET_TTL_MS = 30_000;
+const SSE_TICKET_MAX = 5_000;
+const sseTickets = new Map<string, { token: string; exp: number }>();
+
+function issueSseTicket(token: string): string {
+  const now = Date.now();
+  for (const [key, entry] of sseTickets) {
+    if (entry.exp < now) sseTickets.delete(key);
+  }
+  while (sseTickets.size >= SSE_TICKET_MAX) {
+    const oldest = sseTickets.keys().next().value;
+    if (oldest === undefined) break;
+    sseTickets.delete(oldest);
+  }
+  const ticket = crypto.randomBytes(24).toString("base64url");
+  sseTickets.set(ticket, { token, exp: now + SSE_TICKET_TTL_MS });
+  return ticket;
+}
+
+function consumeSseTicket(req: Request, res: Response, next: () => void): void {
+  const ticket = typeof req.query?.ticket === "string" ? req.query.ticket : "";
+  if (!ticket) { next(); return; }
+  const entry = sseTickets.get(ticket);
+  sseTickets.delete(ticket); // single use
+  if (!entry || entry.exp < Date.now()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  req.headers.authorization = `Bearer ${entry.token}`;
+  next();
+}
+
 export function registerOperationsController(app: Express): void {
   // Real-Time Server-Sent Events (SSE) Event Bus
-  app.get("/api/events/stream", authRequired, (req, res) => {
+  // Single-use, 30-second tickets let the browser open the event stream without
+  // putting the long-lived session token in the URL (URLs end up in proxy logs).
+  app.post("/api/events/ticket", authRequired, (req, res) => {
+    const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+    if (!token) {
+      res.status(400).json({ error: "Bearer token required" });
+      return;
+    }
+    res.json({ ticket: issueSseTicket(token), expires_in: SSE_TICKET_TTL_MS / 1000 });
+  });
+
+  app.get("/api/events/stream", consumeSseTicket, authRequired, (req, res) => {
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
@@ -112,7 +155,8 @@ export function registerOperationsController(app: Express): void {
 
     const heartbeat = setInterval(() => {
       try {
-        res.write(`: heartbeat ${Date.now()}\n\n`);
+        // Named event: ignored by older clients, used by the new client's stale-connection watchdog.
+        res.write(`event: ping\ndata: ${Date.now()}\n\n`);
       } catch {
         clearInterval(heartbeat);
         unregister();

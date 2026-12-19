@@ -41,7 +41,9 @@ export function InternalLayout({
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [appearanceModalOpen, setAppearanceModalOpen] = useState(false);
   const [locale, setLocale] = useState<AppLocale>(() => getSavedLocale());
-  const { isOnline } = useRealtimeStatus();
+  const { isOnline, sseConnected } = useRealtimeStatus();
+  const [liveGraceOver, setLiveGraceOver] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setLiveGraceOver(true), 6000); return () => clearTimeout(t); }, []);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [liveToast, setLiveToast] = useState<{ title: string; message: string } | null>(null);
@@ -723,6 +725,11 @@ export function InternalLayout({
             <div className="mb-3 px-3.5 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-medium flex items-center gap-2">
               <WifiOff size={14} className="flex-shrink-0" />
               <span>Connection unavailable — verify that changes have been saved before leaving this page.</span>
+            </div>
+          )}
+          {isOnline && liveGraceOver && !sseConnected && (
+            <div role="status" className="mb-3 px-3.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-medium">
+              Live updates are reconnecting — data refreshes automatically once the connection is restored.
             </div>
           )}
           {activeDomain === 'commercial' ? <div className="commercial-view">

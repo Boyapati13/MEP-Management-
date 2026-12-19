@@ -144,3 +144,24 @@ export function dispatchNavigateEvent(route: string, param?: string, search?: st
     })
   );
 }
+
+/**
+ * Visibility-aware polling for roles the server deliberately sends no push events to
+ * (Client portal, Subcontractor, field workers): the stream is fail-closed for them because
+ * generic events carry no record-level visibility. Refreshes on an interval while the tab is
+ * visible, and immediately when the tab becomes visible again.
+ */
+export function usePollingFallback(onPoll: () => void, intervalMs: number, enabled: boolean = true) {
+  const callbackRef = useRef(onPoll);
+  callbackRef.current = onPoll;
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const tick = () => { if (document.visibilityState === 'visible') callbackRef.current(); };
+    const timer = setInterval(tick, intervalMs);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [enabled, intervalMs]);
+}

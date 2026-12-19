@@ -14,7 +14,7 @@ import {
   STATUS_COLORS, PRIORITY_COLORS, GEOFENCE_COLORS
 } from '../types';
 import { nativeService, type GpsResult } from '../services/native';
-import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
+import { useRealtimeRefresh, usePollingFallback } from '../hooks/useRealtimeRefresh';
 import { LiveSyncStatusPill } from './RecordWorkflowComponents';
 
 interface Props {
@@ -122,6 +122,8 @@ export function WorkerMobileShell({ onExitMobile, isWorkerOnly }: Props) {
   useRealtimeRefresh(loadWorkerData, {
     modules: ['attendance', 'tasks', 'site_instructions', 'leave', 'sites'],
   });
+  // Field workers receive no push events from the server (fail-closed), so refresh periodically.
+  usePollingFallback(loadWorkerData, 30000);
 
   // Live elapsed punch timer
   useEffect(() => {

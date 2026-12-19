@@ -46,7 +46,7 @@ export function broadcastRealtimeEvent(payload: Record<string, any>): void {
         // Record-level visibility is not carried by generic audit events.
         // Fail closed for external/field roles until scoped event DTOs exist.
         if (user.role !== "Admin") {
-          if (!["ProjectManager", "CommercialManager", "SiteEngineer", "SafetyOfficer", "QAQC"].includes(user.role)) continue;
+          if (!["ProjectManager", "CommercialManager", "SiteEngineer", "SiteSupervisor", "SafetyOfficer", "QAQC"].includes(user.role)) continue;
           if (!payload.projectId || payload.projectId === "SYSTEM" || !canAccessProject(user, payload.projectId)) continue;
           // Only a project invalidation hint; do not disclose record/user identifiers.
           client.res.write(`data: ${JSON.stringify({ type: "mutation", projectId: payload.projectId, module: payload.module, timestamp: payload.timestamp })}\n\n`);
