@@ -77,9 +77,9 @@ args = base + ["server"]
 if sys.argv[1:] == ["upgrade"]:
     args += [
         "-i",
-        "fieldhub_operations",
+        "fieldhub_operations,mep_suite",
         "-u",
-        "orbit_bridge,fieldhub_operations,mep_suite",
+        "orbit_bridge,fieldhub_operations,mep_core,mep_commercial,mep_execution,mep_workforce,mep_ai_brain,mep_mobile_bridge,mep_business_apps,mep_suite",
         "--stop-after-init",
         "--no-http",
     ]
