@@ -1,6 +1,6 @@
 # Local evaluation only. Never change a legacy database or connect to a remote Docker engine.
 [CmdletBinding()]
-param([switch]$CheckOnly)
+param([switch]$CheckOnly, [switch]$VerifyLogin)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -62,6 +62,11 @@ try {
     $base = 'http://127.0.0.1:8069'
     $health = Invoke-RestMethod "$base/web/health?db_server_status=1" -TimeoutSec 10
     if ($health.status -ne 'pass' -or !$health.db_server_status) { throw 'Database readiness failed.' }
+    # Avoid retrying old credentials after a user changes their password.
+    if (!$known -or $VerifyLogin) {
+        Get-Content -Raw -LiteralPath "$root\tests\laptop_login.py" | docker.exe @compose exec -T engine python -
+        if ($LASTEXITCODE -ne 0) { throw 'Workspace login failed. Preserve the installation and inspect the engine logs.' }
+    }
     Start-Process "$base/fieldhub"
 } finally {
     Remove-Item Env:POSTGRES_PASSWORD,Env:ORBIT_DB_PASSWORD,Env:ORBIT_ADMIN_PASSWORD -ErrorAction SilentlyContinue

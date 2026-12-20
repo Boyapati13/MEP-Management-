@@ -53,7 +53,9 @@ jobs:
       - name: Assemble local preview without Git history or databases
         run: |
           mkdir preview
-          git archive HEAD -- 'Start FieldHub.cmd' 'Laptop setup.txt' deploy/windows/start_local.ps1 .dockerignore erp custom_addons | tar -x -C preview
+          git archive HEAD -- 'Start FieldHub.cmd' 'Laptop setup.txt' deploy/windows/start_local.ps1 tests/laptop_login.py .dockerignore erp custom_addons | tar -x -C preview
+          python -O tests/test_laptop_login.py
+          test -f preview/tests/laptop_login.py
           test -f preview/erp/.env.example
           test -f preview/erp/scripts/create_db.sh
           test -f preview/custom_addons/mep_suite/__manifest__.py
