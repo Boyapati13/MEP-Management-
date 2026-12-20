@@ -11,6 +11,7 @@ RUN pip install --no-cache-dir -r odoo/requirements.txt \
     && pip install --no-cache-dir google-genai openpyxl pypdf python-docx \
     && useradd --create-home --uid 11001 orbit && mkdir /data && chown orbit /data
 COPY erp/scripts /srv/scripts
+RUN pip install --no-cache-dir pdfminer.six==20260107 && pip check
 USER orbit
 ENV PYTHONDONTWRITEBYTECODE=1
 ENTRYPOINT ["python","/srv/scripts/launch.py"]
