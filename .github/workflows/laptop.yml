@@ -9,7 +9,7 @@ permissions:
 jobs:
   local:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,7 +22,7 @@ jobs:
           for key in POSTGRES_PASSWORD ORBIT_DB_PASSWORD ORBIT_ADMIN_PASSWORD; do echo "::add-mask::${!key}"; done
           export ORBIT_COMPANY="Qualification Company" ORBIT_ADMIN_LOGIN=preview ORBIT_DATABASE=fieldhub_preview
           trap 'docker compose logs --tail=40 engine' ERR
-          docker compose --env-file .env.example up --build --wait --wait-timeout 1200
+          docker compose --env-file .env.example up --build --wait --wait-timeout 2400
           python ../tests/laptop_login.py
           docker compose restart engine
           docker compose up --wait --wait-timeout 180

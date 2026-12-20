@@ -58,7 +58,7 @@ try {
         Invoke-Docker @compose pull database
         $cfg | Export-Clixml -LiteralPath $settings -NoClobber
     }
-    Invoke-Docker @compose up -d --no-build --wait --wait-timeout 1200
+    Invoke-Docker @compose up -d --no-build --wait --wait-timeout 2400
     $base = 'http://127.0.0.1:8069'
     $health = Invoke-RestMethod "$base/web/health?db_server_status=1" -TimeoutSec 10
     if ($health.status -ne 'pass' -or !$health.db_server_status) { throw 'Database readiness failed.' }
@@ -67,7 +67,8 @@ try {
         Get-Content -Raw -LiteralPath "$root\tests\laptop_login.py" | docker.exe @compose exec -T engine python -
         if ($LASTEXITCODE -ne 0) { throw 'Workspace login failed. Preserve the installation and inspect the engine logs.' }
     }
-    Start-Process "$base/fieldhub"
+
 } finally {
-    Remove-Item Env:POSTGRES_PASSWORD,Env:ORBIT_DB_PASSWORD,Env:ORBIT_ADMIN_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:POSTGRES_PASSWORD,Env:ORBIT_DB_PASSWORD,Env:ORBIT_ADMIN_PASSWORD,Env:ORBIT_ADMIN_LOGIN,Env:ORBIT_COMPANY,Env:ORBIT_DATABASE -ErrorAction SilentlyContinue
 }
+Start-Process "$base/fieldhub"

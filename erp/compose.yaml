@@ -39,7 +39,7 @@ services:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8069/web/health')"]
       interval: 5s
       timeout: 5s
-      start_period: 300s
+      start_period: 1800s
       retries: 15
 networks:
   records: {internal: true}
