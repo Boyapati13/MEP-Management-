@@ -75,7 +75,7 @@ async function runLoadPerformanceBenchmark() {
     let serverLogs = '';
     const serverScript = fs.existsSync(path.join(process.cwd(), 'dist', 'server.cjs'))
       ? [path.join(process.cwd(), 'dist', 'server.cjs')]
-      : [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'server.ts'];
+      : [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'tests/legacy/server.ts'];
 
     serverProcess = spawn(
       process.execPath,

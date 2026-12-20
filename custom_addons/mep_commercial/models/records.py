@@ -13,12 +13,116 @@ class Project(models.Model):
 
 class Sale(models.Model):
     _inherit = "sale.order"
-    mep_project_id = fields.Many2one("project.project", check_company=True)
+    mep_project_id = fields.Many2one(
+        related="project_id",
+        string="FieldHub project reference",
+        readonly=False,
+        check_company=True,
+    )
 
 
 class Purchase(models.Model):
     _inherit = "purchase.order"
-    mep_project_id = fields.Many2one("project.project", check_company=True)
+    mep_project_id = fields.Many2one(
+        related="project_id",
+        string="FieldHub project reference",
+        readonly=False,
+        check_company=True,
+    )
+
+    def _prepare_picking(self):
+        values = super()._prepare_picking()
+        if self.project_id:
+            values["project_id"] = self.project_id.id
+        return values
+
+    def _approval_allowed(self):
+        self.ensure_one()
+        if not super()._approval_allowed():
+            return False
+        if not self.project_id:
+            return True
+        user = self.env.user
+        if user.has_group("mep_core.group_Admin"):
+            return True
+        company = self.company_id
+        amount = self.currency_id._convert(
+            self.amount_total, company.currency_id, company, self.date_order.date()
+        )
+        high_value = (
+            company.po_double_validation == "two_step"
+            and company.currency_id.compare_amounts(
+                amount, company.po_double_validation_amount
+            )
+            >= 0
+        )
+        return user.has_group("mep_core.group_CommercialManager") or (
+            not high_value and user.has_group("mep_core.group_ProjectManager")
+        )
+
+    @api.constrains("project_id", "company_id")
+    def _check_project(self):
+        for order in self:
+            if order.project_id:
+                order.project_id.check_access("read")
+                if order.project_id.company_id != order.company_id:
+                    raise ValidationError("Select a project in the purchasing company.")
+            order.order_line._check_boq_project()
+
+    def write(self, vals):
+        if {
+            "project_id",
+            "mep_project_id",
+            "company_id",
+            "currency_id",
+            "partner_id",
+        } & vals.keys():
+            if any(
+                order.state in ("purchase", "done") and order.project_id
+                for order in self
+            ):
+                raise ValidationError(
+                    "Cancel and resubmit to change an approved project purchase."
+                )
+        result = super().write(vals)
+        if vals.get("state") in ("purchase", "done") or "project_id" in vals:
+            self.filtered(
+                lambda po: po.project_id and po.state in ("purchase", "done")
+            )._check_approval_allowed()
+        return result
+
+
+class PurchaseLine(models.Model):
+    _inherit = "purchase.order.line"
+
+    mep_boq_id = fields.Many2one(
+        "mep.boq.item", string="BOQ item", ondelete="restrict", check_company=True
+    )
+
+    @api.constrains("order_id", "mep_boq_id")
+    def _check_boq_project(self):
+        for line in self.filtered("mep_boq_id"):
+            line.mep_boq_id.check_access("read")
+            if line.mep_boq_id.project_id != line.order_id.project_id:
+                raise ValidationError(
+                    "The BOQ item must belong to this purchase project."
+                )
+
+    @api.constrains(
+        "product_qty", "price_unit", "taxes_id", "discount", "mep_boq_id", "order_id"
+    )
+    def _recheck_approved_amount(self):
+        self.order_id.filtered(
+            lambda po: po.project_id and po.state in ("purchase", "done")
+        )._check_approval_allowed()
+
+
+class ReceiptMove(models.Model):
+    _inherit = "stock.move"
+
+    mep_boq_id = fields.Many2one(
+        related="purchase_line_id.mep_boq_id", string="BOQ item"
+    )
 
 
 QUANTITIES = (

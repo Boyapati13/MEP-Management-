@@ -40,3 +40,4 @@ __pycache__/
 .octo/
 octo-agent/config/api_keys.json
 octo-agent/config/gateway.json
+/client-build/

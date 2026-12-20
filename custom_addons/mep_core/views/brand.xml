@@ -1,7 +1,7 @@
 <odoo>
   <template id="login" inherit_id="web.login_layout">
     <xpath expr="//img[@t-attf-src]" position="replace">
-      <strong class="fs-3 text-primary">FieldHub</strong>
+      <strong class="fs-3 text-primary" t-out="request.env.company.fieldhub_brand"></strong>
     </xpath>
     <xpath expr="//div[@t-if='not disable_footer']" position="replace"/>
   </template>
@@ -10,17 +10,17 @@
       <link rel="shortcut icon" type="image/svg+xml" href="/mep_core/static/src/fieldhub.svg"/>
     </xpath>
     <xpath expr="//title" position="replace">
-      <title>FieldHub</title>
+      <title t-out="request.env.company.fieldhub_brand"></title>
     </xpath>
   </template>
   <template id="footer" inherit_id="web.brand_promotion">
     <xpath expr="//div[hasclass('o_brand_promotion')]" position="replace">
-      <span>FieldHub</span>
+      <span t-out="request.env.company.fieldhub_brand"></span>
     </xpath>
   </template>
   <template id="sidebar" inherit_id="portal.portal_record_sidebar">
     <xpath expr="//a[img[@src='/web/static/img/logo.png']]/.." position="replace">
-      <small>FieldHub</small>
+      <small t-out="request.env.company.fieldhub_brand"></small>
     </xpath>
   </template>
   <template id="portal_home" inherit_id="portal.portal_my_home">
@@ -32,7 +32,7 @@
   </template>
   <template id="register" name="FieldHub register">
     <t t-call="portal.portal_layout">
-      <h1>FieldHub · Published records</h1>
+      <h1><t t-out="request.env.company.fieldhub_brand"/> · Published records</h1>
       <article class="card p-3 mb-2" t-foreach="rows" t-as="r">
         <h3 t-out="r.name"/>
         <p t-out="r.notes"/>
@@ -59,4 +59,14 @@
     </field>
   </record>
   <menuitem id="root" name="FieldHub" sequence="1" groups="mep_core.group_member"/>
+  <record id="company_brand" model="ir.ui.view">
+    <field name="name">res.company.fieldhub.brand</field>
+    <field name="model">res.company</field>
+    <field name="inherit_id" ref="base.view_company_form"/>
+    <field name="arch" type="xml">
+      <xpath expr="//field[@name='name']" position="after">
+        <field name="fieldhub_brand" placeholder="Application name"/>
+      </xpath>
+    </field>
+  </record>
 </odoo>

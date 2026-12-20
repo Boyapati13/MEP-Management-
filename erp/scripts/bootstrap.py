@@ -26,7 +26,15 @@ env["account.chart.template"].try_loading("mt", company)
 env["product.pricelist"].search([("company_id", "in", [company.id, False])]).write(
     {"currency_id": eur.id}
 )
-admin.write({"login": login, "password": secret, "tz": "Europe/Malta", "lang": "en_US"})
+admin.write(
+    {
+        "groups_id": [(4, env.ref("mep_core.group_Admin").id)],
+        "login": login,
+        "password": secret,
+        "tz": "Europe/Malta",
+        "lang": "en_US",
+    }
+)
 if company.chart_template != "mt" or company.currency_id != eur:
     raise ValueError("Company setup failed")
 params.set_param("orbit.initialized", "1")

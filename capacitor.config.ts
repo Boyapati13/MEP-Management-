@@ -2,8 +2,8 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.mep.management',
-  appName: 'MEP Management',
-  webDir: 'dist',
+  appName: 'FieldHub ERP',
+  webDir: 'client-build',
   server: {
     androidScheme: 'https',
     cleartext: false,

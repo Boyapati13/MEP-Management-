@@ -105,7 +105,7 @@ async function run() {
   let serverLogs = '';
   const serverProc: ChildProcess = spawn(
     process.execPath,
-    [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'server.ts'],
+    [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'tests/legacy/server.ts'],
     {
       cwd: process.cwd(),
       env: {

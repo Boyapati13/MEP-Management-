@@ -75,7 +75,7 @@ async function runMigrationSuite() {
 
     assert(!fs.existsSync(freshDbPath), 'Fresh test database file does not exist prior to boot');
 
-    const freshServer = spawn(process.execPath, [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'server.ts'], {
+    const freshServer = spawn(process.execPath, [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'tests/legacy/server.ts'], {
       cwd: process.cwd(),
       env: { ...process.env, MEP_DB_PATH: freshDbPath, PORT: String(TEST_PORT), NODE_ENV: 'test' },
       stdio: 'pipe'
@@ -122,7 +122,7 @@ async function runMigrationSuite() {
     await stopServer(freshServer);
     console.log('  Testing server restart on fresh database...');
 
-    const freshServerRestart = spawn(process.execPath, [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'server.ts'], {
+    const freshServerRestart = spawn(process.execPath, [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'tests/legacy/server.ts'], {
       cwd: process.cwd(),
       env: { ...process.env, MEP_DB_PATH: freshDbPath, PORT: String(TEST_PORT), NODE_ENV: 'test' },
       stdio: 'pipe'
@@ -213,7 +213,7 @@ async function runMigrationSuite() {
     assert(fs.existsSync(upgradeDbPath), 'Legacy database seeded with pre-V1.1 schema and records');
 
     // Boot server pointing to legacy database
-    const upgradeServer = spawn(process.execPath, [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'server.ts'], {
+    const upgradeServer = spawn(process.execPath, [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'tests/legacy/server.ts'], {
       cwd: process.cwd(),
       env: { ...process.env, MEP_DB_PATH: upgradeDbPath, PORT: String(TEST_PORT), NODE_ENV: 'test' },
       stdio: 'pipe'

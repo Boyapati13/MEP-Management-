@@ -101,7 +101,7 @@ async function run() {
   const serverArtifact = process.env.MEP_TEST_SERVER_ARTIFACT;
   const serverArgs = serverArtifact
     ? [path.resolve(serverArtifact)]
-    : [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'server.ts'];
+    : [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'tests/legacy/server.ts'];
   let serverLogs = '';
   const serverProc: ChildProcess = spawn(
     process.execPath,

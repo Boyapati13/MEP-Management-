@@ -1,3 +1,29 @@
+# FieldHub ERP 2.0.0 candidate
+
+Baseline 0a73037. Release blocked. Do not publish, migrate customer data or treat the launcher as an installer.
+
+## Runtime decisions
+- Production runs Odoo 18 with PostgreSQL 16. The 1.x Node entry point fails before loading SQLite. The archived compatibility fixture is for disposable CI databases only.
+- Browser, desktop and Android open the same Odoo workspace. Android uses the external HTTPS browser so remote pages never receive a Capacitor bridge. This does not establish REST or native capability parity.
+- Project order links use native project_id with a compatibility alias. Conflicting old IDs halt migration. Standard purchase approval permissions remain mandatory. Project approval also requires CommercialManager or Admin at the configured company threshold. ProjectManager can approve below it. Configure two-step validation and assign native purchasing permissions.
+- Internal inventory transfers do not generate costs. Enable analytic costs on the consumption operation and configure the project account. Reconcile stocked purchase invoices separately until double counting has been ruled out.
+
+## Verified on isolated Linux
+- 208 modules installed on PostgreSQL 16.2. Upgrade suite passed 27 tests including order approval, warehouse receipt, internal transfer, site consumption and return.
+- XML-RPC six-table fixture replay returned the original batch. PostgreSQL custom dump restore matched all 944 table counts and the copied filestore. This run preceded the final purchasing changes.
+- Four offline migration guard tests, client build, retired entry point, TypeScript and legacy fixture build passed.
+
+## Release blockers
+- [ ] Complete mappings for inventory, employees, financial records and other populated legacy tables. Validate field-level reconciliation and recovery with a representative offline snapshot. Legacy users remain inactive until reviewed.
+- [ ] Run an actual 1.x to 2.0 order migration with both conflicting and valid links.
+- [ ] Complete material request routing, cost attribution, financial reconciliation, signatures, document storage, AI, payroll jurisdiction checks, scheduled jobs and all 11 role dashboards. Run one continuous lifecycle test.
+- [ ] Complete native Android parity and test real phones. Verify browser accessibility, white-label assets, session behavior and company isolation.
+- [ ] Assemble and sign offline runtime payload, validate PostgreSQL setup, service permissions, automatic migration, QWeb headers/footers, scheduled backup, restore and rollback on clean Windows. Scripts currently require staged dependencies.
+- [ ] Verify Docker from scratch. Review dependencies, installer licences, secrets and deployment hardening before release.
+- [ ] Retire the archived 1.x fixture and obsolete scripts only after parity. Retain historical test evidence.
+
+## Historical 1.x work below (superseded)
+
 # FieldHub 2.0 development tracker
 
 ## FieldHub 1.6.0 built-in workflows
