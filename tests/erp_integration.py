@@ -54,7 +54,6 @@ def server(users):
     env = dict(
         os.environ,
         NODE_ENV="production",
-        RAILWAY_SERVICE_ID="test",
         PORT="36339",
         MEP_DB_PATH=db,
         MEP_BOOTSTRAP_ADMIN_PASSWORD=password,

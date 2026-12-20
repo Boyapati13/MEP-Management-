@@ -417,9 +417,11 @@ docker compose up -d --build
 ```
 The application runs on port `3000` by default. Data is persisted to the `mep_data` named Docker volume.
 
-### 2. Railway / Render / Cloud Deployments
-- **Railway**: The repository includes `railway.toml`. Simply link your GitHub repository to Railway; it will automatically build using the `Dockerfile` and mount a persistent volume at `/data`.
-- **Render / Fly.io**: Create a Web Service pointing to this repository with Docker environment and attach a persistent disk mounted at `/data` with `DATABASE_PATH=/data/mep_pm.db`.
+### 2. Windows laptop and shared deployment
+
+Download the Windows launcher from [Releases](https://github.com/Boyapati13/MEP-Management-/releases/latest). By default it serves the bundled app on http://127.0.0.1:3000 and keeps SQLite in `%LOCALAPPDATA%\MEP-FieldHub`. Choose a unique password for admin. This is single-PC mode. Stop the previous server before upgrading. Keep an encrypted off-device backup and verify a restore before switching databases.
+
+For a team, host one FieldHub server with persistent storage. For the private Odoo stack follow [ERP setup](erp/README.md) instead of starting another local database. Publish only the FieldHub port through a private HTTPS reverse proxy on your team network. Keep the laptop awake and connected. Set MEP_CLOUD_URL to that HTTPS origin and launch with --cloud on Windows, or enter it in the Android app. Clear Android app storage to change servers after signing out. GitHub Pages serves downloads only. Never commit business data or credentials.
 
 ---
 

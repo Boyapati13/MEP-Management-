@@ -106,13 +106,10 @@ static class FieldHub {
             var flag=Path.Combine(dir,"local-mode");
             bool local=test||Array.IndexOf(args,"--local")>=0||Environment.GetEnvironmentVariable("MEP_LOCAL")=="1"||File.Exists(flag);
             if(!test && Array.IndexOf(args,"--cloud")>=0) local=false;
-            else if(!local && String.IsNullOrEmpty(Environment.GetEnvironmentVariable("MEP_CLOUD_URL"))) {
-                var choice=MessageBox.Show("Use your shared company server?\n\nYes   Open the hosted workspace\nNo    Use local records on this PC only\n\nLocal data does not synchronise with the hosted company.","FieldHub",MessageBoxButtons.YesNoCancel);
-                if(choice==DialogResult.Cancel)return 0;
-                local=choice==DialogResult.No;
-            }
+            string cloud=Environment.GetEnvironmentVariable("MEP_CLOUD_URL");
+            if(String.IsNullOrWhiteSpace(cloud) && Array.IndexOf(args,"--cloud")<0) local=true;
             if(!local) {
-                string cloud=Environment.GetEnvironmentVariable("MEP_CLOUD_URL")??"https://mep-server-production.up.railway.app";
+                if(String.IsNullOrWhiteSpace(cloud))throw new Exception("Set MEP_CLOUD_URL to your HTTPS company server address.");
                 var uri=new Uri(cloud);
                 if(uri.Scheme!=Uri.UriSchemeHttps || !String.IsNullOrEmpty(uri.UserInfo))throw new Exception("Use an HTTPS company server address.");
                 Open(uri.AbsoluteUri);return 0;

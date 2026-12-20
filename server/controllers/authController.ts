@@ -23,7 +23,7 @@ export function registerAuthController(app: Express): void {
   });
 
   // Health & Readiness Observability
-  const gitSha = (process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GITHUB_SHA || "live").slice(0, 7);
+  const gitSha = (process.env.GITHUB_SHA || "live").slice(0, 7);
 
   app.get("/api/health", (_req, res) => {
     res.json({
