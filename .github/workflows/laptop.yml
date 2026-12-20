@@ -43,3 +43,24 @@ jobs:
           try { & .\deploy\windows\start_local.ps1 -CheckOnly; throw 'Missing migration interlock' }
           catch { if ($_.Exception.Message -notlike 'Existing FieldHub data detected*') { throw } }
           if ($before -ne (Get-FileHash $db).Hash) { throw 'Legacy file changed' }
+  package:
+    needs: [local, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble local preview without Git history or databases
+        run: |
+          mkdir preview
+          git archive HEAD -- 'Start FieldHub.cmd' 'Laptop setup.txt' deploy/windows/start_local.ps1 .dockerignore erp custom_addons | tar -x -C preview
+          test -f preview/erp/.env.example
+          test -f preview/erp/scripts/create_db.sh
+          test -f preview/custom_addons/mep_suite/__manifest__.py
+          test -z "$(find preview -name '*.db*' -o -name '.env')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FieldHub-2.0.0-Windows-Local-Preview
+          path: preview/
+          include-hidden-files: true
+          if-no-files-found: error

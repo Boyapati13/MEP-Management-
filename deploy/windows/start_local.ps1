@@ -44,7 +44,6 @@ if (!$known) {
     if (!$company -or !$login -or $pass.Length -lt 16) { throw 'A company, login and long password are required.' }
     $cfg = [pscustomobject]@{Company=$company; Login=$login; Password=$pass; Database=(New-LocalSecret); Server=(New-LocalSecret)}
     New-Item -ItemType Directory -Force -Path $state | Out-Null
-    $cfg | Export-Clixml -LiteralPath $settings -NoClobber
 } else { $cfg = Import-Clixml -LiteralPath $settings }
 $compose = @('compose','--project-name',$project,'--env-file',"$root\erp\.env.example",'-f',"$root\erp\compose.yaml")
 try {
@@ -54,7 +53,11 @@ try {
     $env:POSTGRES_PASSWORD=[Net.NetworkCredential]::new('', $cfg.Server).Password
     $env:ORBIT_DB_PASSWORD=[Net.NetworkCredential]::new('', $cfg.Database).Password
     $env:ORBIT_ADMIN_PASSWORD=[Net.NetworkCredential]::new('', $cfg.Password).Password
-    if (!$known) { Invoke-Docker @compose build engine }
+    if (!$known) {
+        Invoke-Docker @compose build engine
+        Invoke-Docker @compose pull database
+        $cfg | Export-Clixml -LiteralPath $settings -NoClobber
+    }
     Invoke-Docker @compose up -d --no-build --wait --wait-timeout 1200
     $base = 'http://127.0.0.1:8069'
     $health = Invoke-RestMethod "$base/web/health?db_server_status=1" -TimeoutSec 10
