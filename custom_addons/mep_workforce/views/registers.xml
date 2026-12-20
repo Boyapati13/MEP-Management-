@@ -185,6 +185,9 @@
         <field name="mep_site_id" groups="mep_core.group_member"/>
         <field name="mep_latitude" groups="mep_core.group_member"/>
         <field name="mep_longitude" groups="mep_core.group_member"/>
+        <field name="mep_out_latitude" groups="mep_core.group_member"/>
+        <field name="mep_out_longitude" groups="mep_core.group_member"/>
+        <field name="mep_checkout_verified" groups="mep_core.group_member"/>
         <field name="mep_extra_hours" groups="mep_core.group_member"/>
       </field>
     </field>
