@@ -1,2 +1,1 @@
-from . import payroll
-from . import records
+from . import records, time_lock, payroll

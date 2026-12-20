@@ -1,0 +1,76 @@
+import base64
+import io
+from datetime import datetime
+import openpyxl
+from odoo import Command
+from odoo.exceptions import ValidationError, AccessError, UserError
+from odoo.tests import TransactionCase, tagged
+
+
+@tagged("post_install", "-at_install")
+class TestPayrollCost(TransactionCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        env=cls.env
+        env.user.write(dict(groups_id=[Command.link(env.ref("mep_core.group_Admin").id)]))
+        cls.worker=env["hr.employee"].create(dict(name="Installer QA",mep_hourly_rate=100,mep_employer_rate=10,mep_tds_rate=15))
+        cls.projects=env["project.project"].create([dict(name=n,company_id=env.company.id) for n in ("A","B")])
+        cls.projects.filtered(lambda p:not p.account_id)._create_analytic_account()
+        cls.sites=env["mep.site"].create([dict(project_id=p.id,name=p.name,latitude=35.9,longitude=14.5,radius=100) for p in cls.projects])
+        cls.accts=env["account.account"].create([dict(code=f"FH991{i}",name=n,account_type="liability_current" if i else "expense") for i,n in enumerate(["Wage","Statutory","Payable"])])
+        cls.journal=env["account.journal"].create(dict(name="Labour QA",type="general",code="QALAB"))
+        cls.values=dict(name="QA month",start="2025-02-01",end="2025-02-28",journal_id=cls.journal.id,wage_expense_account_id=cls.accts[0].id,tds_liability_account_id=cls.accts[1].id,employer_liability_account_id=cls.accts[1].id,salary_payable_account_id=cls.accts[2].id)
+        cls.period=env["mep.period"].create(cls.values)
+
+    def punch(self,site,day,start,end,out=True):
+        row=self.env["hr.attendance"].create(dict(employee_id=self.worker.id,check_in=datetime(2025,2,day,start),mep_site_id=site.id,mep_latitude=35.9,mep_longitude=14.5))
+        vals=dict(check_out=datetime(2025,2,day,end))
+        if out:
+            vals.update(mep_out_latitude=35.9,mep_out_longitude=14.5)
+        row.write(vals)
+        return row
+
+    def test_reconcile(self):
+        self.punch(self.sites[0],3,6,12)
+        self.punch(self.sites[1],4,7,11)
+        self.period.project_id=self.projects[0]
+        self.period.action_approve()
+        slip=self.period.payslip_ids
+        self.assertEqual((slip.gross,slip.net,slip.employer_contribution),(1000,850,100))
+        lines=self.period.move_id.line_ids
+        self.assertEqual([sum(lines.filtered(lambda l:l.account_id==a).mapped("balance")) for a in self.accts],[1100,-250,-850])
+        self.assertEqual(sorted(slip.analytic_line_ids.mapped("amount")),[-660,-440])
+        self.assertEqual(len(lines.analytic_line_ids),2)
+        report=self.env["mep.workbook"].create(dict(name="Profit",source="project_profitability",date_start=self.period.start,date_end=self.period.end,project_id=self.projects[0].id))
+        report.action_generate()
+        sheet=openpyxl.load_workbook(io.BytesIO(base64.b64decode(report.file_data))).active
+        self.assertEqual(sheet["D3"].value,-660)
+        for changes in ({},{"project_id":self.projects[1].id},{"start":"2025-02-03","end":"2025-03-01"}):
+            second=self.env["mep.period"].create(dict(self.values,**changes))
+            with self.assertRaises(ValidationError),self.env.cr.savepoint():
+                second.action_approve()
+            self.assertFalse(second.move_id)
+        self.assertEqual(len(slip.attendance_ids),2)
+
+    def test_two_point_shift_and_daily_ot(self):
+        row=self.punch(self.sites[0],3,6,11,False)
+        with self.assertRaises(ValidationError),self.env.cr.savepoint():
+            self.period.action_approve()
+        with self.assertRaises(ValidationError),self.env.cr.savepoint():
+            row.write(dict(check_out=row.check_out,mep_out_latitude=37,mep_out_longitude=14.5))
+        row.write(dict(check_out=row.check_out,mep_out_latitude=35.9,mep_out_longitude=14.5))
+        self.punch(self.sites[1],3,13,18)
+        self.period.action_approve()
+        self.assertEqual(self.period.payslip_ids.overtime_hours,2)
+        self.assertEqual(self.period.payslip_ids.gross,1100)
+        with self.assertRaises(ValidationError),self.env.cr.savepoint():
+            row.unlink()
+
+    def test_posting_rollback(self):
+        self.punch(self.sites[0],3,7,11)
+        self.period.employer_liability_account_id=False
+        with self.assertRaises(ValidationError),self.env.cr.savepoint():
+            self.period.action_approve()
+        self.assertFalse(self.period.payslip_ids)
+        self.assertFalse(self.period.move_id)

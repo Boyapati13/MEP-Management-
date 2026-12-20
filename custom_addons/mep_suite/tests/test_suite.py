@@ -128,6 +128,8 @@ class TestFieldHub(TransactionCase):
             mep_site_id=site.id,
             mep_latitude=35.9,
             mep_longitude=14.5,
+            mep_out_latitude=35.9,
+            mep_out_longitude=14.5,
             check_in=datetime(2026, 1, 1, 7),
             check_out=datetime(2026, 1, 1, 17),
         )
@@ -170,15 +172,15 @@ class TestFieldHub(TransactionCase):
                 "company_id": self.env.company.id,
             }
         )
-        period = self.make(
-            "mep.period",
+        period = self.env["mep.period"].create(dict(
+            name="Company payroll",
             locked=True,
             start="2026-01-01",
             end="2026-01-31",
             journal_id=journal.id,
             wage_expense_account_id=expense.id,
             salary_payable_account_id=payable.id,
-        )
+        ))
         self.assertEqual(row.worked_hours, 9)
         self.assertEqual(employee.mep_hourly_rate, 10)
         self.env["hr.employee"].create(
@@ -209,7 +211,7 @@ class TestFieldHub(TransactionCase):
         self.assertEqual(payslip.move_id.state, "posted")
         self.assertEqual(sum(payslip.move_id.line_ids.mapped("debit")), 595)
         self.assertEqual(sum(payslip.move_id.line_ids.mapped("credit")), 595)
-        self.assertEqual(sum(payslip.analytic_line_ids.mapped("amount")), 95)
+        self.assertEqual(sum(payslip.analytic_line_ids.mapped("amount")), -95)
         report_html, _ = self.env["ir.actions.report"]._render_qweb_html(
             "mep_workforce.report_mep_payslip", payslip.ids
         )

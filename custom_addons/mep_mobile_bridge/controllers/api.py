@@ -391,7 +391,7 @@ class Bridge(http.Controller):
             )
             if not row:
                 raise ValueError()
-            row.check_out = fields.Datetime.now()
+            row.write(dict(check_out=fields.Datetime.now(),mep_out_latitude=lat,mep_out_longitude=lon))
         return reply(
             dict(id=str(row.id), punch_in=row.check_in, punch_out=row.check_out)
         )
