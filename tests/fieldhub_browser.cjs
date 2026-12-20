@@ -4,7 +4,8 @@ const host=process.env.FIELDHUB_TEST_URL||'http://127.0.0.1:8069'
 const assert=require('node:assert/strict')
 assert.match(host,/^http:\/\/127\.0\.0\.1:\d+$/)
 async function run(){
- const browser=await chromium.launch({channel:'msedge',headless:true})
+ const browser=await chromium.launch({channel:'msedge',headless:true,
+   env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('ORBIT_')&&!k.includes('PASSWORD')))})
  try {
  const tab=await browser.newPage({viewport:{width:1366,height:840}})
  tab.setDefaultTimeout(90000)
@@ -34,6 +35,33 @@ async function run(){
  }
  await view(host+'/','restored')
  await tab.locator('#fh-app aside').waitFor()
+ if(process.argv.includes('forms')){
+   assert.equal(host,'http://127.0.0.1:8078')
+   assert.equal(process.env.ORBIT_DATABASE,'fh_ui_162')
+   const suffix=Date.now().toString()
+   for(const [key,caption] of Object.entries({projects:'project',tasks:'task',updates:'daily log',punchlist:'snag',rfis:'rfi',incidents:'safety incident'})){
+     await tab.locator('aside [data-view="'+key+'"]').click()
+     await tab.locator('main[aria-busy=false]').waitFor()
+     await tab.getByRole('button',{name:'New '+caption,exact:true}).click()
+     const title='QA '+key+' '+suffix
+     await tab.locator('form input[name=name]').fill(title)
+     if(key!=='projects')await tab.locator('form select').selectOption({label:'QA projects '+suffix})
+     const saved=tab.waitForResponse(r=>r.url().endsWith('/create/'+key))
+     await tab.getByRole('button',{name:'Save',exact:true}).click()
+     assert.equal((await saved).status(),200)
+     await tab.locator('tbody').getByText(title,{exact:true}).first().waitFor()
+     console.log('Saved via form',key)
+   }
+   await tab.getByRole('button',{name:'Theme',exact:true}).click()
+   await tab.reload()
+   await tab.locator('.shell.dark').waitFor()
+   await tab.keyboard.press('Control+k')
+   await tab.getByPlaceholder('Search workspaces and projects').fill('Schedule')
+   await tab.locator('[role=dialog]').getByRole('button',{name:'Schedule'}).click()
+   await tab.getByRole('button',{name:'Board',exact:true}).click()
+   await tab.locator('.board').getByText('QA tasks '+suffix).waitFor()
+   console.log('Theme, palette and task board passed')
+ }
  for(const item of await tab.locator('aside button[data-view]').all()){
    await item.click()
    await tab.locator('main[aria-busy=false]').waitFor()
