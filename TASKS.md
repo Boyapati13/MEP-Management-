@@ -120,3 +120,11 @@ New business modules are on hold. FieldHub provides the interface and session. T
 - [ ] Reconcile all legacy fields, stage rules, AI features and Capacitor endpoints against the TypeScript service. Test Gemini with approved credentials and device builds with MFA. Expand first-sheet markup to multipage editing.
 - [ ] Audit native screens and branding, each role/action pair, company boundaries, inherited access, private file access and concurrent period locking. Review practical payroll rules and accounting integration. ORM ir.rule is distinct from database RLS.
 - [ ] Rehearse a full-volume SQLite cutover and verified restore, including external attachments, legacy data outside the six mapped tables and reconciliation of record totals. No production data was imported. Do not switch live traffic until these checks pass.
+
+## 2026-12-20 · PR 63 recovery after 8225e2b
+
+- [x] Rebuilt missing sandbox and payroll changes on the verified PR head. Admin and CommercialManager preview as ordinary users. Outbox ACLs remain read-only. Bad recipients defer independently.
+- [x] Real local Odoo 18 cron worker processed a due preview, kept the future job pending and retried a corrected recipient across restart without duplicating an existing receipt.
+- [x] Fresh mep_suite and OCA dependency installation loaded 156 modules. All 23 focused tests passed. Bootstrap ran with Malta and EUR. Two independent accounting users raced overlapping approvals. One posted and PostgreSQL rejected the other, leaving one payslip, one journal and one analytic cost.
+- [x] Reconciled 1,000 gross, 100 employer expense, 850 net and 250 liabilities to project expenses of 660 and 440. Tested invalid and changed beneficiaries and stable download references, without making payments.
+- [ ] Verify container image and upgrade on a production-like copy, historical records, bank-specific CSV, jurisdictional payroll rules, overnight boundary handling, backup/restore, Windows and Android runtime and GitHub checks. Keep deployment and merging pending.

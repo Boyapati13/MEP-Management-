@@ -32,13 +32,11 @@ class Employee(models.Model):
     mep_monthly_allowance = fields.Monetary(
         currency_field="company_currency_id", groups="mep_core.group_Admin"
     )
-    mep_normal_ot_multiplier = fields.Float(
-        default=1.5, groups="mep_core.group_Admin"
+    mep_normal_ot_multiplier = fields.Float(default=1.5, groups="mep_core.group_Admin")
+    mep_weekend_ot_multiplier = fields.Float(default=2.0, groups="mep_core.group_Admin")
+    mep_employer_rate = fields.Float(
+        string="Employer contribution (%)", groups="mep_core.group_Admin"
     )
-    mep_weekend_ot_multiplier = fields.Float(
-        default=2.0, groups="mep_core.group_Admin"
-    )
-    mep_employer_rate = fields.Float(string="Employer contribution (%)",groups="mep_core.group_Admin")
     mep_pf_rate = fields.Float(string="PF (%)", groups="mep_core.group_Admin")
     mep_esi_rate = fields.Float(string="ESI (%)", groups="mep_core.group_Admin")
     mep_pt_rate = fields.Float(string="PT (%)", groups="mep_core.group_Admin")
@@ -46,15 +44,28 @@ class Employee(models.Model):
     mep_bank_account_id = fields.Many2one(
         "res.partner.bank", groups="mep_core.group_Admin"
     )
+
     def _payment_bank(self):
         self.ensure_one()
         return self.mep_bank_account_id or self.bank_account_id
 
     def _payment_key(self):
-        bank=self._payment_bank()
+        bank = self._payment_bank()
         if not bank:
             return False
-        return hashlib.sha256(repr((bank.id,bank.sanitized_acc_number,bank.partner_id.id,bank.bank_id.bic,bank.currency_id.id,bank.company_id.id,bank.allow_out_payment)).encode()).hexdigest()
+        return hashlib.sha256(
+            repr(
+                (
+                    bank.id,
+                    bank.sanitized_acc_number,
+                    bank.partner_id.id,
+                    bank.bank_id.bic,
+                    bank.currency_id.id,
+                    bank.company_id.id,
+                    bank.allow_out_payment,
+                )
+            ).encode()
+        ).hexdigest()
 
     company_currency_id = fields.Many2one(
         related="company_id.currency_id", readonly=True, string="Compensation Currency"
@@ -74,31 +85,61 @@ class Employee(models.Model):
     )
     def _check_payroll_profile(self):
         for employee in self:
-            rates=(employee.mep_pf_rate,employee.mep_esi_rate,employee.mep_pt_rate,employee.mep_tds_rate)
-            if (not all(math.isfinite(x) for x in (*rates,employee.mep_employer_rate,employee.mep_monthly_salary,employee.mep_hourly_rate,employee.mep_monthly_allowance,employee.mep_normal_ot_multiplier,employee.mep_weekend_ot_multiplier))
-                or sum(rates)>100 or not 0<=employee.mep_employer_rate<=100):
+            rates = (
+                employee.mep_pf_rate,
+                employee.mep_esi_rate,
+                employee.mep_pt_rate,
+                employee.mep_tds_rate,
+            )
+            if (
+                not all(
+                    math.isfinite(x)
+                    for x in (
+                        *rates,
+                        employee.mep_employer_rate,
+                        employee.mep_monthly_salary,
+                        employee.mep_hourly_rate,
+                        employee.mep_monthly_allowance,
+                        employee.mep_normal_ot_multiplier,
+                        employee.mep_weekend_ot_multiplier,
+                    )
+                )
+                or sum(rates) > 100
+                or not 0 <= employee.mep_employer_rate <= 100
+            ):
                 raise ValidationError("Invalid pay or contribution rates.")
-            if min(
-                employee.mep_hourly_rate,
-                employee.mep_monthly_salary,
-                employee.mep_monthly_allowance,
-                employee.mep_pf_rate,
-                employee.mep_esi_rate,
-                employee.mep_pt_rate,
-                employee.mep_tds_rate,
-            ) < 0:
-                raise ValidationError("Compensation and deduction rates cannot be negative.")
-            if max(
-                employee.mep_pf_rate,
-                employee.mep_esi_rate,
-                employee.mep_pt_rate,
-                employee.mep_tds_rate,
-            ) > 100:
+            if (
+                min(
+                    employee.mep_hourly_rate,
+                    employee.mep_monthly_salary,
+                    employee.mep_monthly_allowance,
+                    employee.mep_pf_rate,
+                    employee.mep_esi_rate,
+                    employee.mep_pt_rate,
+                    employee.mep_tds_rate,
+                )
+                < 0
+            ):
+                raise ValidationError(
+                    "Compensation and deduction rates cannot be negative."
+                )
+            if (
+                max(
+                    employee.mep_pf_rate,
+                    employee.mep_esi_rate,
+                    employee.mep_pt_rate,
+                    employee.mep_tds_rate,
+                )
+                > 100
+            ):
                 raise ValidationError("Statutory deduction rates cannot exceed 100%.")
-            if min(
-                employee.mep_normal_ot_multiplier,
-                employee.mep_weekend_ot_multiplier,
-            ) < 1:
+            if (
+                min(
+                    employee.mep_normal_ot_multiplier,
+                    employee.mep_weekend_ot_multiplier,
+                )
+                < 1
+            ):
                 raise ValidationError("Overtime multipliers must be at least 1.")
 
 
@@ -158,7 +199,9 @@ class Period(models.Model):
         domain="[('company_ids', 'in', company_id)]",
         string="TDS liability account",
     )
-    employer_liability_account_id=fields.Many2one("account.account",string="Employer contribution liability")
+    employer_liability_account_id = fields.Many2one(
+        "account.account", string="Employer contribution liability"
+    )
     salary_payable_account_id = fields.Many2one(
         "account.account",
         required=True,
@@ -173,7 +216,11 @@ class Period(models.Model):
     currency_id = fields.Many2one(related="company_id.currency_id", readonly=True)
 
     _sql_constraints = [
-        ("period_dates", 'CHECK (start <= "end")', "The end date must follow the start date."),
+        (
+            "period_dates",
+            'CHECK (start <= "end")',
+            "The end date must follow the start date.",
+        ),
     ]
 
     def _compute_payslip_count(self):
@@ -183,17 +230,27 @@ class Period(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         if not self.env.user.has_group("mep_core.group_Admin"):
-            raise AccessError("Only FieldHub administrators can create payroll batches.")
+            raise AccessError(
+                "Only FieldHub administrators can create payroll batches."
+            )
         return super().create(
-            [dict(values, locked=False, state="draft", move_id=False) for values in vals_list]
+            [
+                dict(values, locked=False, state="draft", move_id=False)
+                for values in vals_list
+            ]
         )
 
     def write(self, vals):
         if not self.env.user.has_group("mep_core.group_Admin"):
-            raise AccessError("Only FieldHub administrators can manage payroll batches.")
+            raise AccessError(
+                "Only FieldHub administrators can manage payroll batches."
+            )
         if {"locked", "state", "move_id"} & vals.keys():
             raise ValidationError("Approved payroll batches are immutable.")
-        if any(self.mapped("locked")) or {"bank_csv","bank_csv_filename"} & vals.keys():
+        if (
+            any(self.mapped("locked"))
+            or {"bank_csv", "bank_csv_filename"} & vals.keys()
+        ):
             raise ValidationError("Approved payroll batches are immutable.")
         return super().write(vals)
 
@@ -219,17 +276,26 @@ class Period(models.Model):
         ]
         # Select the employee cohort first, then include all their sites.
         if self.project_id:
-            cohort=self.env["hr.attendance"].sudo().search(domain+[("mep_site_id.project_id","=",self.project_id.id)]).employee_id
-            domain.append(("employee_id","in",cohort.ids))
+            cohort = (
+                self.env["hr.attendance"]
+                .sudo()
+                .search(domain + [("mep_site_id.project_id", "=", self.project_id.id)])
+                .employee_id
+            )
+            domain.append(("employee_id", "in", cohort.ids))
         rows = self.env["hr.attendance"].sudo().search(domain)
         for row in rows:
             if (
                 not row.check_out
                 or not row.mep_site_id
                 or not row.mep_checkout_verified
-                or row.mep_site_id.company_id!=self.company_id
-                or row.mep_site_id._distance(row.mep_latitude,row.mep_longitude)>row.mep_site_id.radius
-                or row.mep_site_id._distance(row.mep_out_latitude,row.mep_out_longitude)>row.mep_site_id.radius
+                or row.mep_site_id.company_id != self.company_id
+                or row.mep_site_id._distance(row.mep_latitude, row.mep_longitude)
+                > row.mep_site_id.radius
+                or row.mep_site_id._distance(
+                    row.mep_out_latitude, row.mep_out_longitude
+                )
+                > row.mep_site_id.radius
                 or row.check_in < start
                 or row.check_out > end
             ):
@@ -242,13 +308,17 @@ class Period(models.Model):
         self.ensure_one()
         start = datetime.combine(self.start, time.min)
         end = datetime.combine(self.end, time.max)
-        leaves = self.env["hr.leave"].sudo().search(
-            [
-                ("employee_id", "in", employees.ids),
-                ("state", "=", "validate"),
-                ("date_from", "<=", end),
-                ("date_to", ">=", start),
-            ]
+        leaves = (
+            self.env["hr.leave"]
+            .sudo()
+            .search(
+                [
+                    ("employee_id", "in", employees.ids),
+                    ("state", "=", "validate"),
+                    ("date_from", "<=", end),
+                    ("date_to", ">=", start),
+                ]
+            )
         )
         if any(leave.date_from < start or leave.date_to > end for leave in leaves):
             raise ValidationError(
@@ -259,31 +329,55 @@ class Period(models.Model):
     def _make_payslip(self, employee, attendance, leaves):
         currency = self.company_id.currency_id
         worked = sum(attendance.mapped("worked_hours"))
-        daily=defaultdict(float)
-        normal_overtime=premium_overtime=0.0
-        calendar=employee.resource_calendar_id
+        daily = defaultdict(float)
+        normal_overtime = premium_overtime = 0.0
+        calendar = employee.resource_calendar_id
         for row in attendance.sorted("check_in"):
-            if any(l.date_from<row.check_out and l.date_to>row.check_in for l in leaves):
+            if any(
+                l.date_from < row.check_out and l.date_to > row.check_in for l in leaves
+            ):
                 raise ValidationError("Approved leave overlaps worked time.")
-            cursor=row.check_in
-            while cursor<row.check_out:
-                stop=min(row.check_out,datetime.combine(cursor.date()+relativedelta(days=1),time.min))
-                hours=row._get_worked_hours_in_range(cursor,stop)
-                holiday=cursor.weekday()>=5 or self.env["resource.calendar.leaves"].sudo().search_count([
-                    ("resource_id","=",False),("company_id","in",[False,self.company_id.id]),("calendar_id","in",[False,calendar.id]),
-                    ("time_type","=","leave"),("date_from","<",stop),("date_to",">",cursor)],limit=1)
+            cursor = row.check_in
+            while cursor < row.check_out:
+                stop = min(
+                    row.check_out,
+                    datetime.combine(cursor.date() + relativedelta(days=1), time.min),
+                )
+                hours = row._get_worked_hours_in_range(cursor, stop)
+                holiday = cursor.weekday() >= 5 or self.env[
+                    "resource.calendar.leaves"
+                ].sudo().search_count(
+                    [
+                        ("resource_id", "=", False),
+                        ("company_id", "in", [False, self.company_id.id]),
+                        ("calendar_id", "in", [False, calendar.id]),
+                        ("time_type", "=", "leave"),
+                        ("date_from", "<", stop),
+                        ("date_to", ">", cursor),
+                    ],
+                    limit=1,
+                )
                 if holiday:
-                    premium_overtime+=hours
+                    premium_overtime += hours
                 else:
-                    normal_overtime+=max(0,hours-max(0,8-daily[cursor.date()]))
-                    daily[cursor.date()]+=hours
-                cursor=stop
-        overtime=normal_overtime+premium_overtime
-        paid_leave_hours=sum(l.number_of_hours for l in leaves if not l.holiday_status_id.unpaid)
-        unpaid_hours=sum(l.number_of_hours for l in leaves if l.holiday_status_id.unpaid)
-        if employee.mep_pay_structure=="monthly" or employee.mep_monthly_allowance:
-            if self.start.day!=1 or self.start+relativedelta(months=1,days=-1)!=self.end:
-                raise ValidationError("Monthly compensation requires a full calendar month.")
+                    normal_overtime += max(0, hours - max(0, 8 - daily[cursor.date()]))
+                    daily[cursor.date()] += hours
+                cursor = stop
+        overtime = normal_overtime + premium_overtime
+        paid_leave_hours = sum(
+            l.number_of_hours for l in leaves if not l.holiday_status_id.unpaid
+        )
+        unpaid_hours = sum(
+            l.number_of_hours for l in leaves if l.holiday_status_id.unpaid
+        )
+        if employee.mep_pay_structure == "monthly" or employee.mep_monthly_allowance:
+            if (
+                self.start.day != 1
+                or self.start + relativedelta(months=1, days=-1) != self.end
+            ):
+                raise ValidationError(
+                    "Monthly compensation requires a full calendar month."
+                )
         allowance = employee.mep_monthly_allowance
         if employee.mep_pay_structure == "hourly":
             regular_hours = max(worked - overtime, 0) + paid_leave_hours
@@ -296,21 +390,30 @@ class Period(models.Model):
             )
         else:
             base_pay = employee.mep_monthly_salary
-            standard_hours=calendar.get_work_hours_count(datetime.combine(self.start,time.min),datetime.combine(self.end+relativedelta(days=1),time.min)) if calendar else 0
-            if standard_hours<=0 or unpaid_hours>standard_hours:
-                raise ValidationError("Check scheduled hours and approved unpaid leave.")
+            standard_hours = (
+                calendar.get_work_hours_count(
+                    datetime.combine(self.start, time.min),
+                    datetime.combine(self.end + relativedelta(days=1), time.min),
+                )
+                if calendar
+                else 0
+            )
+            if standard_hours <= 0 or unpaid_hours > standard_hours:
+                raise ValidationError(
+                    "Check scheduled hours and approved unpaid leave."
+                )
             hourly_rate = employee.mep_monthly_salary / standard_hours
-            base_pay-=unpaid_hours*hourly_rate
+            base_pay -= unpaid_hours * hourly_rate
             overtime_pay = (
-                normal_overtime
-                * hourly_rate
-                * employee.mep_normal_ot_multiplier
-                + premium_overtime
-                * hourly_rate
-                * employee.mep_weekend_ot_multiplier
+                normal_overtime * hourly_rate * employee.mep_normal_ot_multiplier
+                + premium_overtime * hourly_rate * employee.mep_weekend_ot_multiplier
             )
 
-        gross = currency.round(currency.round(base_pay) + currency.round(overtime_pay) + currency.round(allowance))
+        gross = currency.round(
+            currency.round(base_pay)
+            + currency.round(overtime_pay)
+            + currency.round(allowance)
+        )
         pf = currency.round(gross * employee.mep_pf_rate / 100)
         esi = currency.round(gross * employee.mep_esi_rate / 100)
         pt = currency.round(gross * employee.mep_pt_rate / 100)
@@ -319,7 +422,9 @@ class Period(models.Model):
             "name": f"{employee.name} - {self.name}",
             "period_id": self.id,
             "bank_snapshot": employee._payment_key(),
-            "employer_contribution":currency.round(gross*employee.mep_employer_rate/100),
+            "employer_contribution": currency.round(
+                gross * employee.mep_employer_rate / 100
+            ),
             "employee_id": employee.id,
             "attendance_ids": [Command.set(attendance.ids)],
             "leave_ids": [Command.set(leaves.ids)],
@@ -337,38 +442,62 @@ class Period(models.Model):
             "net": currency.round(gross - pf - esi - pt - tds),
         }
 
-    def _wage_lines(self,slip):
+    def _wage_lines(self, slip):
         # Split rounded cumulative totals, so the final cent is assigned once.
-        cost=slip.gross+slip.employer_contribution
-        hours=defaultdict(float)
+        cost = slip.gross + slip.employer_contribution
+        hours = defaultdict(float)
         for row in slip.attendance_ids:
-            hours[row.mep_site_id.project_id]+=row.worked_hours
-        total=sum(hours.values())
+            hours[row.mep_site_id.project_id] += row.worked_hours
+        total = sum(hours.values())
         if not total:
             # Leave-only or unassigned staff remain company overhead.
             if cost:
-                yield Command.create(dict(name=f"Wages / overhead / {slip.id}",account_id=self.wage_expense_account_id.id,debit=cost))
+                yield Command.create(
+                    dict(
+                        name=f"Wages / overhead / {slip.id}",
+                        account_id=self.wage_expense_account_id.id,
+                        debit=cost,
+                    )
+                )
             return
-        assigned=cumulative=0
-        for project,h in sorted(hours.items(),key=lambda item:item[0].id):
-            account=project.account_id
-            if not account.active or account.company_id and account.company_id!=self.company_id:
-                raise ValidationError("Missing or incompatible project analytic account.")
-            cumulative+=h
-            target=self.currency_id.round(cost*cumulative/total)
-            debit=self.currency_id.round(target-assigned)
-            assigned=target
+        assigned = cumulative = 0
+        for project, h in sorted(hours.items(), key=lambda item: item[0].id):
+            account = project.account_id
+            if (
+                not account.active
+                or account.company_id
+                and account.company_id != self.company_id
+            ):
+                raise ValidationError(
+                    "Missing or incompatible project analytic account."
+                )
+            cumulative += h
+            target = self.currency_id.round(cost * cumulative / total)
+            debit = self.currency_id.round(target - assigned)
+            assigned = target
             if debit:
-                yield Command.create(dict(name=f"Wages / {project.name} / {slip.id}",account_id=self.wage_expense_account_id.id,debit=debit,analytic_distribution={str(account.id):100.0},mep_payroll_slip_id=slip.id))
+                yield Command.create(
+                    dict(
+                        name=f"Wages / {project.name} / {slip.id}",
+                        account_id=self.wage_expense_account_id.id,
+                        debit=debit,
+                        analytic_distribution={str(account.id): 100.0},
+                        mep_payroll_slip_id=slip.id,
+                    )
+                )
 
-    def _post_payroll_move(self,payslips):
+    def _post_payroll_move(self, payslips):
         self.ensure_one()
-        currency=self.company_id.currency_id
-        lines=[line for slip in payslips for line in self._wage_lines(slip)]
+        currency = self.company_id.currency_id
+        lines = [line for slip in payslips for line in self._wage_lines(slip)]
         if not lines:
             raise ValidationError("Cannot post a zero-value payroll batch.")
         deduction_accounts = (
-            ("employer_contribution",self.employer_liability_account_id,"Employer contribution"),
+            (
+                "employer_contribution",
+                self.employer_liability_account_id,
+                "Employer contribution",
+            ),
             ("pf_deduction", self.pf_liability_account_id, "PF liability"),
             ("esi_deduction", self.esi_liability_account_id, "ESI liability"),
             ("pt_deduction", self.pt_liability_account_id, "PT liability"),
@@ -402,24 +531,23 @@ class Period(models.Model):
                     }
                 )
             )
-        move = (
-            self.env["account.move"]
-            .create(
-                {
-                    "move_type": "entry",
-                    "company_id": self.company_id.id,
-                    "journal_id": self.journal_id.id,
-                    "date": self.end,
-                    "ref": f"Payroll {self.name}",
-                    "line_ids": lines,
-                }
-            )
+        move = self.env["account.move"].create(
+            {
+                "move_type": "entry",
+                "company_id": self.company_id.id,
+                "journal_id": self.journal_id.id,
+                "date": self.end,
+                "ref": f"Payroll {self.name}",
+                "line_ids": lines,
+            }
         )
         move.action_post()
-        if move.state!="posted" or move.date!=self.end:
+        if move.state != "posted" or move.date != self.end:
             raise ValidationError("Check the accounting lock date and posting status.")
         for line in move.line_ids.filtered("mep_payroll_slip_id"):
-            if len(line.analytic_line_ids)!=1 or not currency.is_zero(line.debit+line.analytic_line_ids.amount):
+            if len(line.analytic_line_ids) != 1 or not currency.is_zero(
+                line.debit + line.analytic_line_ids.amount
+            ):
                 raise ValidationError("Project cost failed to reconcile.")
         return move
 
@@ -427,11 +555,18 @@ class Period(models.Model):
         self.ensure_one()
         self._ensure_payroll_manager()
         self.check_access("write")
-        if not self.env.su and not any(self.env.user.has_group(g) for g in ("account.group_account_user","account.group_account_manager")):
+        if not self.env.su and not any(
+            self.env.user.has_group(g)
+            for g in ("account.group_account_user", "account.group_account_manager")
+        ):
             raise AccessError("Accounting posting rights required.")
-        if self.company_id!=self.env.company or self.journal_id.company_id!=self.company_id or self.journal_id.type!="general":
+        if (
+            self.company_id != self.env.company
+            or self.journal_id.company_id != self.company_id
+            or self.journal_id.type != "general"
+        ):
             raise ValidationError("Use the active company's general journal.")
-        if self.end>=fields.Date.today():
+        if self.end >= fields.Date.today():
             raise ValidationError("Only completed periods can be posted.")
         if self.locked or self.state != "draft":
             raise ValidationError("This payroll batch has already been approved.")
@@ -439,30 +574,47 @@ class Period(models.Model):
             f"SELECT id FROM {self._table} WHERE id = %s FOR UPDATE", [self.id]
         )
         attendance = self._period_attendance()
-        employees = self.env["hr.employee"].sudo().search(
-            [
-                ("company_id", "=", self.company_id.id),
-                ("active", "=", True),
-                "|",
-                ("mep_monthly_salary", ">", 0),
-                ("mep_hourly_rate", ">", 0),
-            ]
+        employees = (
+            self.env["hr.employee"]
+            .sudo()
+            .search(
+                [
+                    ("company_id", "=", self.company_id.id),
+                    ("active", "=", True),
+                    "|",
+                    ("mep_monthly_salary", ">", 0),
+                    ("mep_hourly_rate", ">", 0),
+                ]
+            )
         )
         if self.project_id:
-            employees=employees & attendance.employee_id
+            employees = employees & attendance.employee_id
         serialize(employees)
         leaves = self._period_leaves(employees)
         eligible = employees.filtered(
-            lambda employee: employee.mep_pay_structure == "monthly"
-            or employee in attendance.employee_id
-            or employee in leaves.employee_id
+            lambda employee: (
+                employee.mep_pay_structure == "monthly"
+                or employee in attendance.employee_id
+                or employee in leaves.employee_id
+            )
         )
         if not eligible:
-            raise ValidationError("No compensated employees have attendance or paid leave.")
+            raise ValidationError(
+                "No compensated employees have attendance or paid leave."
+            )
 
         slips = self.env["mep.payslip"].sudo()
-        if slips.search_count([("company_id","=",self.company_id.id),("employee_id","in",eligible.ids),("period_id.start","<=",self.end),("period_id.end",">=",self.start)]):
-            raise ValidationError("An employee already has payroll covering these dates.")
+        if slips.search_count(
+            [
+                ("company_id", "=", self.company_id.id),
+                ("employee_id", "in", eligible.ids),
+                ("period_id.start", "<=", self.end),
+                ("period_id.end", ">=", self.start),
+            ]
+        ):
+            raise ValidationError(
+                "An employee already has payroll covering these dates."
+            )
         for employee in eligible:
             employee_attendance = attendance.filtered(
                 lambda row: row.employee_id == employee
@@ -475,9 +627,7 @@ class Period(models.Model):
             slips |= payslip
 
         move = self._post_payroll_move(slips)
-        return super().write(
-            {"locked": True, "state": "approved", "move_id": move.id}
-        )
+        return super().write({"locked": True, "state": "approved", "move_id": move.id})
 
     def action_lock(self):
         return self.action_approve()
@@ -495,45 +645,102 @@ class Period(models.Model):
 
     def action_export_bank_csv(self):
         self._bank_csv()
-        return dict(type="ir.actions.act_url",url=f"/fieldhub/payroll/{self.id}/download",target="download")
+        return dict(
+            type="ir.actions.act_url",
+            url=f"/fieldhub/payroll/{self.id}/download",
+            target="download",
+        )
 
     def _bank_csv(self):
         self.ensure_one()
         self._ensure_payroll_manager()
         self.check_access("read")
-        if not self.env.su and not any(self.env.user.has_group(g) for g in ("account.group_account_user","account.group_account_manager")):
-            raise AccessError("Accounting rights required to download payment instructions.")
-        if (self.company_id!=self.env.company or self.state!="approved" or not self.locked or self.move_id.state!="posted"
-            or self.move_id.reversal_move_ids.filtered(lambda m:m.state=="posted")):
-            raise UserError("Select an approved payroll with a posted, unreversed journal.")
-        buffer=io.StringIO(newline="")
-        writer=csv.writer(buffer)
-        writer.writerow(["employee","account_holder","account_number","currency","amount","bic","reference"])
-        invalid=[]
-        total=0.
+        if not self.env.su and not any(
+            self.env.user.has_group(g)
+            for g in ("account.group_account_user", "account.group_account_manager")
+        ):
+            raise AccessError(
+                "Accounting rights required to download payment instructions."
+            )
+        if (
+            self.company_id != self.env.company
+            or self.state != "approved"
+            or not self.locked
+            or self.move_id.state != "posted"
+            or self.move_id.reversal_move_ids.filtered(lambda m: m.state == "posted")
+        ):
+            raise UserError(
+                "Select an approved payroll with a posted, unreversed journal."
+            )
+        buffer = io.StringIO(newline="")
+        writer = csv.writer(buffer)
+        writer.writerow(
+            [
+                "employee",
+                "account_holder",
+                "account_number",
+                "currency",
+                "amount",
+                "bic",
+                "reference",
+            ]
+        )
+        invalid = []
+        total = 0.0
         for slip in self.payslip_ids.sorted("id"):
-            employee=slip.employee_id.sudo()
-            bank=employee._payment_bank()
+            employee = slip.employee_id.sudo()
+            bank = employee._payment_bank()
             try:
-                if not bank or not bank.active or not bank.allow_out_payment or bank.partner_id!=employee.work_contact_id or (bank.company_id and bank.company_id!=self.company_id) or (bank.currency_id and bank.currency_id!=self.currency_id) or slip.bank_snapshot!=employee._payment_key() or slip.net<=0:
+                if (
+                    not bank
+                    or not bank.active
+                    or not bank.allow_out_payment
+                    or bank.partner_id != employee.work_contact_id
+                    or (bank.company_id and bank.company_id != self.company_id)
+                    or (bank.currency_id and bank.currency_id != self.currency_id)
+                    or slip.bank_snapshot != employee._payment_key()
+                    or slip.net <= 0
+                ):
                     raise ValidationError("Review beneficiary")
                 validate_iban(bank.sanitized_acc_number)
-                bic=bank.bank_id.bic or ""
-                if bic and not re.fullmatch(r"[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?",bic):
+                bic = bank.bank_id.bic or ""
+                if bic and not re.fullmatch(r"[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?", bic):
                     raise ValidationError("Check bank identifier")
-                names=[employee.name,bank.partner_id.name or employee.name]
-                if any(n.strip().startswith(("=","+","-","@")) or any(ord(c)<32 for c in n) for n in names):
+                names = [employee.name, bank.partner_id.name or employee.name]
+                if any(
+                    n.strip().startswith(("=", "+", "-", "@"))
+                    or any(ord(c) < 32 for c in n)
+                    for n in names
+                ):
                     raise ValidationError("Invalid payment text")
             except ValidationError:
                 invalid.append(employee.name)
                 continue
-            total+=slip.net
-            writer.writerow(names+[bank.sanitized_acc_number,self.currency_id.name,f"{slip.net:.{self.currency_id.decimal_places}f}",bic,f"PAY-{self.id}-{slip.id}"])
+            total += slip.net
+            writer.writerow(
+                names
+                + [
+                    bank.sanitized_acc_number,
+                    self.currency_id.name,
+                    f"{slip.net:.{self.currency_id.decimal_places}f}",
+                    bic,
+                    f"PAY-{self.id}-{slip.id}",
+                ]
+            )
         if invalid:
-            raise UserError("Review trusted IBAN, ownership, approval and payment amount for "+", ".join(invalid))
-        payable=sum(self.move_id.line_ids.filtered(lambda l:l.account_id==self.salary_payable_account_id).mapped("credit"))
-        if not total or not self.currency_id.is_zero(total-payable):
-            raise UserError("Payment total does not reconcile to the salary payable account.")
+            raise UserError(
+                "Review trusted IBAN, ownership, approval and payment amount for "
+                + ", ".join(invalid)
+            )
+        payable = sum(
+            self.move_id.line_ids.filtered(
+                lambda l: l.account_id == self.salary_payable_account_id
+            ).mapped("credit")
+        )
+        if not total or not self.currency_id.is_zero(total - payable):
+            raise UserError(
+                "Payment total does not reconcile to the salary payable account."
+            )
         return buffer.getvalue().encode("utf-8")
 
 
@@ -552,29 +759,33 @@ class Payslip(models.Model):
     company_id = fields.Many2one(
         related="period_id.company_id", store=True, readonly=True, index=True
     )
-    currency_id = fields.Many2one(
-        related="company_id.currency_id", readonly=True
-    )
+    currency_id = fields.Many2one(related="company_id.currency_id", readonly=True)
     attendance_ids = fields.Many2many("hr.attendance", readonly=True)
     leave_ids = fields.Many2many("hr.leave", readonly=True)
-    bank_snapshot=fields.Char(groups="mep_core.group_Admin",readonly=True,copy=False)
-    employer_contribution=fields.Monetary(readonly=True)
-    date_start=fields.Date(related="period_id.start",store=True)
-    date_stop=fields.Date(related="period_id.end",store=True)
+    bank_snapshot = fields.Char(
+        groups="mep_core.group_Admin", readonly=True, copy=False
+    )
+    employer_contribution = fields.Monetary(readonly=True)
+    date_start = fields.Date(related="period_id.start", store=True)
+    date_stop = fields.Date(related="period_id.end", store=True)
 
     def init(self):
         # Backfill existing rows before installing a concurrent-safe constraint.
-        cr=self.env.cr
+        cr = self.env.cr
         cr.execute("""UPDATE mep_payslip s SET date_start=p.start,date_stop=p."end"
                       FROM mep_period p WHERE p.id=s.period_id AND (s.date_start IS NULL OR s.date_stop IS NULL)""")
-        cr.execute("""SELECT 1 FROM pg_constraint WHERE conrelid='mep_payslip'::regclass AND conname='mep_payroll_no_overlap'""")
+        cr.execute(
+            """SELECT 1 FROM pg_constraint WHERE conrelid='mep_payslip'::regclass AND conname='mep_payroll_no_overlap'"""
+        )
         if not cr.fetchone():
             cr.execute("""SELECT a.id,b.id FROM mep_payslip a JOIN mep_payslip b ON
                 a.id<b.id AND a.employee_id=b.employee_id AND a.company_id=b.company_id
                 AND a.date_start<=b.date_stop AND b.date_start<=a.date_stop LIMIT 1""")
-            pair=cr.fetchone()
+            pair = cr.fetchone()
             if pair:
-                raise ValidationError(f"Existing overlapping payslips {pair}. Reconcile before upgrading.")
+                raise ValidationError(
+                    f"Existing overlapping payslips {pair}. Reconcile before upgrading."
+                )
             cr.execute("""ALTER TABLE mep_payslip ADD CONSTRAINT mep_payroll_no_overlap
                 EXCLUDE USING gist (int8range(employee_id::bigint,employee_id::bigint,'[]') WITH &&,
                 int8range(company_id::bigint,company_id::bigint,'[]') WITH &&,
@@ -632,13 +843,20 @@ class AnalyticLine(models.Model):
         "mep.payslip", readonly=True, ondelete="restrict", index=True
     )
 
+
 class WageLine(models.Model):
-    _inherit="account.move.line"
+    _inherit = "account.move.line"
 
-    mep_payroll_slip_id=fields.Many2one("mep.payslip",readonly=True,copy=False,ondelete="restrict")
+    mep_payroll_slip_id = fields.Many2one(
+        "mep.payslip", readonly=True, copy=False, ondelete="restrict"
+    )
 
-    def _prepare_analytic_distribution_line(self,distribution,account_ids,distribution_on_each_plan):
-        values=super()._prepare_analytic_distribution_line(distribution,account_ids,distribution_on_each_plan)
+    def _prepare_analytic_distribution_line(
+        self, distribution, account_ids, distribution_on_each_plan
+    ):
+        values = super()._prepare_analytic_distribution_line(
+            distribution, account_ids, distribution_on_each_plan
+        )
         if self.mep_payroll_slip_id:
-            values["mep_payslip_id"]=self.mep_payroll_slip_id.id
+            values["mep_payslip_id"] = self.mep_payroll_slip_id.id
         return values

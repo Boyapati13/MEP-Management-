@@ -61,3 +61,15 @@ Run the install command above against a fresh database with --test-tags /mep_sui
 ## Notices
 
 Addon manifests declare LGPL-3. See licenses for upstream notices. The local PDF.js scripts come from public/vendor/pdfjs under Apache-2.0. jsPDF 4.2.1 comes from public/vendor/jspdf with its MIT notice and bundled notices retained inline. Engineering data is derived from the repository's mep_brain.ts. Preserve the upstream copyright and licence notices when redistributing. No Enterprise code is included.
+
+## Payroll and campaign release checks
+
+Back up PostgreSQL and the matching filestore together. Rehearse upgrades on a copy. Install the Odoo 18 dependencies, including base_iban, then upgrade mep_workforce, mep_mobile_bridge, mep_business_apps and mep_suite together. Before upgrading, reconcile any overlapping historical payslips. Installation stops on overlap and never deletes posted records. Check the owning company of legacy campaign records before enabling scheduled jobs.
+
+Use FieldHub Admin plus accounting posting permissions for payroll approval. Period dates and daily cutoffs are UTC. Each closed site shift needs stored entry and exit coordinates. Historical shifts without exit evidence require manual review. A project filter selects employees working there and includes their other sites in the same period. Run company-wide batches to include salaried employees without project hours. These costs remain company overhead. Monthly pay and allowances require full calendar months. Resolve leave and shifts crossing boundaries before approval. Validate the configured employer percentage, employee deductions, leave and overtime policy locally before use.
+
+The journal posts the wage and employer expense and creates project analytics from those same debit lines. Allocate by worked hours with currency rounding. Bank downloads require an approved, unreversed posting and the same trusted employee IBAN captured at approval. Set the bank before approval. Historical statements without a snapshot require independent finance review. No funds are transferred. Validate the CSV layout with the bank before uploading.
+
+Campaign previews remain offline. The Docker default is one cron worker. FIELDHUB_CRON_THREADS accepts 1 through 8. The worker runs due previews as their creator and defers invalid recipients for 5 to 60 minutes. Correct the contact or cancel the prepared campaign. Check scheduled actions after restart.
+
+Run Odoo tests with --test-tags /mep_business_apps,/mep_suite and install odoo-test-helper for OCA test imports. Use only a fresh disposable database named fh_test_* for the following integration checks. Set FIELDHUB_TEST_DISPOSABLE=1. Feed tests/odoo18/payroll_race.py to odoo-bin shell once to race two approvers. For tests/odoo18/scheduler.py keep SCHEDULER_RUN fixed to a unique run ID. Run the shell fixture with SCHEDULER_STAGE=seed, start Odoo with one cron worker and wait for the scheduled campaign job to complete. Stop Odoo, run the fixture with SCHEDULER_STAGE=restart, start Odoo again, wait for the second job and run SCHEDULER_STAGE=verify. These fixtures commit synthetic records.
