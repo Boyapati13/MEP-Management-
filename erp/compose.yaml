@@ -17,11 +17,14 @@ services:
       timeout: 4s
       retries: 20
   engine:
-    build: .
+    build:
+      context: ..
+      dockerfile: erp/Dockerfile
     depends_on:
       database: {condition: service_healthy}
     environment:
       PGHOST: database
+      FIELDHUB_CRON_THREADS: ${FIELDHUB_CRON_THREADS:-1}
       PGUSER: orbit_app
       PGDATABASE: ${ORBIT_DATABASE}
       PGPORT: "5432"

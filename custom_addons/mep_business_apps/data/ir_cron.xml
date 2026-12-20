@@ -1,0 +1,12 @@
+<odoo>
+  <record id="cron_scheduled_campaigns" model="ir.cron">
+    <field name="name">FieldHub: process scheduled campaigns</field>
+    <field name="model_id" ref="model_mep_campaign"/>
+    <field name="state">code</field>
+    <field name="code">model._cron_campaigns()</field>
+    <field name="user_id" ref="base.user_root"/>
+    <field name="interval_number">5</field>
+    <field name="interval_type">minutes</field>
+    <field name="active">True</field>
+  </record>
+</odoo>

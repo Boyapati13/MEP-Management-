@@ -321,9 +321,9 @@ export function Postings({ refresh }: { refresh: () => Promise<void> }) {
         <form key="pay" onSubmit={submit} onChange={() => review(undefined)}>
           <h2>Monthly payroll · EUR</h2>
           <p>
-            Enter verified withholding and contributions from Talexio. This
-            records the liability only. It does not file returns or pay
-            employees.
+            Enter reviewed deductions and contributions from the FieldHub
+            employee profile. This records the liability only. It does not file
+            returns or pay employees.
           </p>
           <input
             type="hidden"

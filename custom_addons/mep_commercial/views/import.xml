@@ -1,0 +1,46 @@
+<odoo>
+  <record id="import_form" model="ir.ui.view">
+    <field name="name">mep.boq.import</field>
+    <field name="model">mep.boq.import</field>
+    <field name="arch" type="xml">
+      <form>
+        <group>
+          <field name="project_id"/>
+          <field name="filename" invisible="1"/>
+          <field name="upload" filename="filename"/>
+        </group>
+        <footer>
+          <button name="action_load" type="object" string="Import" class="btn-primary"/>
+          <button special="cancel" string="Cancel"/>
+        </footer>
+      </form>
+    </field>
+  </record>
+  <record id="import_action" model="ir.actions.act_window">
+    <field name="name">Import BOQ</field>
+    <field name="res_model">mep.boq.import</field>
+    <field name="view_mode">form</field>
+    <field name="target">new</field>
+  </record>
+  <menuitem id="import_menu" parent="mep_core.root" action="import_action" groups="mep_core.group_Admin,mep_core.group_ProjectManager,mep_core.group_CommercialManager"/>
+  <record id="sale_project" model="ir.ui.view">
+    <field name="name">sale.fieldhub</field>
+    <field name="model">sale.order</field>
+    <field name="inherit_id" ref="sale.view_order_form"/>
+    <field name="arch" type="xml">
+      <field name="partner_id" position="after">
+        <field name="mep_project_id"/>
+      </field>
+    </field>
+  </record>
+  <record id="purchase_project" model="ir.ui.view">
+    <field name="name">purchase.fieldhub</field>
+    <field name="model">purchase.order</field>
+    <field name="inherit_id" ref="purchase.purchase_order_form"/>
+    <field name="arch" type="xml">
+      <field name="partner_id" position="after">
+        <field name="mep_project_id"/>
+      </field>
+    </field>
+  </record>
+</odoo>

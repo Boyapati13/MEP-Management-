@@ -12,6 +12,15 @@ coverage/
 *.db-wal
 *.db-shm
 
+# Local Odoo deployment and customer data
+/runtime/
+/oca_addons/
+/filestore/
+/custom_addons/**/__pycache__/
+.env
+.env.*
+!.env.example
+
 # Mobile build artifacts
 .gradle/
 android/.gradle/

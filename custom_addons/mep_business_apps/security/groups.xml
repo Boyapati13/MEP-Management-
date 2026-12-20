@@ -1,0 +1,7 @@
+<odoo>
+  <record id="group_hr_manager" model="res.groups">
+    <field name="name">FieldHub HR manager</field>
+    <field name="category_id" ref="mep_core.category"/>
+    <field name="implied_ids" eval="[(4, ref('hr.group_hr_user')), (4, ref('mep_core.group_member'))]"/>
+  </record>
+</odoo>

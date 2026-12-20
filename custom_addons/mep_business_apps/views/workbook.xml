@@ -1,0 +1,50 @@
+<odoo>
+  <record id="workbook_list" model="ir.ui.view">
+    <field name="name">mep.workbook.list</field>
+    <field name="model">mep.workbook</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="source"/>
+        <field name="project_id"/>
+        <field name="date_start"/>
+        <field name="date_end"/>
+        <field name="generated_at"/>
+      </list>
+    </field>
+  </record>
+  <record id="workbook_form" model="ir.ui.view">
+    <field name="name">mep.workbook.form</field>
+    <field name="model">mep.workbook</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_generate" string="Generate XLSX" type="object" class="btn-primary"/>
+          <field name="generated_at" readonly="1"/>
+        </header>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="source"/>
+            <field name="company_id"/>
+            <field name="project_id" invisible="source != 'project_profitability'"/>
+            <field name="date_start"/>
+            <field name="date_end"/>
+            <field name="file_name" readonly="1"/>
+            <field name="file_data" filename="file_name" readonly="1" invisible="not file_data"/>
+          </group>
+          <div class="alert alert-info" role="alert">
+            Generated XLSX reports use the current user's access rights and include filters and formula totals where applicable.
+          </div>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="workbook_action" model="ir.actions.act_window">
+    <field name="name">Spreadsheet reports</field>
+    <field name="res_model">mep.workbook</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <menuitem id="workbook_root" name="Spreadsheets" parent="mep_core.root" sequence="70" groups="mep_core.group_Admin"/>
+  <menuitem id="workbook_menu" name="Report builder" parent="workbook_root" action="workbook_action" sequence="10"/>
+</odoo>

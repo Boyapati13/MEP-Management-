@@ -1,0 +1,73 @@
+<odoo>
+  <record id="action_report_mep_payslip" model="ir.actions.report">
+    <field name="name">FieldHub Payslip</field>
+    <field name="model">mep.payslip</field>
+    <field name="report_type">qweb-pdf</field>
+    <field name="report_name">mep_workforce.report_mep_payslip</field>
+    <field name="report_file">mep_workforce.report_mep_payslip</field>
+    <field name="print_report_name">'Payslip - %s' % (object.employee_id.name)</field>
+    <field name="binding_model_id" ref="model_mep_payslip"/>
+    <field name="binding_type">report</field>
+  </record>
+  <template id="report_mep_payslip">
+    <t t-call="web.html_container">
+      <t t-foreach="docs" t-as="doc">
+        <t t-call="web.external_layout">
+          <div class="page">
+            <h2>Employee Payslip</h2>
+            <div class="row mb-3">
+              <div class="col-6">
+                <strong>Employee:</strong>
+                <span t-field="doc.employee_id.name"/>
+                <br/>
+                <strong>Company:</strong>
+                <span t-field="doc.company_id.name"/>
+              </div>
+              <div class="col-6">
+                <strong>Payroll Batch:</strong>
+                <span t-field="doc.period_id.name"/>
+                <br/>
+                <strong>Period:</strong>
+                <span t-field="doc.period_id.start"/>
+                <span> – </span>
+                <span t-field="doc.period_id.end"/>
+                <br/>
+                <strong>Project:</strong>
+                <span t-if="doc.period_id.project_id" t-field="doc.period_id.project_id.name"/>
+                <span t-else="">All company sites</span>
+              </div>
+            </div>
+            <table class="table table-sm">
+              <thead>
+                <tr><th>Description</th><th class="text-end">Amount</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Base pay</td><td class="text-end"><span t-field="doc.base_pay"/></td></tr>
+                <tr><td>Overtime pay</td><td class="text-end"><span t-field="doc.overtime_pay"/></td></tr>
+                <tr><td>Allowances</td><td class="text-end"><span t-field="doc.allowances"/></td></tr>
+                <tr class="border-top fw-bold"><td>Gross pay</td><td class="text-end"><span t-field="doc.gross"/></td></tr>
+                <tr><td>PF deduction</td><td class="text-end"><span t-field="doc.pf_deduction"/></td></tr>
+                <tr><td>ESI deduction</td><td class="text-end"><span t-field="doc.esi_deduction"/></td></tr>
+                <tr><td>Professional tax</td><td class="text-end"><span t-field="doc.pt_deduction"/></td></tr>
+                <tr><td>TDS</td><td class="text-end"><span t-field="doc.tds_deduction"/></td></tr>
+                <tr class="border-top fw-bold"><td>Net salary</td><td class="text-end"><span t-field="doc.net"/></td></tr>
+              </tbody>
+            </table>
+            <p>
+              <strong>Hours:</strong>
+              <span t-field="doc.worked_hours"/>
+              <strong class="ms-3">Overtime hours:</strong>
+              <span t-field="doc.overtime_hours"/>
+              <strong class="ms-3">Paid leave hours:</strong>
+              <span t-field="doc.paid_leave_hours"/>
+            </p>
+            <p class="text-muted">
+              Statutory deductions reflect the employee rates configured for this payroll.
+              Review local rules, thresholds, filings, and exemptions independently.
+            </p>
+          </div>
+        </t>
+      </t>
+    </t>
+  </template>
+</odoo>

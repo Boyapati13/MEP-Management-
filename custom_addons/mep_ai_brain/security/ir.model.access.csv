@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+acl_ask,ask,model_mep_advisor,project.group_project_user,1,1,1,1
+acl_plan,plan,model_mep_plan,project.group_project_user,1,1,1,1
+line,line,model_mep_plan_line,project.group_project_user,1,1,1,1

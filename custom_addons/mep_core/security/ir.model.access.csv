@@ -1,0 +1,13 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+migration_admin,migration_admin,model_mep_import_batch,base.group_system,1,1,1,0
+access_mep_document_Admin,mep_document_Admin,model_mep_document,mep_core.group_Admin,1,1,1,1
+access_mep_document_ProjectManager,mep_document_ProjectManager,model_mep_document,mep_core.group_ProjectManager,1,1,1,1
+access_mep_document_SiteEngineer,mep_document_SiteEngineer,model_mep_document,mep_core.group_SiteEngineer,1,1,1,0
+access_mep_document_CommercialManager,mep_document_CommercialManager,model_mep_document,mep_core.group_CommercialManager,1,1,1,0
+access_mep_document_QAQC,mep_document_QAQC,model_mep_document,mep_core.group_QAQC,1,1,1,0
+access_mep_document_SafetyOfficer,mep_document_SafetyOfficer,model_mep_document,mep_core.group_SafetyOfficer,1,1,1,0
+access_mep_document_Subcontractor,mep_document_Subcontractor,model_mep_document,mep_core.group_Subcontractor,1,0,0,0
+access_mep_document_Consultant,mep_document_Consultant,model_mep_document,mep_core.group_Consultant,1,0,0,0
+access_mep_document_Client,mep_document_Client,model_mep_document,mep_core.group_Client,1,0,0,0
+access_mep_document_Worker,mep_document_Worker,model_mep_document,mep_core.group_Worker,1,0,0,0
+access_mep_document_SiteSupervisor,mep_document_SiteSupervisor,model_mep_document,mep_core.group_SiteSupervisor,1,0,0,0

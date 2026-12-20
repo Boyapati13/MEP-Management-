@@ -1,4 +1,5 @@
 .git
+**/.git
 **/node_modules
 **/__pycache__
 **/.venv
@@ -9,3 +10,12 @@ dist
 android
 ios
 release
+/runtime
+/octo-agent
+/docs
+/tests
+/scripts
+/src
+/public
+/android
+/ios

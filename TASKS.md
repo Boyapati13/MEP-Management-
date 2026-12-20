@@ -5,19 +5,19 @@
 - [x] Run CRM, quotations, purchase requests, supplier bill drafts and sales order to draft invoice in FieldHub SQLite with no external service.
 - [x] Verify company isolation, CSV preview, Excel export, manual VAT, duplicate invoice prevention and browser access.
 - [x] Verify pre-upgrade SQLite snapshot on a disposable database. Use the existing company registers for projects, tasks, employees, attendance and stock.
-- [ ] Extend the current single-line drafts to support multiple products and formal accounting. Keep Talexio for payroll.
+- [ ] Extend the current single-line drafts to support multiple products and formal accounting.
 
 ## Optional external engine tested locally
 
 - [x] Commercial → Business ERP in the existing React application. One browser login with a scoped personal credential held by the FieldHub server.
-- [x] Private Community 20 engine, PostgreSQL and Malta demo company. Verify active FieldHub company, mapped administrator, Odoo identity and allowed company. Reject client, wrong company, wrong actor and unassigned project.
+- [x] Private Community 18 engine, PostgreSQL and Malta demo company. Verify active FieldHub company, mapped administrator, Odoo identity and allowed company. Reject client, wrong company, wrong actor and unassigned project.
 - [x] Link a company project, repeat safely and view FieldHub tasks. The company and FieldHub project ID form the unique key.
 - [x] Create and reload a customer in Chromium, including a narrow viewport. Exercise customer CSV preview and confirmation and quotation Excel download through the API.
 - [x] Opportunity to quotation, manager confirmation, draft invoice and duplicate rejection. Supplier RFQ creation. FieldHub warehouse and drawing regression checks.
 
 ## Implementation decisions
 
-Keep one existing FieldHub shell. Use a private engine behind Express with a scoped action list. Keep the existing SQLite site data and separate PostgreSQL ERP records. Use a dedicated stack per organisation. Keep Talexio for payroll and spreadsheet exchange for now. The external engine is disabled by default.
+Keep one existing FieldHub shell. Use a private engine behind Express with a scoped action list. Keep the existing SQLite site data and separate PostgreSQL ERP records. Use a dedicated stack per organisation. The external engine is disabled by default.
 
 ## Pending before production
 
@@ -37,7 +37,7 @@ See [installation and API notes](erp/README.md) and [real service tests](tests/e
 - [x] Run build, typecheck, FieldHub regression tests, native API tests and Chromium checks using disposable records.
 - [ ] Accounting still needs opening balances, corrections and credit notes, configurable chart, bank reconciliation, statutory reporting, tax review, period locks and multi-currency accounting.
 - [ ] Manufacturing still needs reusable bills of materials, work centres, routing, scheduling, labour and overhead costing, scrap, lot tracking and work in progress.
-- [ ] Payroll still needs approved time import, statutory Malta calculations and validation, correction runs, payslips, filings, payment controls and independent review. Use Talexio for official payroll.
+- [ ] Payroll still needs jurisdiction-specific statutory validation, correction runs, filings, payment controls and independent review.
 - [ ] Complete segregation of duties, restore testing and production approval. Existing ERP documents and warehouse movements are not back-posted. The journal includes only transactions recorded through the new controls.
 
 ## Warehouse to project inventory
@@ -54,13 +54,13 @@ See [installation and API notes](erp/README.md) and [real service tests](tests/e
 - [x] Check access, match quantities to the original receipt and available stock, reject repeat submissions and test both directions in Chromium. Each dispatch covers one item from one receipt. A receipt can be returned in multiple parts.
 - [ ] Reconcile historical or manually imported stock without paired warehouse and site movement IDs before enabling returns for those records. No historical balances have been changed.
 
-## Community 20 integration · 18 December 2026
+## Community 18 integration · 18 December 2026
 
 - [x] Pin upstream 3c13df3f, install the Operations extension with the existing bridge in a disposable PostgreSQL database and verify the Malta chart and EUR. Exercise the explicit ORM upgrade. Inventory 658 Community add-ons and 16 core directories. Test installation contains 216 Community modules, base and two FieldHub extensions.
 - [x] Expose 29 more scoped registers for a total of 47. Validate their presence through the API and browser. New order reviews use manager checks, a digest of current order details and explicit confirmation.
 - [x] Exercise warehouse product preview, rollback, repeat protection, unchanged balances, equipment and maintenance, departments, recruitment positions, employees, timesheets, surveys, work centres, recipes, manufacturing and purchase confirmations. Test stale and duplicate rejection. Verify two-company isolation on equipment, surveys and departments, and restricted user denial on manager actions.
 - [x] TypeScript checks, production build, Chromium checks in both modes and panel/warehouse regressions passed locally. Tests ran against native processes. No laptop or hosted deployment.
-- [ ] Continue transactional POS, web publishing and checkout, campaign delivery, accounting settlement and reconciliation, manufacturing completion and stock valuation. Build and verify the migration and reconciliation of existing company data before changing modes. No automatic two-way employee, payroll or stock posting. Talexio remains authoritative for payroll.
+- [ ] Continue transactional POS, web publishing and checkout, campaign delivery, accounting settlement and reconciliation, manufacturing completion and stock valuation. Build and verify the migration and reconciliation of existing company data before changing modes. No automatic two-way employee, payroll or stock posting.
 - [ ] Validate Compose, coordinated restore, upgrades from a real existing tenant copy, non-admin workflows, the signed Windows package and mobile clients. Review other add-ons by business need and country. Do not enable test fixtures or incompatible localisations indiscriminately.
 
 ## Duplicate prevention review · 19 December 2026
@@ -76,7 +76,7 @@ See [installation and API notes](erp/README.md) and [real service tests](tests/e
 
 - [x] Use the existing FieldHub session and dashboard for administrator company totals, register navigation and return to project work. Retain the sales analysis inside Pipeline and built-in postings under Accounting and payroll.
 - [x] Read projects, tasks, employees, attendance, time, leave, warehouse balances, transfers, project stock, project orders and project bills from FieldHub in both modes. Keep accessible engine counterparts read-only and outside combined search and totals.
-- [x] Test native and Community 20 in Chromium on disposable databases. Verify project links, time entry and duplicate rejection, company scope, Excel, catalogue imports, warehouse issue and return.
+- [x] Test native and Community 18 in Chromium on disposable databases. Verify project links, time entry and duplicate rejection, company scope, Excel, catalogue imports, warehouse issue and return.
 - [ ] Reconcile historical commercial records and supplier documents before switching engines. FieldHub project orders and bills have no automatic link to supplier RFQs or vendor bills. No historic data was migrated.
 - [ ] Validate the production volume, backup and backend health before relying on live business data.
 
@@ -111,3 +111,21 @@ New business modules are on hold. FieldHub provides the interface and session. T
 - [ ] Verify real devices, customer backups, external messaging delivery and production service availability independently from the test fixtures.
 - [x] Verified the first local administrator reaches the dashboard, can open licensing from Settings > Profile and return. FIELDHUB_TEST_NAVIGATION=1 covered 45 administrator screens in Chromium on an empty test project.
 - [x] Rechecked the merged real-time client and server after completing first-login rotation for the six users. All 19 client checks and 18 live-server checks passed locally.
+
+## 2026-12-19 · FieldHub Community 18 port
+
+- [x] Added mep_suite and six custom addons, migration CLI, local PDF assets and operating instructions under custom_addons. Target Odoo Community 18.0 at 270ca7910a473bba2769a0ae1916f7eae42d4096. Existing TypeScript runtime remains unchanged.
+- [x] Scope confidential XLSX reports to permitted companies, enforce parent access for direct linked-attachment downloads and escape formula-like spreadsheet text. Schema-preserving upgrade; isolated Odoo 18 regression tests passed 6 post-test methods with 0 failures and 0 errors. Existing company assignments and attachment records are retained.
+- [x] Disposable PostgreSQL clean install and upgrade tests each passed 8/8. Verified XML-RPC sample import and identical replay, mobile sign-in, read, publication, edit withdrawal, snag creation and logout. Chromium saved a marked PDF sheet through OWL.
+- [ ] Reconcile all legacy fields, stage rules, AI features and Capacitor endpoints against the TypeScript service. Test Gemini with approved credentials and device builds with MFA. Expand first-sheet markup to multipage editing.
+- [ ] Audit native screens and branding, each role/action pair, company boundaries, inherited access, private file access and concurrent period locking. Review practical payroll rules and accounting integration. ORM ir.rule is distinct from database RLS.
+- [ ] Rehearse a full-volume SQLite cutover and verified restore, including external attachments, legacy data outside the six mapped tables and reconciliation of record totals. No production data was imported. Do not switch live traffic until these checks pass.
+
+## 2026-12-20 · PR 63 recovery after 8225e2b
+
+- [x] Rebuilt missing sandbox and payroll changes on the verified PR head. Admin and CommercialManager preview as ordinary users. Outbox ACLs remain read-only. Bad recipients defer independently.
+- [x] Real local Odoo 18 cron worker processed a due preview, kept the future job pending and retried a corrected recipient across restart without duplicating an existing receipt.
+- [x] Fresh mep_suite and OCA dependency installation loaded 156 modules. All 23 focused tests passed. Bootstrap ran with Malta and EUR. Two independent accounting users raced overlapping approvals. One posted and PostgreSQL rejected the other, leaving one payslip, one journal and one analytic cost.
+- [x] Reconciled 1,000 gross, 100 employer expense, 850 net and 250 liabilities to project expenses of 660 and 440. Tested invalid and changed beneficiaries and stable download references, without making payments.
+- [ ] Verify container image and upgrade on a production-like copy, historical records, bank-specific CSV, jurisdictional payroll rules, overnight boundary handling, backup/restore, Windows and Android runtime and GitHub checks. Keep deployment and merging pending.
+- [x] Consecutive payroll regression. Stored company and date fields must be precomputed before the PostgreSQL exclusion check. The next month posted on the restored disposable database. Compared the filestore, 843 attachment records by count, payroll and journal totals and analytic amount. Verified a separate authorised validator could trust the synthetic beneficiary and the accountant could download the reconciled bank CSV over loopback HTTP. Upgrade regression run passed all 24 focused tests.

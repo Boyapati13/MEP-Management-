@@ -1,0 +1,17 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_dispatch_admin,dispatch admin,model_mep_service_dispatch,mep_core.group_Admin,1,1,1,1
+access_dispatch_pm,dispatch project manager,model_mep_service_dispatch,mep_core.group_ProjectManager,1,1,1,1
+access_dispatch_supervisor,dispatch supervisor,model_mep_service_dispatch,mep_core.group_SiteSupervisor,1,1,1,1
+access_dispatch_engineer,dispatch engineer,model_mep_service_dispatch,mep_core.group_SiteEngineer,1,1,0,0
+access_dispatch_worker,dispatch worker,model_mep_service_dispatch,mep_core.group_Worker,1,1,0,0
+access_appraisal_admin,appraisal admin,model_mep_employee_appraisal,mep_core.group_Admin,1,1,1,1
+access_appraisal_hr,appraisal HR,model_mep_employee_appraisal,mep_business_apps.group_hr_manager,1,1,1,1
+access_appraisal_employee,appraisal employee,model_mep_employee_appraisal,mep_core.group_member,1,1,0,0
+access_referral_admin,referral admin,model_mep_employee_referral,mep_core.group_Admin,1,1,1,1
+access_referral_hr,referral HR,model_mep_employee_referral,mep_business_apps.group_hr_manager,1,1,1,1
+access_referral_employee,referral employee,model_mep_employee_referral,mep_core.group_member,1,1,1,0
+access_campaign_admin,campaign admin,model_mep_campaign,mep_core.group_Admin,1,1,1,1
+access_campaign_commercial,campaign commercial,model_mep_campaign,mep_core.group_CommercialManager,1,1,1,1
+access_outbox_admin,outbox admin,model_mep_message_outbox,mep_core.group_Admin,1,0,0,0
+access_outbox_commercial,outbox commercial,model_mep_message_outbox,mep_core.group_CommercialManager,1,0,0,0
+access_workbook_admin,workbook admin,model_mep_workbook,mep_core.group_Admin,1,1,1,1

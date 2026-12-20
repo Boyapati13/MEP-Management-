@@ -1,0 +1,66 @@
+<odoo>
+  <record id="rule_workbook_company" model="ir.rule">
+    <field name="name">Business reports: allowed company scope</field>
+    <field name="model_id" ref="model_mep_workbook"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="rule_dispatch_company_managers" model="ir.rule">
+    <field name="name">Dispatch: manager company scope</field>
+    <field name="model_id" ref="model_mep_service_dispatch"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    <field name="groups" eval="[(4, ref('mep_core.group_Admin')), (4, ref('mep_core.group_ProjectManager')), (4, ref('mep_core.group_SiteSupervisor'))]"/>
+  </record>
+  <record id="rule_dispatch_assignee" model="ir.rule">
+    <field name="name">Dispatch: assigned employee scope</field>
+    <field name="model_id" ref="model_mep_service_dispatch"/>
+    <field name="domain_force">[('employee_id.user_id', '=', user.id)]</field>
+    <field name="groups" eval="[(4, ref('mep_core.group_Worker')), (4, ref('mep_core.group_SiteEngineer'))]"/>
+  </record>
+  <record id="rule_appraisal_hr" model="ir.rule">
+    <field name="name">Appraisals: HR access</field>
+    <field name="model_id" ref="model_mep_employee_appraisal"/>
+    <field name="domain_force">[(1, '=', 1)]</field>
+    <field name="groups" eval="[(4, ref('mep_core.group_Admin')), (4, ref('mep_business_apps.group_hr_manager'))]"/>
+  </record>
+  <record id="rule_appraisal_self" model="ir.rule">
+    <field name="name">Appraisals: employee and assigned reviewer</field>
+    <field name="model_id" ref="model_mep_employee_appraisal"/>
+    <field name="domain_force">['|', ('employee_id.user_id', '=', user.id), ('reviewer_id', '=', user.id)]</field>
+    <field name="groups" eval="[(4, ref('mep_core.group_member'))]"/>
+  </record>
+  <record id="rule_referral_hr" model="ir.rule">
+    <field name="name">Referrals: HR access</field>
+    <field name="model_id" ref="model_mep_employee_referral"/>
+    <field name="domain_force">[(1, '=', 1)]</field>
+    <field name="groups" eval="[(4, ref('mep_core.group_Admin')), (4, ref('mep_business_apps.group_hr_manager'))]"/>
+  </record>
+  <record id="rule_referral_owner" model="ir.rule">
+    <field name="name">Referrals: referring employee scope</field>
+    <field name="model_id" ref="model_mep_employee_referral"/>
+    <field name="domain_force">[('referrer_id.user_id', '=', user.id)]</field>
+    <field name="groups" eval="[(4, ref('mep_core.group_member'))]"/>
+  </record>
+  <record id="rule_campaign_manager" model="ir.rule">
+    <field name="name">Campaigns: authorized marketers</field>
+    <field name="model_id" ref="model_mep_campaign"/>
+    <field name="domain_force">[(1, '=', 1)]</field>
+    <field name="groups" eval="[(4, ref('mep_core.group_Admin')), (4, ref('mep_core.group_CommercialManager'))]"/>
+  </record>
+  <record id="rule_outbox_manager" model="ir.rule">
+    <field name="name">Message outbox: authorized marketers</field>
+    <field name="model_id" ref="model_mep_message_outbox"/>
+    <field name="domain_force">[(1, '=', 1)]</field>
+    <field name="groups" eval="[(4, ref('mep_core.group_Admin')), (4, ref('mep_core.group_CommercialManager'))]"/>
+  </record>
+
+  <record id="scope_mep_campaign" model="ir.rule">
+    <field name="name">mep_campaign active companies</field>
+    <field name="model_id" ref="model_mep_campaign"/>
+    <field name="domain_force">[('company_id','in',company_ids)]</field>
+  </record>
+  <record id="scope_mep_message_outbox" model="ir.rule">
+    <field name="name">mep_message_outbox active companies</field>
+    <field name="model_id" ref="model_mep_message_outbox"/>
+    <field name="domain_force">[('company_id','in',company_ids)]</field>
+  </record>
+</odoo>

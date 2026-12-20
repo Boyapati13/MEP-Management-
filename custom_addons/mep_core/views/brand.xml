@@ -1,0 +1,62 @@
+<odoo>
+  <template id="login" inherit_id="web.login_layout">
+    <xpath expr="//img[@t-attf-src]" position="replace">
+      <strong class="fs-3 text-primary">FieldHub</strong>
+    </xpath>
+    <xpath expr="//div[@t-if='not disable_footer']" position="replace"/>
+  </template>
+  <template id="layout" inherit_id="web.layout">
+    <xpath expr="//link[@rel='shortcut icon']" position="replace">
+      <link rel="shortcut icon" type="image/svg+xml" href="/mep_core/static/src/fieldhub.svg"/>
+    </xpath>
+    <xpath expr="//title" position="replace">
+      <title>FieldHub</title>
+    </xpath>
+  </template>
+  <template id="footer" inherit_id="web.brand_promotion">
+    <xpath expr="//div[hasclass('o_brand_promotion')]" position="replace">
+      <span>FieldHub</span>
+    </xpath>
+  </template>
+  <template id="sidebar" inherit_id="portal.portal_record_sidebar">
+    <xpath expr="//a[img[@src='/web/static/img/logo.png']]/.." position="replace">
+      <small>FieldHub</small>
+    </xpath>
+  </template>
+  <template id="portal_home" inherit_id="portal.portal_my_home">
+    <xpath expr="//div[hasclass('o_portal_docs')]" position="before">
+      <div class="my-3" groups="mep_core.group_member">
+        <a href="/my/fieldhub" class="btn btn-primary">FieldHub project records</a>
+      </div>
+    </xpath>
+  </template>
+  <template id="register" name="FieldHub register">
+    <t t-call="portal.portal_layout">
+      <h1>FieldHub · Published records</h1>
+      <article class="card p-3 mb-2" t-foreach="rows" t-as="r">
+        <h3 t-out="r.name"/>
+        <p t-out="r.notes"/>
+        <a t-if="r._name == 'mep.document' and r.attachment_name" t-att-href="'/web/content/mep.document/%s/attachment_data/%s?download=true' % (r.id, r.attachment_name)">Download</a>
+        <span t-if="r._name == 'mep.change.order'" t-field="r.cost_impact"/>
+      </article>
+    </t>
+  </template>
+  <record id="project_form" model="ir.ui.view">
+    <field name="name">project.fieldhub</field>
+    <field name="model">project.project</field>
+    <field name="inherit_id" ref="project.edit_project"/>
+    <field name="arch" type="xml">
+      <xpath expr="//sheet/notebook" position="inside">
+        <page string="FieldHub">
+          <group>
+            <field name="mep_members" widget="many2many_tags"/>
+            <field name="mep_status"/>
+            <field name="mep_client"/>
+            <field name="mep_budget"/>
+          </group>
+        </page>
+      </xpath>
+    </field>
+  </record>
+  <menuitem id="root" name="FieldHub" sequence="1" groups="mep_core.group_member"/>
+</odoo>

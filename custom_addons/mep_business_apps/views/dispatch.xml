@@ -1,0 +1,91 @@
+<odoo>
+  <record id="dispatch_list" model="ir.ui.view">
+    <field name="name">mep.service.dispatch.list</field>
+    <field name="model">mep.service.dispatch</field>
+    <field name="arch" type="xml">
+      <list decoration-muted="state == 'cancelled'" decoration-success="state == 'done'">
+        <field name="name"/>
+        <field name="kind"/>
+        <field name="partner_id"/>
+        <field name="project_id"/>
+        <field name="employee_id"/>
+        <field name="date_start"/>
+        <field name="date_end"/>
+        <field name="state"/>
+      </list>
+    </field>
+  </record>
+  <record id="dispatch_calendar" model="ir.ui.view">
+    <field name="name">mep.service.dispatch.calendar</field>
+    <field name="model">mep.service.dispatch</field>
+    <field name="arch" type="xml">
+      <calendar string="Resource schedule" date_start="date_start" date_stop="date_end" color="employee_id">
+        <field name="name"/>
+        <field name="employee_id"/>
+        <field name="partner_id"/>
+        <field name="kind"/>
+      </calendar>
+    </field>
+  </record>
+  <record id="dispatch_form" model="ir.ui.view">
+    <field name="name">mep.service.dispatch.form</field>
+    <field name="model">mep.service.dispatch</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_schedule" string="Schedule" type="object" class="btn-primary" invisible="state != 'draft'" groups="mep_core.group_Admin,mep_core.group_ProjectManager,mep_core.group_SiteSupervisor"/>
+          <button name="action_start" string="Start work" type="object" class="btn-primary" invisible="state != 'scheduled'"/>
+          <button name="action_complete" string="Complete" type="object" invisible="state != 'in_progress'"/>
+          <button name="action_cancel" string="Cancel" type="object" invisible="state not in ('draft', 'scheduled', 'in_progress')" groups="mep_core.group_Admin,mep_core.group_ProjectManager,mep_core.group_SiteSupervisor"/>
+          <field name="state" widget="statusbar" statusbar_visible="draft,scheduled,in_progress,done"/>
+        </header>
+        <sheet>
+          <group>
+            <group>
+              <field name="name"/>
+              <field name="kind"/>
+              <field name="company_id" groups="base.group_multi_company"/>
+              <field name="partner_id" invisible="kind == 'project_work'"/>
+              <field name="project_id"/>
+              <field name="task_id" domain="[('project_id', '=', project_id)]"/>
+              <field name="site_id" domain="[('project_id', '=', project_id)]"/>
+              <field name="helpdesk_ticket_id" invisible="kind != 'field_service'"/>
+              <field name="calendar_event_id" readonly="1" invisible="not calendar_event_id"/>
+            </group>
+            <group>
+              <field name="employee_id"/>
+              <field name="date_start"/>
+              <field name="date_end"/>
+              <field name="address" invisible="kind == 'project_work'"/>
+            </group>
+          </group>
+          <field name="description" placeholder="Work details and customer requirements..."/>
+          <chatter/>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="dispatch_action" model="ir.actions.act_window">
+    <field name="name">Resource schedule</field>
+    <field name="res_model">mep.service.dispatch</field>
+    <field name="view_mode">calendar,list,form</field>
+  </record>
+  <record id="appointments_action" model="ir.actions.act_window">
+    <field name="name">Appointments</field>
+    <field name="res_model">mep.service.dispatch</field>
+    <field name="view_mode">calendar,list,form</field>
+    <field name="domain">[('kind', '=', 'appointment')]</field>
+    <field name="context">{'default_kind': 'appointment'}</field>
+  </record>
+  <record id="field_service_action" model="ir.actions.act_window">
+    <field name="name">Field service</field>
+    <field name="res_model">mep.service.dispatch</field>
+    <field name="view_mode">calendar,list,form</field>
+    <field name="domain">[('kind', '=', 'field_service')]</field>
+    <field name="context">{'default_kind': 'field_service'}</field>
+  </record>
+  <menuitem id="services_root" name="Planning &amp; Service" parent="mep_core.root" sequence="40" groups="mep_core.group_Admin,mep_core.group_ProjectManager,mep_core.group_SiteSupervisor,mep_core.group_SiteEngineer,mep_core.group_Worker"/>
+  <menuitem id="dispatch_menu" name="Resource planning" parent="services_root" action="dispatch_action" sequence="10"/>
+  <menuitem id="appointments_menu" name="Appointments" parent="services_root" action="appointments_action" sequence="20"/>
+  <menuitem id="field_service_menu" name="Field service" parent="services_root" action="field_service_action" sequence="30"/>
+</odoo>

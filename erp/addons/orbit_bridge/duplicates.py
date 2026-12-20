@@ -19,7 +19,9 @@ class CreationKey(models.Model):
     _rec_name = "digest"
 
     digest = fields.Char(required=True)
-    _unique_digest = models.Constraint("UNIQUE(digest)", "Duplicate FieldHub entry")
+    _sql_constraints = [
+        ("unique_digest", "UNIQUE(digest)", "Duplicate FieldHub entry"),
+    ]
 
 
 def clean(value):

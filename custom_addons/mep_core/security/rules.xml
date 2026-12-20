@@ -1,0 +1,17 @@
+<odoo>
+  <record id="native_project" model="ir.rule">
+    <field name="name">Restricted FieldHub projects</field>
+    <field name="model_id" ref="project.model_project_project"/>
+    <field name="domain_force">[(1,'=',1)] if user.has_group('mep_core.group_Admin') else ['|',('mep_members','=',False),('mep_members','in',[user.id])]</field>
+  </record>
+  <record id="native_task" model="ir.rule">
+    <field name="name">Restricted FieldHub tasks</field>
+    <field name="model_id" ref="project.model_project_task"/>
+    <field name="domain_force">[(1,'=',1)] if user.has_group('mep_core.group_Admin') else ['|',('project_id.mep_members','=',False),('project_id.mep_members','in',[user.id])]</field>
+  </record>
+  <record id="rule_mep_document" model="ir.rule">
+    <field name="name">Drawings and documents scope</field>
+    <field name="model_id" ref="model_mep_document"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])]) + ([('visibility','=','client')] if user.share else [])</field>
+  </record>
+</odoo>

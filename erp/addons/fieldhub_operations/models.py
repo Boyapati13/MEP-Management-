@@ -22,6 +22,10 @@ class WarehouseProduct(models.Model):
     _inherit = "product.product"
 
     fieldhub_item_key = fields.Char(copy=False, readonly=True, index=True)
-    _unique_item = models.Constraint(
-        "UNIQUE(fieldhub_item_key)", "This warehouse item is already linked."
-    )
+    _sql_constraints = [
+        (
+            "unique_fieldhub_item_key",
+            "UNIQUE(fieldhub_item_key)",
+            "This warehouse item is already linked.",
+        ),
+    ]

@@ -451,16 +451,19 @@ class Project(models.Model):
     _inherit = "project.project"
 
     fieldhub_ref = fields.Char(copy=False, readonly=True)
-    _unique_fieldhub_ref = models.Constraint(
-        "UNIQUE(company_id, fieldhub_ref)",
-        "This FieldHub project is already connected.",
-    )
+    _sql_constraints = [
+        (
+            "unique_fieldhub_ref",
+            "UNIQUE(company_id, fieldhub_ref)",
+            "This FieldHub project is already connected.",
+        ),
+    ]
 
 
 class Workspace(Controller):
     @route(
         "/fieldhub/work",
-        type="jsonrpc",
+        type="json",
         auth="bearer",
         bearer_scope="fieldhub",
         methods=["POST"],
