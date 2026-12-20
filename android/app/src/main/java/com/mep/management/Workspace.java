@@ -20,7 +20,7 @@ public class Workspace extends Plugin {
                 return;
             }
             // Keep remote content outside the privileged Capacitor WebView.
-            getActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url.resolve("/odoo").toString())));
+            getActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url.resolve("/fieldhub").toString())));
             call.resolve();
         } catch (RuntimeException error) {
             call.reject("Unable to open workspace");

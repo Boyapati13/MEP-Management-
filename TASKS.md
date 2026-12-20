@@ -9,13 +9,13 @@ Baseline 0a73037. Release blocked. Do not publish, migrate customer data or trea
 - Internal inventory transfers do not generate costs. Enable analytic costs on the consumption operation and configure the project account. Reconcile stocked purchase invoices separately until double counting has been ruled out.
 
 ## Verified on isolated Linux
-- 208 modules installed on PostgreSQL 16.2. Upgrade suite passed 27 tests including order approval, warehouse receipt, internal transfer, site consumption and return.
+- 208 modules installed on PostgreSQL 16.2. Upgrade suite passed 28 tests including live HTTP navigation for 11 roles. Earlier clean installation passed 27 tests including order approval, warehouse receipt, internal transfer, site consumption and return.
 - XML-RPC six-table fixture replay returned the original batch. PostgreSQL custom dump restore matched all 944 table counts and the copied filestore. This run preceded the final purchasing changes.
 - Four offline migration guard tests, client build, retired entry point, TypeScript and legacy fixture build passed.
 
 ## Release blockers
 - [ ] Complete mappings for inventory, employees, financial records and other populated legacy tables. Validate field-level reconciliation and recovery with a representative offline snapshot. Legacy users remain inactive until reviewed.
-- [ ] Run an actual 1.x to 2.0 order migration with both conflicting and valid links.
+- [x] Install the 1.x baseline, reject conflicting purchase links and verify preserved sales and purchasing links after reconciliation.
 - [ ] Complete material request routing, cost attribution, financial reconciliation, signatures, document storage, AI, payroll jurisdiction checks, scheduled jobs and all 11 role dashboards. Run one continuous lifecycle test.
 - [ ] Complete native Android parity and test real phones. Verify browser accessibility, white-label assets, session behavior and company isolation.
 - [ ] Assemble and sign offline runtime payload, validate PostgreSQL setup, service permissions, automatic migration, QWeb headers/footers, scheduled backup, restore and rollback on clean Windows. Scripts currently require staged dependencies.

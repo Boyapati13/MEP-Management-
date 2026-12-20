@@ -10,6 +10,7 @@
         "security/ir.model.access.csv",
         "security/rules.xml",
         "views/brand.xml",
+        "views/workspace.xml",
         "views/registers.xml",
     ],
     "assets": {"web.assets_backend": ["mep_core/static/src/brand.js"]},

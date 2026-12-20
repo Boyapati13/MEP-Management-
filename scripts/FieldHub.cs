@@ -48,7 +48,7 @@ static class FieldHub {
                         throw new Exception("Upgrade blocked. Check migration permissions, coverage and reconciliation before opening FieldHub.");
                 }
             }
-            Process.Start(new ProcessStartInfo(Origin+"/odoo"){UseShellExecute=true});
+            Process.Start(new ProcessStartInfo(Origin+"/fieldhub"){UseShellExecute=true});
             return 0;
         } catch(Exception error) {MessageBox.Show(error.Message,"FieldHub ERP");return 1;}
     }
