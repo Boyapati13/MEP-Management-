@@ -74,3 +74,28 @@ class TestPayrollCost(TransactionCase):
             self.period.action_approve()
         self.assertFalse(self.period.payslip_ids)
         self.assertFalse(self.period.move_id)
+
+    def test_payment_ownership_and_stable_reference(self):
+        self.punch(self.sites[0],3,7,11)
+        bank=self.env["res.partner.bank"].create(dict(partner_id=self.worker.work_contact_id.id,acc_number="BE68539007547034",allow_out_payment=True))
+        self.worker.mep_bank_account_id=bank
+        with self.assertRaises(UserError):
+            self.period.action_export_bank_csv()
+        self.period.action_approve()
+        data=self.period._bank_csv()
+        self.assertIn(b"340.00",data)
+        self.assertEqual(self.period._bank_csv(),data)
+        self.assertIn(b"PAY-",data)
+        self.worker.mep_bank_account_id=self.env["res.partner.bank"].create(dict(partner_id=self.env.company.partner_id.id,acc_number="GB82WEST12345698765432",allow_out_payment=True))
+        with self.assertRaises(UserError):
+            self.period.action_export_bank_csv()
+        self.worker.mep_bank_account_id=False
+        with self.assertRaises(UserError):
+            self.period.action_export_bank_csv()
+
+    def test_invalid_bank_blocks_whole_export(self):
+        self.punch(self.sites[0],3,7,11)
+        self.worker.mep_bank_account_id=self.env["res.partner.bank"].create(dict(partner_id=self.worker.work_contact_id.id,acc_number="12345",allow_out_payment=True))
+        self.period.action_approve()
+        with self.assertRaisesRegex(UserError,"Installer QA"):
+            self.period.action_export_bank_csv()
