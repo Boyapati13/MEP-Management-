@@ -35,6 +35,9 @@ config = Path("/tmp/orbit.conf")
 for name in ["PGHOST", "PGUSER", "PGPASSWORD", "PGPORT"]:
     if not re.fullmatch(r"[A-Za-z0-9_\.\-]+", env[name]):
         raise ValueError("Use alphanumeric, dash, period or underscore for " + name)
+cron_threads = int(env.get("FIELDHUB_CRON_THREADS", "1"))
+if not 1 <= cron_threads <= 8:
+    raise ValueError("Choose 1 to 8 cron workers")
 config.write_text(f"""[options]
 db_name = {database}
 dbfilter = ^{database}$
@@ -48,7 +51,7 @@ list_db = False
 addons_path = /srv/odoo/addons,/srv/oca_addons/sign,/srv/oca_addons/account-financial-reporting,/srv/oca_addons/reporting-engine,/srv/oca_addons/server-ux,/srv/oca_addons/helpdesk,/srv/oca_addons/knowledge,/srv/oca_addons/server-tools,/srv/addons,/srv/custom_addons
 data_dir = /data
 http_interface = 0.0.0.0
-max_cron_threads = 0
+max_cron_threads = {cron_threads}
 """)
 env["ODOO_RC"] = str(config)
 base = [sys.executable, "/srv/odoo/odoo-bin"]
