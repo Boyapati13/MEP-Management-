@@ -1,0 +1,45 @@
+name: FieldHub laptop qualification
+on:
+  push:
+    branches: [feature/fieldhub-erp-2]
+    paths: ['deploy/windows/**', 'erp/**', 'custom_addons/**', 'Start FieldHub.cmd', '.github/workflows/laptop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Boot isolated PostgreSQL and FieldHub
+        working-directory: erp
+        run: |
+          set -eu
+          export POSTGRES_PASSWORD=$(openssl rand -hex 32) ORBIT_DB_PASSWORD=$(openssl rand -hex 32) ORBIT_ADMIN_PASSWORD=$(openssl rand -hex 24)
+          for key in POSTGRES_PASSWORD ORBIT_DB_PASSWORD ORBIT_ADMIN_PASSWORD; do echo "::add-mask::${!key}"; done
+          export ORBIT_COMPANY="Qualification Company" ORBIT_ADMIN_LOGIN=preview ORBIT_DATABASE=fieldhub_preview
+          trap 'docker compose logs --tail=40 engine' ERR
+          docker compose --env-file .env.example up --build --wait --wait-timeout 1200
+          python ../tests/laptop_login.py
+          docker compose restart engine
+          docker compose up --wait --wait-timeout 180
+          python ../tests/laptop_login.py
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify installer refuses legacy SQLite without writing to it
+        shell: powershell
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'test-profile'
+          $db = Join-Path $env:LOCALAPPDATA 'MEP-FieldHub\mep_pm.db'
+          New-Item -Path $db -ItemType File -Force | Out-Null
+          $before = (Get-FileHash $db).Hash
+          try { & .\deploy\windows\start_local.ps1 -CheckOnly; throw 'Missing migration interlock' }
+          catch { if ($_.Exception.Message -notlike 'Existing FieldHub data detected*') { throw } }
+          if ($before -ne (Get-FileHash $db).Hash) { throw 'Legacy file changed' }
