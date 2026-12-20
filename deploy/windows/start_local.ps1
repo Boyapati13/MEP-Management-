@@ -19,6 +19,17 @@ function Invoke-Docker {
 }
 $endpoint = Invoke-Docker context inspect --format '{{.Endpoints.docker.Host}}'
 if ($endpoint -notin @('npipe:////./pipe/dockerDesktopLinuxEngine','npipe:////./pipe/docker_engine')) { throw 'Only the local Docker Desktop engine is allowed.' }
+if (!$CheckOnly) {
+    $desktop = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+    if (!(Get-Process 'Docker Desktop' -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $desktop)) {
+        Start-Process -FilePath $desktop -WindowStyle Hidden
+    }
+    $until = (Get-Date).AddMinutes(8)
+    while (!(Test-Path -LiteralPath ('\\.\pipe\' + ($endpoint -split '/')[-1]))) {
+        if ((Get-Date) -ge $until) { throw 'Docker Desktop did not start. Check WSL 2 readiness.' }
+        Start-Sleep -Seconds 3
+    }
+}
 if ((Invoke-Docker info --format '{{.OSType}}') -ne 'linux') { throw 'Switch Docker Desktop to Linux containers.' }
 $version = Invoke-Docker compose version --short
 if ($version -notmatch '^v?(\d+)\.(\d+)' -or [version]"$($Matches[1]).$($Matches[2])" -lt [version]'2.20') { throw 'Docker Compose 2.20 or newer required.' }
