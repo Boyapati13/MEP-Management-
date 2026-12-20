@@ -172,15 +172,17 @@ class TestFieldHub(TransactionCase):
                 "company_id": self.env.company.id,
             }
         )
-        period = self.env["mep.period"].create(dict(
-            name="Company payroll",
-            locked=True,
-            start="2026-01-01",
-            end="2026-01-31",
-            journal_id=journal.id,
-            wage_expense_account_id=expense.id,
-            salary_payable_account_id=payable.id,
-        ))
+        period = self.env["mep.period"].create(
+            dict(
+                name="Company payroll",
+                locked=True,
+                start="2026-01-01",
+                end="2026-01-31",
+                journal_id=journal.id,
+                wage_expense_account_id=expense.id,
+                salary_payable_account_id=payable.id,
+            )
+        )
         self.assertEqual(row.worked_hours, 9)
         self.assertEqual(employee.mep_hourly_rate, 10)
         self.env["hr.employee"].create(
@@ -232,8 +234,10 @@ class TestFieldHub(TransactionCase):
             )
         )
         employee.user_id = worker_user
-        worker_slips = self.env["mep.payslip"].with_user(worker_user).search(
-            [("id", "=", payslip.id)]
+        worker_slips = (
+            self.env["mep.payslip"]
+            .with_user(worker_user)
+            .search([("id", "=", payslip.id)])
         )
         self.assertEqual(worker_slips.ids, payslip.ids)
         self.assertEqual(
