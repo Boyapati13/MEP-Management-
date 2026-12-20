@@ -757,7 +757,7 @@ class Payslip(models.Model):
         "hr.employee", required=True, readonly=True, ondelete="restrict", index=True
     )
     company_id = fields.Many2one(
-        related="period_id.company_id", store=True, readonly=True, index=True
+        related="period_id.company_id", store=True, precompute=True, readonly=True, index=True
     )
     currency_id = fields.Many2one(related="company_id.currency_id", readonly=True)
     attendance_ids = fields.Many2many("hr.attendance", readonly=True)
@@ -766,8 +766,8 @@ class Payslip(models.Model):
         groups="mep_core.group_Admin", readonly=True, copy=False
     )
     employer_contribution = fields.Monetary(readonly=True)
-    date_start = fields.Date(related="period_id.start", store=True)
-    date_stop = fields.Date(related="period_id.end", store=True)
+    date_start = fields.Date(related="period_id.start", store=True, precompute=True)
+    date_stop = fields.Date(related="period_id.end", store=True, precompute=True)
 
     def init(self):
         # Backfill existing rows before installing a concurrent-safe constraint.

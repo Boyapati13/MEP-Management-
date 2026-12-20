@@ -250,3 +250,26 @@ class TestPayrollCost(TransactionCase):
         )
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             leaves[0].action_refuse()
+
+    def test_consecutive_periods_post_independently(self):
+        self.punch(self.sites[0], 3, 7, 11)
+        self.period.action_approve()
+        self.env["hr.attendance"].create(
+            dict(
+                employee_id=self.worker.id,
+                mep_site_id=self.sites[0].id,
+                check_in=datetime(2025, 3, 3, 7),
+                check_out=datetime(2025, 3, 3, 11),
+                mep_latitude=35.9,
+                mep_longitude=14.5,
+                mep_out_latitude=35.9,
+                mep_out_longitude=14.5,
+            )
+        )
+        march = self.period.copy(dict(name="March", start="2025-03-01", end="2025-03-31"))
+        march.action_approve()
+        self.assertEqual(march.move_id.state, "posted")
+        self.assertNotEqual(march.move_id, self.period.move_id)
+        self.assertEqual(march.payslip_ids.net, 340)
+        self.assertEqual(march.payslip_ids.date_start, march.start)
+        self.assertEqual(march.payslip_ids.company_id, self.env.company)
