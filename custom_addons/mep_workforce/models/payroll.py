@@ -1,4 +1,6 @@
-import base64
+import hashlib
+import re
+from odoo.addons.base_iban.models.res_partner_bank import validate_iban
 import math
 from dateutil.relativedelta import relativedelta
 from .time_lock import serialize
@@ -44,6 +46,16 @@ class Employee(models.Model):
     mep_bank_account_id = fields.Many2one(
         "res.partner.bank", groups="mep_core.group_Admin"
     )
+    def _payment_bank(self):
+        self.ensure_one()
+        return self.mep_bank_account_id or self.bank_account_id
+
+    def _payment_key(self):
+        bank=self._payment_bank()
+        if not bank:
+            return False
+        return hashlib.sha256(repr((bank.id,bank.sanitized_acc_number,bank.partner_id.id,bank.bank_id.bic,bank.currency_id.id,bank.company_id.id,bank.allow_out_payment)).encode()).hexdigest()
+
     company_currency_id = fields.Many2one(
         related="company_id.currency_id", readonly=True, string="Compensation Currency"
     )
@@ -181,10 +193,7 @@ class Period(models.Model):
             raise AccessError("Only FieldHub administrators can manage payroll batches.")
         if {"locked", "state", "move_id"} & vals.keys():
             raise ValidationError("Approved payroll batches are immutable.")
-        if any(self.mapped("locked")) and set(vals) - {
-            "bank_csv",
-            "bank_csv_filename",
-        }:
+        if any(self.mapped("locked")) or {"bank_csv","bank_csv_filename"} & vals.keys():
             raise ValidationError("Approved payroll batches are immutable.")
         return super().write(vals)
 
@@ -309,6 +318,7 @@ class Period(models.Model):
         return {
             "name": f"{employee.name} - {self.name}",
             "period_id": self.id,
+            "bank_snapshot": employee._payment_key(),
             "employer_contribution":currency.round(gross*employee.mep_employer_rate/100),
             "employee_id": employee.id,
             "attendance_ids": [Command.set(attendance.ids)],
@@ -484,42 +494,47 @@ class Period(models.Model):
         }
 
     def action_export_bank_csv(self):
+        self._bank_csv()
+        return dict(type="ir.actions.act_url",url=f"/fieldhub/payroll/{self.id}/download",target="download")
+
+    def _bank_csv(self):
         self.ensure_one()
         self._ensure_payroll_manager()
-        if self.state != "approved":
-            raise UserError("Approve the payroll batch before exporting payments.")
-        buffer = io.StringIO(newline="")
-        output = csv.writer(buffer)
-        output.writerow(
-            ["employee", "account_holder", "account_number", "currency", "amount"]
-        )
-        for slip in self.payslip_ids:
-            bank = slip.employee_id.mep_bank_account_id
-            if not bank:
-                raise ValidationError(
-                    f"Set a bank account for {slip.employee_id.name} before exporting."
-                )
-            output.writerow(
-                [
-                    slip.employee_id.name,
-                    bank.partner_id.name or slip.employee_id.name,
-                    bank.acc_number,
-                    self.currency_id.name,
-                    f"{slip.net:.2f}",
-                ]
-            )
-        filename = f"fieldhub-payroll-{self.start}-{self.end}.csv"
-        self.sudo().write(
-            {
-                "bank_csv": base64.b64encode(buffer.getvalue().encode("utf-8")),
-                "bank_csv_filename": filename,
-            }
-        )
-        return {
-            "type": "ir.actions.act_url",
-            "url": f"/web/content/mep.period/{self.id}/bank_csv?download=true&filename={filename}",
-            "target": "self",
-        }
+        self.check_access("read")
+        if not self.env.su and not any(self.env.user.has_group(g) for g in ("account.group_account_user","account.group_account_manager")):
+            raise AccessError("Accounting rights required to download payment instructions.")
+        if (self.company_id!=self.env.company or self.state!="approved" or not self.locked or self.move_id.state!="posted"
+            or self.move_id.reversal_move_ids.filtered(lambda m:m.state=="posted")):
+            raise UserError("Select an approved payroll with a posted, unreversed journal.")
+        buffer=io.StringIO(newline="")
+        writer=csv.writer(buffer)
+        writer.writerow(["employee","account_holder","account_number","currency","amount","bic","reference"])
+        invalid=[]
+        total=0.
+        for slip in self.payslip_ids.sorted("id"):
+            employee=slip.employee_id.sudo()
+            bank=employee._payment_bank()
+            try:
+                if not bank or not bank.active or not bank.allow_out_payment or bank.partner_id!=employee.work_contact_id or (bank.company_id and bank.company_id!=self.company_id) or (bank.currency_id and bank.currency_id!=self.currency_id) or slip.bank_snapshot!=employee._payment_key() or slip.net<=0:
+                    raise ValidationError("Review beneficiary")
+                validate_iban(bank.sanitized_acc_number)
+                bic=bank.bank_id.bic or ""
+                if bic and not re.fullmatch(r"[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?",bic):
+                    raise ValidationError("Check bank identifier")
+                names=[employee.name,bank.partner_id.name or employee.name]
+                if any(n.strip().startswith(("=","+","-","@")) or any(ord(c)<32 for c in n) for n in names):
+                    raise ValidationError("Invalid payment text")
+            except ValidationError:
+                invalid.append(employee.name)
+                continue
+            total+=slip.net
+            writer.writerow(names+[bank.sanitized_acc_number,self.currency_id.name,f"{slip.net:.{self.currency_id.decimal_places}f}",bic,f"PAY-{self.id}-{slip.id}"])
+        if invalid:
+            raise UserError("Review trusted IBAN, ownership, approval and payment amount for "+", ".join(invalid))
+        payable=sum(self.move_id.line_ids.filtered(lambda l:l.account_id==self.salary_payable_account_id).mapped("credit"))
+        if not total or not self.currency_id.is_zero(total-payable):
+            raise UserError("Payment total does not reconcile to the salary payable account.")
+        return buffer.getvalue().encode("utf-8")
 
 
 class Payslip(models.Model):
@@ -542,6 +557,7 @@ class Payslip(models.Model):
     )
     attendance_ids = fields.Many2many("hr.attendance", readonly=True)
     leave_ids = fields.Many2many("hr.leave", readonly=True)
+    bank_snapshot=fields.Char(groups="mep_core.group_Admin",readonly=True,copy=False)
     employer_contribution=fields.Monetary(readonly=True)
     date_start=fields.Date(related="period_id.start",store=True)
     date_stop=fields.Date(related="period_id.end",store=True)
