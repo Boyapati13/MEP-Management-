@@ -382,3 +382,27 @@ class TestFieldHubBusinessApps(TransactionCase):
         )
         self.assertEqual(generated.active["A1"].data_type, "s")
         self.assertTrue(generated.active["A1"].value.startswith("'="))
+
+    def test_preview_as_real_roles(self):
+        recipient=self.env["res.partner"].create(dict(name="Test",email="preview@example.test"))
+        for role in ("Admin","CommercialManager"):
+            user=self.env["res.users"].with_context(no_reset_password=True).create(dict(name=role, login="preview_"+role,groups_id=[Command.set([self.env.ref("mep_core.group_"+role).id])]))
+            campaign=self.env["mep.campaign"].with_user(user).create(dict(name=role,partner_ids=[Command.link(recipient.id)],body="Preview only"))
+            self.assertFalse(campaign.env.su)
+            campaign.action_prepare()
+            campaign.action_send_test()
+            self.assertEqual(campaign.outbox_ids.provider_reference,"sandbox")
+            with self.assertRaises(AccessError):
+                self.env["mep.message.outbox"].with_user(user).create(dict(campaign_id=campaign.id,partner_id=recipient.id,recipient="bad",body="bad"))
+            with self.assertRaises(ValidationError):
+                campaign.action_send_test()
+
+    def test_deferred_preview_does_not_block_others(self):
+        contacts=self.env["res.partner"].create([dict(name="Missing"),dict(name="Ready",email="safe@example.test")])
+        jobs=self.env["mep.campaign"].create([dict(name=r.name,trigger="scheduled",run_at="2024-01-01",body="Test only",partner_ids=[Command.link(r.id)]) for r in contacts])
+        jobs.action_prepare()
+        self.assertEqual(jobs.process_scheduled_campaigns(),1)
+        self.assertTrue(jobs[0].retry_at)
+        self.assertEqual(jobs[1].state,"done")
+        self.assertEqual(jobs.process_scheduled_campaigns(),0)
+        self.assertEqual(len(jobs.outbox_ids),1)
