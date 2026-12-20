@@ -73,7 +73,6 @@
             </group>
           </group>
           <group string="Statutory liability accounts" groups="mep_core.group_Admin">
-            <field name="employer_liability_account_id" readonly="locked"/>
             <field name="pf_liability_account_id" readonly="locked"/>
             <field name="esi_liability_account_id" readonly="locked"/>
             <field name="pt_liability_account_id" readonly="locked"/>
@@ -259,7 +258,6 @@
               Configure rates approved for the employee's jurisdiction and payroll period.
               This profile does not apply statutory thresholds or exemptions automatically.
             </div>
-            <field name="mep_employer_rate"/>
             <field name="mep_pf_rate"/>
             <field name="mep_esi_rate"/>
             <field name="mep_pt_rate"/>

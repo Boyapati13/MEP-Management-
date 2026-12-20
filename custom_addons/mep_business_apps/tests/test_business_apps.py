@@ -16,7 +16,9 @@ class TestFieldHubBusinessApps(TransactionCase):
             {
                 "groups_id": [
                     Command.link(cls.env.ref("mep_core.group_Admin").id),
-                    Command.link(cls.env.ref("mep_business_apps.group_hr_manager").id),
+                    Command.link(
+                        cls.env.ref("mep_business_apps.group_hr_manager").id
+                    ),
                 ]
             }
         )
@@ -31,9 +33,9 @@ class TestFieldHubBusinessApps(TransactionCase):
                 {
                     "name": "First service",
                     "kind": "field_service",
-                    "partner_id": self.env["res.partner"]
-                    .create({"name": "First service customer"})
-                    .id,
+                    "partner_id": self.env["res.partner"].create(
+                        {"name": "First service customer"}
+                    ).id,
                     "employee_id": employee.id,
                     "date_start": start,
                     "date_end": datetime(2026, 12, 1, 10),
@@ -41,9 +43,9 @@ class TestFieldHubBusinessApps(TransactionCase):
                 {
                     "name": "Overlapping appointment",
                     "kind": "appointment",
-                    "partner_id": self.env["res.partner"]
-                    .create({"name": "Appointment customer"})
-                    .id,
+                    "partner_id": self.env["res.partner"].create(
+                        {"name": "Appointment customer"}
+                    ).id,
                     "employee_id": employee.id,
                     "date_start": datetime(2026, 12, 1, 9, 30),
                     "date_end": datetime(2026, 12, 1, 10, 30),
@@ -74,7 +76,9 @@ class TestFieldHubBusinessApps(TransactionCase):
         appraisal.action_open_self_review()
         appraisal.write({"self_rating": "4", "self_summary": "Completed goals."})
         appraisal.action_submit_self_review()
-        appraisal.write({"manager_rating": "5", "manager_summary": "Strong delivery."})
+        appraisal.write(
+            {"manager_rating": "5", "manager_summary": "Strong delivery."}
+        )
         appraisal.action_complete()
         self.assertEqual(appraisal.state, "done")
 
@@ -136,7 +140,9 @@ class TestFieldHubBusinessApps(TransactionCase):
                 }
             )
         self.assertFalse(
-            referral_model.with_user(unrelated_user).search([("id", "=", referral.id)])
+            referral_model.with_user(unrelated_user).search(
+                [("id", "=", referral.id)]
+            )
         )
 
     def test_campaign_uses_only_sandbox_transport(self):
@@ -187,9 +193,9 @@ class TestFieldHubBusinessApps(TransactionCase):
             {
                 "name": "Scheduled visit",
                 "kind": "field_service",
-                "partner_id": self.env["res.partner"]
-                .create({"name": "Visit customer"})
-                .id,
+                "partner_id": self.env["res.partner"].create(
+                    {"name": "Visit customer"}
+                ).id,
                 "employee_id": employee.id,
                 "date_start": datetime(2026, 12, 2, 9),
                 "date_end": datetime(2026, 12, 2, 10),
@@ -272,7 +278,7 @@ class TestFieldHubBusinessApps(TransactionCase):
             .with_context(allowed_company_ids=[company_a.id])
             .create(
                 {
-                    "name": '=HYPERLINK("https://example.invalid","report")',
+                    "name": "=HYPERLINK(\"https://example.invalid\",\"report\")",
                     "source": "stock_movements",
                     "company_id": company_a.id,
                     "date_start": fields.Date.today(),
@@ -298,12 +304,12 @@ class TestFieldHubBusinessApps(TransactionCase):
         workbook_b.action_generate()
 
         workbook_model_a = self.env["mep.workbook"].with_user(user_a)
-        self.assertEqual(
-            workbook_model_a.search([("id", "=", workbook_a.id)]).ids, workbook_a.ids
-        )
+        self.assertEqual(workbook_model_a.search([("id", "=", workbook_a.id)]).ids, workbook_a.ids)
         self.assertFalse(workbook_model_a.search([("id", "=", workbook_b.id)]))
         with self.assertRaises(AccessError):
-            workbook_model_a.with_context(allowed_company_ids=[company_a.id]).create(
+            workbook_model_a.with_context(
+                allowed_company_ids=[company_a.id]
+            ).create(
                 {
                     "name": "Forbidden Company B report",
                     "source": "stock_movements",
@@ -315,49 +321,33 @@ class TestFieldHubBusinessApps(TransactionCase):
         self.assertTrue(
             self.env["ir.binary"]
             .with_user(user_a)
-            ._find_record(
-                res_model="mep.workbook", res_id=workbook_a.id, field="file_data"
-            )
+            ._find_record(res_model="mep.workbook", res_id=workbook_a.id, field="file_data")
         )
         assert_denied(lambda: workbook_b.with_user(user_a).read(["name", "file_data"]))
         assert_denied(
-            lambda: (
-                self.env["ir.binary"]
-                .with_user(user_a)
-                ._find_record(
-                    res_model="mep.workbook", res_id=workbook_b.id, field="file_data"
-                )
+            lambda: self.env["ir.binary"].with_user(user_a)._find_record(
+                res_model="mep.workbook", res_id=workbook_b.id, field="file_data"
             )
         )
 
-        attachment = (
-            self.env["ir.attachment"]
-            .sudo()
-            .search(
-                [
-                    ("res_model", "=", "mep.workbook"),
-                    ("res_id", "=", workbook_b.id),
-                    ("res_field", "=", "file_data"),
-                ],
-                limit=1,
-            )
+        attachment = self.env["ir.attachment"].sudo().search(
+            [
+                ("res_model", "=", "mep.workbook"),
+                ("res_id", "=", workbook_b.id),
+                ("res_field", "=", "file_data"),
+            ],
+            limit=1,
         )
         self.assertTrue(attachment)
         assert_denied(
-            lambda: (
-                self.env["ir.binary"]
-                .with_user(user_a)
-                ._find_record(
-                    res_model="ir.attachment", res_id=attachment.id, field="raw"
-                )
+            lambda: self.env["ir.binary"].with_user(user_a)._find_record(
+                res_model="ir.attachment", res_id=attachment.id, field="raw"
             )
         )
         self.assertTrue(
             self.env["ir.binary"]
             .with_user(multi_company_admin)
-            ._find_record(
-                res_model="mep.workbook", res_id=workbook_b.id, field="file_data"
-            )
+            ._find_record(res_model="mep.workbook", res_id=workbook_b.id, field="file_data")
         )
         self.assertFalse(
             self.env["mep.workbook"]
@@ -371,21 +361,13 @@ class TestFieldHubBusinessApps(TransactionCase):
             ._find_record(res_model="ir.attachment", res_id=attachment.id, field="raw")
         )
         assert_denied(
-            lambda: (
-                self.env["ir.binary"]
-                .with_user(employee)
-                ._find_record(
-                    res_model="mep.workbook", res_id=workbook_a.id, field="file_data"
-                )
+            lambda: self.env["ir.binary"].with_user(employee)._find_record(
+                res_model="mep.workbook", res_id=workbook_a.id, field="file_data"
             )
         )
         assert_denied(
-            lambda: (
-                self.env["ir.binary"]
-                .with_user(employee)
-                ._find_record(
-                    res_model="ir.attachment", res_id=attachment.id, field="raw"
-                )
+            lambda: self.env["ir.binary"].with_user(employee)._find_record(
+                res_model="ir.attachment", res_id=attachment.id, field="raw"
             )
         )
         with self.assertRaises(AccessError):
@@ -402,69 +384,25 @@ class TestFieldHubBusinessApps(TransactionCase):
         self.assertTrue(generated.active["A1"].value.startswith("'="))
 
     def test_preview_as_real_roles(self):
-        recipient = self.env["res.partner"].create(
-            dict(name="Test", email="preview@example.test")
-        )
-        for role in ("Admin", "CommercialManager"):
-            user = (
-                self.env["res.users"]
-                .with_context(no_reset_password=True)
-                .create(
-                    dict(
-                        name=role,
-                        login="preview_" + role,
-                        groups_id=[
-                            Command.set([self.env.ref("mep_core.group_" + role).id])
-                        ],
-                    )
-                )
-            )
-            campaign = (
-                self.env["mep.campaign"]
-                .with_user(user)
-                .create(
-                    dict(
-                        name=role,
-                        partner_ids=[Command.link(recipient.id)],
-                        body="Preview only",
-                    )
-                )
-            )
+        recipient=self.env["res.partner"].create(dict(name="Test",email="preview@example.test"))
+        for role in ("Admin","CommercialManager"):
+            user=self.env["res.users"].with_context(no_reset_password=True).create(dict(name=role, login="preview_"+role,groups_id=[Command.set([self.env.ref("mep_core.group_"+role).id])]))
+            campaign=self.env["mep.campaign"].with_user(user).create(dict(name=role,partner_ids=[Command.link(recipient.id)],body="Preview only"))
             self.assertFalse(campaign.env.su)
             campaign.action_prepare()
             campaign.action_send_test()
-            self.assertEqual(campaign.outbox_ids.provider_reference, "sandbox")
+            self.assertEqual(campaign.outbox_ids.provider_reference,"sandbox")
             with self.assertRaises(AccessError):
-                self.env["mep.message.outbox"].with_user(user).create(
-                    dict(
-                        campaign_id=campaign.id,
-                        partner_id=recipient.id,
-                        recipient="bad",
-                        body="bad",
-                    )
-                )
+                self.env["mep.message.outbox"].with_user(user).create(dict(campaign_id=campaign.id,partner_id=recipient.id,recipient="bad",body="bad"))
             with self.assertRaises(ValidationError):
                 campaign.action_send_test()
 
     def test_deferred_preview_does_not_block_others(self):
-        contacts = self.env["res.partner"].create(
-            [dict(name="Missing"), dict(name="Ready", email="safe@example.test")]
-        )
-        jobs = self.env["mep.campaign"].create(
-            [
-                dict(
-                    name=r.name,
-                    trigger="scheduled",
-                    run_at="2024-01-01",
-                    body="Test only",
-                    partner_ids=[Command.link(r.id)],
-                )
-                for r in contacts
-            ]
-        )
+        contacts=self.env["res.partner"].create([dict(name="Missing"),dict(name="Ready",email="safe@example.test")])
+        jobs=self.env["mep.campaign"].create([dict(name=r.name,trigger="scheduled",run_at="2024-01-01",body="Test only",partner_ids=[Command.link(r.id)]) for r in contacts])
         jobs.action_prepare()
-        self.assertEqual(jobs.process_scheduled_campaigns(), 1)
+        self.assertEqual(jobs.process_scheduled_campaigns(),1)
         self.assertTrue(jobs[0].retry_at)
-        self.assertEqual(jobs[1].state, "done")
-        self.assertEqual(jobs.process_scheduled_campaigns(), 0)
-        self.assertEqual(len(jobs.outbox_ids), 1)
+        self.assertEqual(jobs[1].state,"done")
+        self.assertEqual(jobs.process_scheduled_campaigns(),0)
+        self.assertEqual(len(jobs.outbox_ids),1)
