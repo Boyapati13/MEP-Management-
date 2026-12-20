@@ -41,13 +41,50 @@ project = ""
 for key in ("projects","tasks","updates","punchlist","rfis","incidents"):
     label = "UI QA "+uuid.uuid4().hex[:12]
     body = dict(project=project, name=label, csrf_token=workspace["csrf"],detail="QA",notes="QA fixture",due="2028-03-04")
+    body["submission"]=str(uuid.uuid4())
     record = call("create/"+key,body)
+    try:
+        call("create/"+key,body)
+    except HTTPError as exc:
+        assert exc.code==409, exc.code
+    else:
+        raise AssertionError("Replay accepted for "+key)
     if key=="projects":
         project=record["id"]
     result=call("register/"+key+"?"+urlencode({"q":label,"project":project}))
     assert result["total"]==1 and result["rows"][0]["id"]==record["id"]
     if key=="tasks":
+        task=record["id"]
         assert result["rows"][0]["date_deadline"]=="2028-03-04"
     print(key,"create and read passed",flush=True)
 assert call("workspace?project="+str(project))["stats"]["mine"]==1
 print("Project filter, CSRF, unknown model and disallowed writes passed")
+for _ in range(2):
+    assert call(f"task/{task}/complete",{"csrf_token":workspace["csrf"]})["state"]=="1_done"
+stats=call("workspace?project="+str(project))["stats"]
+assert stats["open"]==0 and stats["done"]==1
+print("Six replay rejections and repeated task completion passed")
+
+# Separate sessions avoid confusing session serialization with a database guard.
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+gate=Barrier(2,timeout=60)
+shared = str(uuid.uuid4())
+def submit_once(_):
+    browser=build_opener(ProxyHandler({}),HTTPCookieProcessor(CookieJar()))
+    with browser.open(req,timeout=45) as response:
+        assert json.load(response)["result"]["uid"]
+    with browser.open(base+"/fieldhub/api/workspace",timeout=45) as response:
+        token=json.load(response)["csrf"]
+    body=urlencode(dict(name=shared,submission=shared,project=project,csrf_token=token)).encode()
+    gate.wait()
+    try:
+        with browser.open(base+"/fieldhub/api/create/tasks",body,timeout=60) as response:
+            return response.status
+    except HTTPError as exc:
+        return exc.code
+with ThreadPoolExecutor(max_workers=2) as pool:
+    codes=sorted(pool.map(submit_once,range(2)))
+assert codes==[200,409], codes
+assert call("register/tasks?q="+shared)["total"]==1
+print("Two concurrent sessions created exactly one task")

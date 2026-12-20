@@ -19,10 +19,12 @@ const column=(x:string)=>x.replace(/^(mep_|display_)/,'').replace(/_id$/,'').rep
 async function api(url:string,options:RequestInit={}){
  const res=await fetch('/fieldhub/api/'+url,{...options,cache:'no-store',credentials:'same-origin'})
  if(res.redirected||res.status===401){location.replace('/web/login?redirect=/fieldhub');throw Error('Sign in again.')}
+ if(res.status===409)throw Error('Already submitted or blocked. Close this form and refresh the register.')
  if(!res.ok)throw Error(res.status===403?'Access denied. Check your role and project membership.':'Request failed ('+res.status+'). Refresh before retrying.')
  return res.json()
 }
 function App(){
+ const submission=React.useRef('')
  const [data,setData]=useState<Data>(),[list,setList]=useState<{rows:Row[],total:number}>({rows:[],total:0})
  const [view,setView]=useState('dashboard'),[project,setProject]=useState(''),[page,setPage]=useState(0),[filter,setFilter]=useState(''),[q,search]=useState('')
  const [busy,loading]=useState(true),[rev,reload]=useState(0),[error,fail]=useState(''),[modal,show]=useState(''),[saving,save]=useState(false)
@@ -68,10 +70,20 @@ function App(){
  const {open=0,done=0}=d.stats, total=open+done
  const progress=total?Math.round(done*100/total):0
  const openRecord=(r:Row)=>{inspect(r);show('record')}
- const newItem=(id:string)=>{fail('');show(id)}
+ const newItem=(id:string)=>{submission.current=crypto.randomUUID();fail('');show(id)}
+ async function finish(id:number){
+   if(saving||!confirm('Mark this task as completed?'))return
+   save(true);fail('')
+   try {
+     await api('task/'+id+'/complete',{method:'POST',body:new URLSearchParams({csrf_token:d.csrf})})
+     inspect(undefined);show('');reload(rev+1)
+   }catch(e){fail((e as Error).message)}
+   finally{save(false)}
+ }
  async function submit(e:React.FormEvent<HTMLFormElement>){
    e.preventDefault();if(saving)return
    const body=new FormData(e.currentTarget);body.set('csrf_token',d.csrf)
+   body.set('submission',submission.current)
    save(true);fail('')
    try{
      const result=await api('create/'+modal,{method:'POST',body})
@@ -129,6 +141,8 @@ function App(){
  {['tasks','rfis'].includes(modal)&&<label>Due date<input name="due" type="date" min={dayKey()}/></label>}
  {!['projects','tasks'].includes(modal)&&<label>Notes<textarea name="notes" maxLength={5000}/></label>}
  {error&&<p role="alert">{error}</p>}<button disabled={saving} className="primary">{saving?'Saving…':'Save'}</button></form>}
+ {record&&key==='tasks'&&record.can_complete===true&&<button className="primary" disabled={saving} onClick={()=>finish(record.id)}>Complete task</button>}
+ {record&&error&&<p role="alert">{error}</p>}
  </section></div>}
  </div>
 }

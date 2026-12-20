@@ -3,7 +3,9 @@ from odoo import http, fields
 from odoo.addons.website.controllers.main import Website
 from odoo.exceptions import AccessError, ValidationError
 from odoo.http import request
-from werkzeug.exceptions import BadRequest, Forbidden, NotFound
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
+from odoo.addons.orbit_bridge.duplicates import DuplicateEntry, reserve
+from uuid import UUID
 from datetime import date
 
 class Landing(Website):
@@ -110,7 +112,7 @@ class Data(http.Controller):
 
     @http.route('/fieldhub/api/register/<string:key>', type='http', auth='user', methods=['GET'])
     def rows(self, key, project='', page='0', q='', task_filter='', **kw):
-        _, available = scope()
+        roles, available = scope()
         if key not in available:
             raise Forbidden()
         env = request.env
@@ -139,16 +141,27 @@ class Data(http.Controller):
         rows = obj.search_read(domain, columns, limit=100, offset=int(page)*100, order='id desc')
         if key=='tasks':
             for row in rows:
+                row['can_complete'] = (
+                    row['state'] not in ('1_done','1_canceled','04_waiting_normal')
+                    and (env.uid in row['user_ids'] or bool({'Admin','ProjectManager'}.intersection(roles)))
+                    and obj.browse(row['id']).has_access('write')
+                )
                 if row['date_deadline']:
                     row['date_deadline']=fields.Datetime.context_timestamp(obj,fields.Datetime.to_datetime(row['date_deadline'])).date().isoformat()
         return reply(dict(rows=rows, total=obj.search_count(domain)))
 
     @http.route('/fieldhub/api/create/<string:key>',type='http',auth='user',methods=['POST'],csrf=True)
-    def create(self,key,name='',project='',notes='',detail='',due='',**kw):
+    def create(self,key,name='',project='',notes='',detail='',due='',submission='',**kw):
         _, available = scope()
         if not available.get(key,{}).get('create'):
             raise Forbidden()
         env = request.env
+        try:
+            token = UUID(submission)
+        except ValueError as exc:
+            raise BadRequest() from exc
+        if token.version != 4:
+            raise BadRequest()
         if not name.strip() or len(name)>200 or len(notes)>5000 or len(detail)>200:
             raise BadRequest()
         vals = {'name': name.strip()}
@@ -185,10 +198,36 @@ class Data(http.Controller):
                     vals['due_date']=day
         try:
             with env.cr.savepoint():
+                reserve(env, 'workspace_submission', {'reference': str(token)})
                 record=env[REGISTERS[key][0]].create(vals)
                 record.check_access('read')
                 if record.company_id != env.company:
                     raise AccessError('Company mismatch')
+        except DuplicateEntry as exc:
+            raise Conflict() from exc
         except (AccessError,ValidationError):
             raise Forbidden()
         return reply({'id':record.id})
+
+    @http.route('/fieldhub/api/task/<int:task_id>/complete', type='http',
+                auth='user', methods=['POST'], csrf=True)
+    def complete(self, task_id, **kw):
+        roles, available = scope()
+        if 'tasks' not in available:
+            raise Forbidden()
+        env = request.env
+        task = env['project.task'].search([
+            ('id', '=', task_id), ('company_id', '=', env.company.id),
+            ('project_id', '!=', False)
+        ], limit=1)
+        if not task:
+            raise NotFound()
+        if env.user not in task.user_ids and not {'Admin','ProjectManager'}.intersection(roles):
+            raise Forbidden()
+        if not task.has_access('write'):
+            raise Forbidden()
+        if task.state == '1_canceled' or task.state == '04_waiting_normal':
+            raise Conflict()
+        if task.state != '1_done':
+            task.write({'state': '1_done'})
+        return reply({'id': task.id, 'state': task.state})

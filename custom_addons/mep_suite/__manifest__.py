@@ -5,6 +5,7 @@
     "author": "FieldHub",
     "license": "LGPL-3",
     "depends": [
+        "orbit_bridge",
         "project",
         "sale_management",
         "purchase",

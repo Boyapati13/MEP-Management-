@@ -60,6 +60,12 @@ async function run(){
    await tab.locator('[role=dialog]').getByRole('button',{name:'Schedule'}).click()
    await tab.getByRole('button',{name:'Board',exact:true}).click()
    await tab.locator('.board').getByText('QA tasks '+suffix).waitFor()
+   await tab.locator('.board').getByText('QA tasks '+suffix).click()
+   tab.once('dialog',dialog=>dialog.accept())
+   const complete=tab.waitForResponse(r=>r.url().endsWith('/complete'))
+   await tab.getByRole('button',{name:'Complete task'}).click()
+   assert.equal((await complete).status(),200)
+   await tab.locator('.board section').filter({hasText:'Completed'}).getByText('QA tasks '+suffix).waitFor()
    console.log('Theme, palette and task board passed')
  }
  for(const item of await tab.locator('aside button[data-view]').all()){
