@@ -1,0 +1,135 @@
+import React,{useEffect,useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {CalendarDays,Menu,Plus,Search,Sun,Moon,RefreshCw,LogOut,ArrowUpRight,Grid2X2,Command,Building2,X,ChevronRight,ChevronLeft,ClipboardCheck,Clock3,ListTodo,UserRoundCheck} from 'lucide-react'
+import {DOMAINS,ROUTE_ITEMS} from '../app/routes'
+import {Calendar} from '../erp/calendar'
+import {dayKey} from '../workPriorities'
+import './workspace.css'
+
+type Register={columns:string[],create:boolean}
+type Data={registers:Record<string,Register>,user:string,roles:string[],company:string,brand:string,uid:number,companyId:number,csrf:string,maintenance:boolean,projects:{id:number,name:string}[],stats:Record<string,number>}
+type Row={id:number,name:string,state:string,date_deadline:string,project_id:[number,string],[key:string]:unknown}
+const metrics=[
+ ['open','Open tasks',ListTodo],['overdue','Overdue',Clock3],['mine','Assigned to me',UserRoundCheck],['done','Completed',ClipboardCheck]
+] as const
+const labels:Record<string,string>={projects:'Project',tasks:'Task',updates:'Daily log',punchlist:'Snag',rfis:'RFI',incidents:'Safety incident'}
+const states:Record<string,string>={'01_in_progress':'In progress','02_changes_requested':'Changes requested','03_approved':'Approved','04_waiting_normal':'Waiting','1_done':'Completed','1_canceled':'Cancelled'}
+const display=(x:unknown)=>Array.isArray(x)?String(x[1]||'—'):x===false||x==null?'—':states[String(x)]||String(x)
+const column=(x:string)=>x.replace(/^(mep_|display_)/,'').replace(/_id$/,'').replaceAll('_',' ')
+async function api(url:string,options:RequestInit={}){
+ const res=await fetch('/fieldhub/api/'+url,{...options,cache:'no-store',credentials:'same-origin'})
+ if(res.redirected||res.status===401){location.replace('/web/login?redirect=/fieldhub');throw Error('Sign in again.')}
+ if(!res.ok)throw Error(res.status===403?'Access denied. Check your role and project membership.':'Request failed ('+res.status+'). Refresh before retrying.')
+ return res.json()
+}
+function App(){
+ const [data,setData]=useState<Data>(),[list,setList]=useState<{rows:Row[],total:number}>({rows:[],total:0})
+ const [view,setView]=useState('dashboard'),[project,setProject]=useState(''),[page,setPage]=useState(0),[filter,setFilter]=useState(''),[q,search]=useState('')
+ const [busy,loading]=useState(true),[rev,reload]=useState(0),[error,fail]=useState(''),[modal,show]=useState(''),[saving,save]=useState(false)
+ const [menu,toggle]=useState(false),[palette,find]=useState(''),[board,setBoard]=useState(false),[record,inspect]=useState<Row>()
+ const [theme,paint]=useState('light'),[grid,lines]=useState(true)
+ const pref=data?'fieldhub:'+data.companyId+':'+data.uid:''
+ useEffect(()=>{if(pref){paint(localStorage.getItem(pref)||'light');lines(localStorage.getItem(pref+'grid')!=='off')}},[pref])
+ const key=['dashboard','calendar'].includes(view)?'tasks':view
+ useEffect(()=>{
+   const c=new AbortController(), options={signal:c.signal}
+   loading(true);fail('');setList({rows:[],total:0})
+   const timer=setTimeout(async()=>{
+     try{
+       const d:Data=await api('workspace?project='+project,options)
+       if(!c.signal.aborted)setData(d)
+       if(d.registers[key]){
+         const result=await api('register/'+key+'?'+new URLSearchParams({project,page:String(page),q,task_filter:filter}),options)
+         if(!c.signal.aborted)setList(result)
+       }
+     }catch(e){if(!c.signal.aborted)fail((e as Error).message)}
+     finally{if(!c.signal.aborted)loading(false)}
+   },q?220:0)
+   return ()=>{clearTimeout(timer);c.abort()}
+ },[view,project,page,filter,q,rev])
+ useEffect(()=>{
+   const handler=(e:KeyboardEvent)=>{
+     if(e.key==='Escape'&&!saving){show('');inspect(undefined)}
+     if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!saving){e.preventDefault();find('');show('search')}
+   }
+   window.addEventListener('keydown',handler)
+   return ()=>window.removeEventListener('keydown',handler)
+ },[saving])
+ function go(v:string,f='',text=''){
+    setView(v);setFilter(f);search(text);setPage(0);show('');inspect(undefined);setBoard(false);if(innerWidth<850)toggle(false)
+ }
+ if(!data)return <div className="p-8">{error||'Opening FieldHub…'} {error&&<button onClick={()=>reload(rev+1)}>Retry</button>}</div>
+ const d=data
+ const routes=[...ROUTE_ITEMS,{id:'incidents',domain:'technical',icon:ClipboardCheck,label:'Safety incidents'},{id:'reports',domain:'controls',icon:ListTodo,label:'Reports'},{id:'calendar',domain:'delivery',icon:CalendarDays,label:'Calendar'}].filter(r=>r.id==='dashboard'||d.registers[r.id==='calendar'?'tasks':r.id])
+ const title=(id:string)=>routes.find(r=>r.id===id)?.label||id
+ const name=d.projects.find(p=>String(p.id)===project)?.name||'All projects'
+ const reg=d.registers[key]
+ const cols=reg?.columns.filter(c=>c!=='user_ids')||[]
+ const {open=0,done=0}=d.stats, total=open+done
+ const progress=total?Math.round(done*100/total):0
+ const openRecord=(r:Row)=>{inspect(r);show('record')}
+ const newItem=(id:string)=>{fail('');show(id)}
+ async function submit(e:React.FormEvent<HTMLFormElement>){
+   e.preventDefault();if(saving)return
+   const body=new FormData(e.currentTarget);body.set('csrf_token',d.csrf)
+   save(true);fail('')
+   try{
+     const result=await api('create/'+modal,{method:'POST',body})
+     setProject(modal==='projects'?String(result.id):String(body.get('project')))
+     go(modal);reload(rev+1)
+   }catch(e){fail((e as Error).message)}
+   finally{save(false)}
+ }
+ const actions=Object.keys(labels).filter(k=>d.registers[k]?.create&&(k==='projects'||d.projects.length))
+ const tasks=(items:Row[])=>items.map(r=><button key={r.id} className="task" onClick={()=>openRecord(r)}>
+   <i className={r.state==='1_done'?'green':''}/><span className="grow text-left">{r.name}<small>{display(r.project_id)}</small></span><span>{r.date_deadline||'No deadline'}</span><ChevronRight size={14}/></button>)
+ const pagination=list.total>100&&<div className="tools"><button disabled={!page} onClick={()=>setPage(page-1)} aria-label="Previous page"><ChevronLeft/></button>{page*100+1}–{page*100+list.rows.length} of {list.total}<button aria-label="Next page" disabled={(page+1)*100>=list.total} onClick={()=>setPage(page+1)}><ChevronRight/></button></div>
+ return <div className={'shell '+theme+(grid?' gridpaper':'')+(menu?' flipped':'')}>
+ <aside>
+   <div className="brand"><b><Building2/></b><strong>{d.brand}</strong><button className="mobile" onClick={()=>toggle(false)} aria-label="Close menu"><X/></button></div>
+   <nav>{DOMAINS.map(domain=>{
+     const items=routes.filter(r=>r.domain===domain.id)
+     return !!items.length&&<section key={domain.id}><small>{domain.label}</small>{items.map(r=><button title={r.label} data-view={r.id} className={view===r.id?'active':''} key={r.id} onClick={()=>go(r.id)}><r.icon size={17}/><span>{r.label}</span></button>)}</section>
+   })}</nav>
+   <footer><strong>{d.user}</strong><small>{d.roles.join(' · ')||d.company}</small><a href="/web/session/logout?redirect=/fieldhub"><LogOut size={15}/> Sign out</a></footer>
+ </aside>
+ <div className="work">
+ <header><button aria-label="Toggle navigation" onClick={()=>toggle(!menu)}><Menu/></button>
+ <select aria-label="Project" value={project} onChange={e=>{setProject(e.target.value);go(view)}}><option value="">All projects</option>{d.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+ <div className="grow"/><button className="finder" aria-label="Find workspace" onClick={()=>{find('');show('search')}}><Search/><span>Find a workspace</span><Command size={13}/></button>
+ <button aria-label="Refresh" onClick={()=>reload(rev+1)}><RefreshCw className={busy?'animate-spin':''}/></button>
+ <button aria-label="Graph paper" onClick={()=>{lines(!grid);localStorage.setItem(pref+'grid',grid?'off':'on')}}><Grid2X2/></button>
+ <button aria-label="Theme" onClick={()=>{const s=theme==='dark'?'light':'dark';paint(s);localStorage.setItem(pref,s)}}>{theme==='light'?<Moon/>:<Sun/>}</button></header>
+ <main aria-busy={busy}>
+ <div className="line mb-6"><div><small>{d.company} / {name}</small><h1>{view==='dashboard'?'Project overview':title(view)}</h1></div>
+ {view==='dashboard'?actions.length>0&&<button className="primary" onClick={()=>show('create')}><Plus/>Create</button>:reg?.create&&view!=='calendar'&&<button className="primary" onClick={()=>newItem(key)}><Plus/>New {labels[key].toLowerCase()}</button>}</div>
+ {error&&!modal&&<p role="alert">{error}</p>}
+ {view==='dashboard'?<>
+ {reg&&<div className="metrics">{metrics.map(([id,label,Icon])=><button className="panel" key={id} onClick={()=>go('tasks',id)}><div className="line"><Icon/><ArrowUpRight size={16}/></div><b>{d.stats[id]??'—'}</b>{label}</button>)}</div>}
+ <div className="columns"><section className="panel">
+ <div className="line"><h2>Recent tasks</h2>{reg&&<button onClick={()=>go('tasks')}>Schedule <ArrowUpRight/></button>}</div>
+ {tasks(list.rows.slice(0,6))}
+ {!busy&&!list.total&&<div className="empty"><ClipboardCheck/><h2>{reg?'No tasks in this view':'Task access restricted'}</h2>{actions.includes('tasks')&&<button onClick={()=>newItem('tasks')}>Assign a task to myself</button>}</div>}
+ </section><div className="space-y-4">
+ {reg&&<section className="panel"><h2>Task completion</h2><button className="ring" style={{background:'conic-gradient(var(--accent) '+progress+'%,var(--line) 0)'}} onClick={()=>go('tasks','done')}><b>{total?progress+'%':'—'}</b></button><p className="text-center">{done} of {total} tasks completed</p></section>}
+ <section className="panel"><h2>Quick actions</h2>{actions.map(k=><button className="quick" key={k} onClick={()=>newItem(k)}><Plus/>{labels[k]}</button>)}{!actions.length&&<p>Read access only</p>}</section></div></div>
+ </>:view==='calendar'?<><Calendar description="Task deadlines on this page" events={list.rows.filter(r=>r.date_deadline).map(r=>({id:String(r.id),title:r.name,day:r.date_deadline,view:'Tasks'}))} go={(_,t)=>go('tasks','',t)}/>{pagination}</>:<section className="panel">
+ <div className="line mb-4"><div className="tools"><Search/><input placeholder="Search this register" value={q} onChange={e=>{search(e.target.value);setPage(0)}}/></div>
+ {key==='tasks'&&<div className="tools"><select aria-label="Task filter" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0)}}><option value="">All tasks</option>{metrics.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select><button onClick={()=>setBoard(!board)}>{board?'Table':'Board'}</button></div>}<small>{list.total} records</small></div>
+ {project&&!reg?.columns.includes('project_id')&&<p>Company register · all projects</p>}
+ {board?<div className="board">{Object.entries(states).filter(([id])=>id!=='1_canceled').map(([id,label])=><section key={id}><h2>{label}</h2>{tasks(list.rows.filter(r=>r.state===id))}</section>)}</div>:
+ <div className="overflow-auto"><table><thead><tr>{cols.map(c=><th key={c}>{column(c)}</th>)}</tr></thead><tbody>{list.rows.map(r=><tr key={r.id}>{cols.map((c,i)=><td key={c}>{i?display(r[c]):<button onClick={()=>openRecord(r)}>{display(r[c])} <ArrowUpRight/></button>}</td>)}</tr>)}</tbody></table></div>}
+ {!busy&&!list.total&&<p className="empty">No matching records</p>}{pagination}</section>}
+ </main></div>
+ {modal&&<div className="shade"><section className="panel dialog" role="dialog" aria-modal="true"><div className="line"><h2>{modal==='search'?'Find a workspace':modal==='create'?'Create':record?title(key)+' #'+record.id:'New '+labels[modal]}</h2><button aria-label="Close" disabled={saving} onClick={()=>{show('');inspect(undefined);fail('')}}><X/></button></div>
+ {modal==='search'?<><input autoFocus placeholder="Search workspaces and projects" value={palette} onChange={e=>find(e.target.value)}/>{routes.filter(r=>r.label.toLowerCase().includes(palette.toLowerCase())).map(r=><button key={r.id} className="quick" onClick={()=>go(r.id)}><r.icon/>{r.label}</button>)}{d.projects.filter(p=>p.name.toLowerCase().includes(palette.toLowerCase())).map(p=><button key={p.id} className="quick" onClick={()=>{setProject(String(p.id));go('dashboard')}}><Building2/>{p.name}</button>)}</>:modal==='create'?actions.map(k=><button className="quick" key={k} onClick={()=>newItem(k)}><Plus/>{labels[k]}</button>):record?cols.map(c=><div key={c} className="py-2"><small>{column(c)}</small>{display(record[c])}</div>):<form onSubmit={submit}>
+ <label>Name<input name="name" required maxLength={200} autoFocus/></label>
+ {modal!=='projects'&&<label>Project<select required name="project" defaultValue={project}><option value="">Select a project</option>{d.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+ {['projects','updates','punchlist','incidents'].includes(modal)&&<label>{{projects:'Client',updates:'Weather',punchlist:'Location',incidents:'Location'}[modal]}<input name="detail" maxLength={200}/></label>}
+ {['tasks','rfis'].includes(modal)&&<label>Due date<input name="due" type="date" min={dayKey()}/></label>}
+ {!['projects','tasks'].includes(modal)&&<label>Notes<textarea name="notes" maxLength={5000}/></label>}
+ {error&&<p role="alert">{error}</p>}<button disabled={saving} className="primary">{saving?'Saving…':'Save'}</button></form>}
+ </section></div>}
+ </div>
+}
+createRoot(document.getElementById('fh-app')!).render(<App/>)

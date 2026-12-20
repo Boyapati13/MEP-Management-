@@ -1,0 +1,194 @@
+"""Session-only FieldHub endpoints. Never accept model names or ORM domains from clients."""
+from odoo import http, fields
+from odoo.addons.website.controllers.main import Website
+from odoo.exceptions import AccessError, ValidationError
+from odoo.http import request
+from werkzeug.exceptions import BadRequest, Forbidden, NotFound
+from datetime import date
+
+class Landing(Website):
+    @http.route()
+    def index(self, **kw):
+        return request.redirect('/fieldhub')
+
+# FieldHub route -> model, explicit columns. Native ACLs and record rules still apply.
+REGISTERS = {
+    'projects': ('project.project', 'name mep_client mep_status'),
+    'tasks': ('project.task', 'name project_id state date_deadline user_ids'),
+    'updates': ('mep.dailylog', 'name project_id date stage weather crew notes'),
+    'punchlist': ('mep.snag', 'name project_id stage location priority notes'),
+    'rfis': ('mep.rfi', 'name project_id stage due_date notes'),
+    'documents': ('mep.document', 'name project_id revision category date_added attachment_name'),
+    'boq': ('mep.boq.item', 'name project_id item_number unit tender_quantity installed_quantity claimed_quantity certified_quantity'),
+    'change_orders': ('mep.change.order', 'name project_id number state notes'),
+    'submittals': ('mep.submittal', 'name project_id stage notes'),
+    'ncrs': ('mep.ncr', 'name project_id stage notes'),
+    'risks': ('mep.risk', 'name project_id notes'),
+    'commissioning': ('mep.commissioning', 'name project_id notes'),
+    'handover': ('mep.handover', 'name project_id notes'),
+    'site-instructions': ('mep.instruction', 'name project_id state notes'),
+    'sites': ('mep.site', 'name project_id radius'),
+    'warehouse': ('stock.warehouse', 'name code'),
+    'inventory': ('stock.quant', 'product_id location_id quantity reserved_quantity product_uom_id'),
+    'procurement': ('purchase.order', 'name project_id partner_id state date_order'),
+    'workers': ('hr.employee', 'name department_id job_id'),
+    'equipment': ('maintenance.equipment', 'name category_id'),
+    'payroll': ('mep.period', 'name project_id start end state locked payslip_count'),
+    'incidents': ('mep.incident', 'name project_id date location stage notes'),
+    'reports': ('mep.workbook', 'name project_id source date_start date_end generated_at file_name'),
+}
+CREATE = {'projects','tasks','updates','punchlist','rfis','incidents'}
+COMMERCIAL = {'boq','change_orders','warehouse','inventory','procurement','payroll'}
+ROLES = ('Admin','CommercialManager','ProjectManager','SiteEngineer','Worker','SiteSupervisor','SafetyOfficer','QAQC')
+
+
+def scope():
+    env = request.env
+    user = env.user
+    if user.share or not user.has_group('mep_core.group_member'):
+        raise Forbidden()
+    roles = [r for r in ROLES if env.ref('mep_core.group_'+r, raise_if_not_found=False)
+             and user.has_group('mep_core.group_'+r)]
+    available = {}
+    for key, (model, columns) in REGISTERS.items():
+        if key in COMMERCIAL:
+            allowed = {'Admin','CommercialManager'}
+            if key != 'payroll':
+                allowed.add('ProjectManager')
+            if key in ('procurement','inventory'):
+                allowed.add('SiteEngineer')
+            if not allowed.intersection(roles):
+                continue
+        if model not in env or not env[model].has_access('read'):
+            continue
+        obj = env[model]
+        permitted = obj.fields_get(columns.split()+['company_id'], attributes=['type'])
+        if 'company_id' not in permitted or not set(columns.split()).issubset(permitted):
+            continue
+        available[key] = dict(columns=columns.split(), create=key in CREATE and obj.has_access('create'))
+    return roles, available
+
+
+def reply(data):
+    return request.make_json_response(data, headers=[('Cache-Control','private, no-store')])
+
+
+def project_id(value):
+    if not value:
+        return None
+    if not str(value).isdigit():
+        raise BadRequest()
+    env = request.env
+    project = env['project.project'].search([('id','=',int(value)),('company_id','=',env.company.id)],limit=1)
+    if not project:
+        raise NotFound()
+    return project.id
+
+
+class Data(http.Controller):
+    @http.route('/fieldhub/api/workspace', type='http', auth='user', methods=['GET'])
+    def workspace(self, project='', **kw):
+        roles, available = scope()
+        env = request.env
+        pid = project_id(project)
+        domain = [('company_id','=',env.company.id)]
+        if pid:
+            domain.append(('project_id','=',pid))
+        tasks = env['project.task']
+        stats = {}
+        if 'tasks' in available:
+            base = domain + [('project_id','!=',False),('state','!=','1_canceled')]
+            active = base + [('state','!=','1_done')]
+            stats = dict(open=tasks.search_count(active),
+                         done=tasks.search_count(base+[('state','=','1_done')]),
+                         overdue=tasks.search_count(active+[('date_deadline','<',fields.Datetime.now())]),
+                         mine=tasks.search_count(active+[('user_ids','in',[env.uid])]))
+        return reply(dict(company=env.company.name, brand=env.company.fieldhub_brand, companyId=env.company.id,
+                          user=env.user.name, uid=env.uid, roles=roles, registers=available, stats=stats,
+                          projects=env['project.project'].search_read([('company_id','=',env.company.id)],['name'],order='name,id') if 'projects' in available else [],
+                          csrf=request.csrf_token(), maintenance=env.user.has_group('base.group_system')))
+
+    @http.route('/fieldhub/api/register/<string:key>', type='http', auth='user', methods=['GET'])
+    def rows(self, key, project='', page='0', q='', task_filter='', **kw):
+        _, available = scope()
+        if key not in available:
+            raise Forbidden()
+        env = request.env
+        columns = available[key]['columns']
+        obj = env[REGISTERS[key][0]]
+        domain = [('company_id','=',env.company.id)]
+        pid = project_id(project)
+        if pid and 'project_id' in columns:
+            domain.append(('project_id','=',pid))
+        if key == 'inventory':
+            domain.append(('location_id.usage','=','internal'))
+        if key == 'tasks':
+            domain += [('project_id','!=',False),('state','!=','1_canceled')]
+            if task_filter in ('mine','overdue','open'):
+                domain.append(('state','!=','1_done'))
+            if task_filter == 'done':
+                domain.append(('state','=','1_done'))
+            if task_filter == 'mine':
+                domain.append(('user_ids','in',[env.uid]))
+            if task_filter == 'overdue':
+                domain.append(('date_deadline','<',fields.Datetime.now()))
+        if q.strip():
+            domain.append(('product_id.display_name' if key=='inventory' else 'display_name','ilike',q.strip()[:120]))
+        if not page.isdigit() or len(page)>6:
+            raise BadRequest()
+        rows = obj.search_read(domain, columns, limit=100, offset=int(page)*100, order='id desc')
+        if key=='tasks':
+            for row in rows:
+                if row['date_deadline']:
+                    row['date_deadline']=fields.Datetime.context_timestamp(obj,fields.Datetime.to_datetime(row['date_deadline'])).date().isoformat()
+        return reply(dict(rows=rows, total=obj.search_count(domain)))
+
+    @http.route('/fieldhub/api/create/<string:key>',type='http',auth='user',methods=['POST'],csrf=True)
+    def create(self,key,name='',project='',notes='',detail='',due='',**kw):
+        _, available = scope()
+        if not available.get(key,{}).get('create'):
+            raise Forbidden()
+        env = request.env
+        if not name.strip() or len(name)>200 or len(notes)>5000 or len(detail)>200:
+            raise BadRequest()
+        vals = {'name': name.strip()}
+        if key=='projects':
+            vals.update(company_id=env.company.id,mep_client=detail.strip(),mep_members=[(4,env.uid)])
+            if not env.user.has_group('mep_core.group_Admin'):
+                vals.pop('mep_members')
+        else:
+            pid = project_id(project)
+            if not pid:
+                raise BadRequest()
+            vals['project_id']=pid
+            if key!='tasks':
+                vals['notes']=notes
+            if key=='incidents':
+                vals['date']=fields.Date.context_today(env.user)
+            if key in ('punchlist','incidents'):
+                vals['location']=detail
+            if key=='updates':
+                vals.update(date=fields.Date.context_today(env.user),weather=detail)
+            if key=='tasks':
+                vals['user_ids']=[(4,env.uid)]
+            if due and key in ('tasks','rfis'):
+                try:
+                    day=date.fromisoformat(due)
+                except ValueError as exc:
+                    raise BadRequest() from exc
+                if key=='tasks':
+                    import pytz
+                    from datetime import datetime, time
+                    local=pytz.timezone(env.user.tz or 'UTC').localize(datetime.combine(day,time(17)))
+                    vals['date_deadline']=local.astimezone(pytz.utc).replace(tzinfo=None)
+                else:
+                    vals['due_date']=day
+        try:
+            with env.cr.savepoint():
+                record=env[REGISTERS[key][0]].create(vals)
+                record.check_access('read')
+                if record.company_id != env.company:
+                    raise AccessError('Company mismatch')
+        except (AccessError,ValidationError):
+            raise Forbidden()
+        return reply({'id':record.id})

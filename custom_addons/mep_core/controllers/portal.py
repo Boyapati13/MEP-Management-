@@ -23,7 +23,7 @@ class Workspace(http.Controller):
         if env.user.share:
             return request.redirect("/my/fieldhub")
         if not env.user.has_group("mep_core.group_member"):
-            return request.redirect("/odoo")
+            return request.not_found()
         menus = env["ir.ui.menu"]
         visible = menus.browse(menus._visible_menu_ids())
         actions = {
@@ -51,7 +51,7 @@ class Workspace(http.Controller):
             if not model.has_access("read") or "company_id" not in model._fields:
                 continue
             count = model.search_count([("company_id", "=", env.company.id)])
-            sections.append((label, count, "/odoo/action-%d" % target.id))
+            sections.append((label, count))
         return request.render(
             "mep_core.workspace",
             {"sections": sections},

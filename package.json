@@ -34,7 +34,8 @@
     "test:doc-extraction": "tsx tests/test_contractor_doc_extraction.ts",
     "test:dataflow": "tsx tests/test_full_dataflow_integration.ts",
     "test:realtime": "tsx tests/test_realtime_client.ts && tsx tests/test_realtime_suite.ts",
-    "test:legacy-build": "vite build && esbuild tests/legacy/server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs"
+    "test:legacy-build": "vite build && esbuild tests/legacy/server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build:workspace": "vite build --config vite.workspace.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.2",
