@@ -155,3 +155,12 @@ New business modules are on hold. FieldHub provides the interface and session. T
 - [x] Reconciled 1,000 gross, 100 employer expense, 850 net and 250 liabilities to project expenses of 660 and 440. Tested invalid and changed beneficiaries and stable download references, without making payments.
 - [ ] Verify container image and upgrade on a production-like copy, historical records, bank-specific CSV, jurisdictional payroll rules, overnight boundary handling, backup/restore, Windows and Android runtime and GitHub checks. Keep deployment and merging pending.
 - [x] Consecutive payroll regression. Stored company and date fields must be precomputed before the PostgreSQL exclusion check. The next month posted on the restored disposable database. Compared the filestore, 843 attachment records by count, payroll and journal totals and analytic amount. Verified a separate authorised validator could trust the synthetic beneficiary and the accountant could download the reconciled bank CSV over loopback HTTP. Upgrade regression run passed all 24 focused tests.
+
+## 2026-12-20 · Original interface restoration
+
+- [x] 7137859 inventoried the original navigation and control candidates across retained source. See FIELDHUB_ODOO_PARITY_MATRIX.md for partial mappings.
+- [x] 707de91 serves a React and Tailwind workspace from the Odoo session, with scoped register reads, dashboard filters and six create workflows. Backup and QA restoration preceded the primary upgrade.
+- [x] 30acc9c starts existing local containers without changing Windows execution policy.
+- [x] 5f02e1b extends the 11-role HTTP matrix and browser exercises. See END_TO_END_TEST_RESULTS.md.
+- [ ] Verify remaining workflows and controls against the original app, implement missing role screens and edit paths, and qualify the 33-step scenario.
+- [ ] Resolve the migration source, native Android transport and device, off-device recovery and jurisdictional payroll blockers in RELEASE_READINESS.md. Keep PR 64 open.

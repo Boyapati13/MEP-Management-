@@ -1,0 +1,5 @@
+# Interface evidence
+
+7137859 inventories the original source. Main 0a73037 and PR 63 at 47830e3 both identify as 1.6.2. The main and PR 64 src trees match. The isolated 1.6.2 build opened its original login. The old backend was deliberately left offline. The prior 2.0.0 screen rendered register counts and links. The standard Odoo project action opened the native project client, which can display sample placeholders. No sample values were imported.
+
+707de91 exposes the original domain groups with a collapsible sidebar, project scope, live task cards, completion ring, quick creates, table search, task board, calendar, timeline, command search, graph paper and per-browser theme. Edge opened all 25 admin views and the 390 px layout. Labels such as Payroll and Timesheets describe original navigation and do not imply all linked operations exist. Remaining gaps include custom widgets, full charts, cross-record search, notification delivery, Gantt scheduling, editing, document studio, AI, portal parity and accessibility testing.
