@@ -164,3 +164,4 @@ New business modules are on hold. FieldHub provides the interface and session. T
 - [x] 5f02e1b extends the 11-role HTTP matrix and browser exercises. See END_TO_END_TEST_RESULTS.md.
 - [ ] Verify remaining workflows and controls against the original app, implement missing role screens and edit paths, and qualify the 33-step scenario.
 - [ ] Resolve the migration source, native Android transport and device, off-device recovery and jurisdictional payroll blockers in RELEASE_READINESS.md. Keep PR 64 open.
+- [x] 6fd2214 added per-form replay guards and assigned task completion. Two concurrent requests returned one success and one conflict, with one stored task.
