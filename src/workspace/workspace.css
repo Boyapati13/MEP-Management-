@@ -93,3 +93,15 @@ header .odoo-open{background:#65425f;color:white;gap:4px;padding:9px 12px;white-
 .odoo-links a:hover,.odoo-links a:focus-visible{background:#65425f;color:white}
 @media(max-width:849px){header .odoo-open span,header .odoo-open svg{display:none}header .odoo-open{padding:7px;font-size:12px}header select{flex:1;width:0}header .grow{display:none}}
 .dialog:has(.contract-preview){width:min(980px,96vw)}.contract-preview{padding:16px;border:1px solid var(--line);border-radius:12px}.contract-preview th{text-transform:capitalize}.contract-preview td{padding:4px}
+
+.project-upload{border:1px dashed var(--accent);border-radius:12px;padding:16px;background:var(--bg);margin:16px 0}
+.project-upload h3,.dialog legend,.odoo-picker h3{font-weight:650;font-size:16px}
+.project-upload p,.project-upload ul{margin-top:8px}
+.project-upload ul{list-style:disc;padding-left:22px}
+.project-upload small{color:var(--muted)}
+.project-upload input[type=file]{padding:6px;max-width:100%;height:auto}
+.project-upload input::file-selector-button{background:var(--accent);color:var(--bg);border-radius:7px;padding:8px 12px;margin-right:10px;cursor:pointer;font-weight:600}
+.project-upload button{color:var(--accent);margin-top:8px}
+.odoo-picker input{width:100%;margin-bottom:4px}
+.odoo-picker h3{margin:18px 0 8px}
+@media(max-width:849px){main>.line.mb-6{flex-wrap:wrap;gap:12px}}

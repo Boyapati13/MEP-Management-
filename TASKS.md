@@ -168,3 +168,9 @@ New business modules are on hold. FieldHub provides the interface and session. T
 
 ## 1.6.2 menu reconciliation
 See [the option inventory](FIELDHUB_1_6_2_OPTIONS.md) for all 45 routes and 53 ERP entries. Close the gaps and verify write permissions, posting and reversals separately before release.
+
+## Project setup and navigation
+- [x] Put New project on Home for permitted users. Show Upload documents, file limits, selected filenames and Clear documents before project details. Keep manual setup available.
+- [x] Group business registers by workflow, place Settings after them and group permitted Odoo apps with local search.
+- [x] Verified two-file preview, private attachments and task creation in the isolated Odoo suite. Tested app grouping and search with Node.
+- [ ] Run the updated browser scenarios on desktop and mobile, then verify the installed laptop build loads the revised assets.

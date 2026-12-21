@@ -9,7 +9,7 @@
     <html lang="en">
       <head><meta charset="utf-8"/><title t-out="request.env.company.fieldhub_brand"/>
         <meta name="viewport" content="width=device-width, initial-scale=1"/>
-        <link rel="stylesheet" href="/mep_core/static/workspace/app.css?v=2004"/>
+        <link rel="stylesheet" href="/mep_core/static/workspace/app.css?v=2005"/>
       </head><body><div id="fh-app">
       <header>
         <strong t-out="request.env.company.fieldhub_brand"/>
@@ -29,6 +29,6 @@
         <p t-if="not sections">No registers available. Contact your administrator.</p>
         <footer>2.0.0</footer>
       </main>
-    </div><script type="module" src="/mep_core/static/workspace/app.js?v=2004"></script></body></html>
+    </div><script type="module" src="/mep_core/static/workspace/app.js?v=2005"></script></body></html>
   </template>
 </odoo>

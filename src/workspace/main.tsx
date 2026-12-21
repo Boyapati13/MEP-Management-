@@ -1,3 +1,4 @@
+import {groupApps} from './appGroups'
 import {useOffline} from './offline'
 import React,{useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -14,7 +15,11 @@ const defaults:AppearanceSettings={theme:'blueprint',density:'comfortable',gridE
 const businessRoutes=Object.entries(businessSections).flatMap(([group,items])=>items
  .filter(([id])=>!ROUTE_ITEMS.some(r=>r.id===id)&&!['calendar','people','orders','attendance','warehouses'].includes(id))
  .map(([id,icon,label])=>({id,icon,label,domain:'business:'+group})))
-const domains=[...DOMAINS,...Object.keys(businessSections).map(g=>({id:'business:'+g,label:g}))]
+const domains=[
+ ...DOMAINS.filter(d=>d.id!=='settings'),
+ ...Object.keys(businessSections).map(g=>({id:'business:'+g,label:g})),
+ ...DOMAINS.filter(d=>d.id==='settings')
+]
 import {dayKey} from '../workPriorities'
 import './workspace.css'
 
@@ -41,7 +46,10 @@ function OdooApps(){
  const dialog=React.useRef<HTMLDialogElement>(null)
  const [apps,setApps]=useState<AppMenu[]>([])
  const [status,setStatus]=useState('')
+ const [query,search]=useState('')
+ const groups=groupApps(apps,query)
  async function open(){
+   search('')
    dialog.current?.showModal()
    setStatus('Loading apps…')
    setApps([])
@@ -50,7 +58,7 @@ function OdooApps(){
      if(!response.ok)throw Error()
      const menus:Record<string,AppMenu>=await response.json()
      const available=Object.values(menus).filter(m=>m.id===m.appID && Number.isInteger(m.actionID) && m.xmlid!=='mep_core.root')
-     setApps(available.sort((a,b)=>a.name.localeCompare(b.name)))
+     setApps(available)
      setStatus(available.length?'':'No other apps are available for this account.')
    }catch{setStatus('Could not load apps. Refresh FieldHub and try again.')}
  }
@@ -58,9 +66,11 @@ function OdooApps(){
  <dialog ref={dialog} className="odoo-picker" aria-label="Odoo apps">
  <div className="line"><h2>Odoo apps</h2><div className="grow"/><button aria-label="Close apps" onClick={()=>dialog.current?.close()}><X/></button></div>
  <p>Open an app in a new tab with your FieldHub login.</p>
- <div role="status">{status}</div>
- <div className="odoo-links">{apps.map(m=><a key={m.id} href={'/odoo/'+(m.actionPath && /^[a-z0-9_-]+$/i.test(m.actionPath)?m.actionPath:'action-'+m.actionID)}
- target="_blank" rel="noopener" onClick={()=>dialog.current?.close()}>{m.name}<ArrowUpRight size={15}/></a>)}</div>
+ <input type="search" aria-label="Find an app" placeholder="Find an app or workflow" value={query} onChange={e=>search(e.target.value)}/>
+ <div role="status">{status||(!groups.length?'No matching apps':'')}</div>
+ {groups.map(group=><section key={group.title}><h3>{group.title}</h3>
+ <div className="odoo-links">{group.items.map(m=><a key={m.id} href={'/odoo/'+(m.actionPath && /^[a-z0-9_-]+$/i.test(m.actionPath)?m.actionPath:'action-'+m.actionID)}
+ target="_blank" rel="noopener" onClick={()=>dialog.current?.close()}>{m.name}<ArrowUpRight size={15}/></a>)}</div></section>)}
  </dialog></>
 }
 function SnagPhoto(){
@@ -82,36 +92,58 @@ function SnagPhoto(){
  {preview&&<><img alt="Snag preview" src={preview}/><button type="button" onClick={()=>choose()}>Remove photo</button></>}</>
 }
 type ContractRows={boq:Record<string,string>[],tasks:Record<string,string>[],warnings:string[]}
-function Contract({data}:{data:Data}){
+function Contract({data,busy,reading}:{data:Data,busy:boolean,reading:(active:boolean)=>void}){
+ const picker=React.useRef<HTMLInputElement>(null)
+ const [files,setFiles]=useState<File[]>([])
+ function reset(){
+   fill({...manual.current})
+   setFiles([]);setTables({boq:[],tasks:[],warnings:[]});setPage({boq:0,tasks:0});message('')
+ }
  const [tables,setTables]=useState<ContractRows>({boq:[],tasks:[],warnings:[]})
  const [page,setPage]=useState({boq:0,tasks:0})
  const [status,message]=useState('')
- const [busy,reading]=useState(false)
+
  const [fields,fill]=useState<Record<string,string>>({})
  const manual=React.useRef<Record<string,string>>({})
  const labels:Record<string,string>={name:'Name',code:'Project code',client:'Client in contract',contract_type:'Contract type',contractor:'Main contractor',consultant:'Consultant',subcontractor:'Subcontractor',location:'Location',city:'City',country:'Country',start_date:'Start date',end_date:'End date',scope:'Scope of work',trades:'Trades'}
  async function extract(e:React.ChangeEvent<HTMLInputElement>){
-   const f=e.target.files?.[0]
-   fill({...manual.current})
-   setTables({boq:[],tasks:[],warnings:[]});setPage({boq:0,tasks:0});message('')
-   if(!f)return
+   const input=e.currentTarget
+   const selected=Array.from(input.files||[])
+   reset()
+   if(!selected.length)return
+   if(selected.length>5||selected.some(f=>!f.size||f.size>12*1024*1024)){
+     input.value=''
+     message('Choose up to five non-empty documents, each 12 MB or smaller.')
+     return
+   }
+   setFiles(selected)
    const body=new FormData()
-   Array.from(e.target.files||[]).forEach(file=>body.append('contract',file));body.set('csrf_token',data.csrf)
+   selected.forEach(file=>body.append('contract',file));body.set('csrf_token',data.csrf)
    reading(true);message('Reading contract…')
    try{
      const {tables:parsed,...values}=await api('contract',{method:'POST',body})
      setTables(parsed)
      fill({...values,...manual.current})
      message(Object.keys(values).length||parsed.tasks.length||parsed.boq.length?'Review the suggested details. Dates with slashes use day/month/year. Existing entries were kept.':'No labeled details found. Type them below. Check image clarity and the original document.')
-   }catch{message('Could not read the file. Choose an unlocked PDF, DOCX, XLSX, CSV or UTF-8 text file.');e.target.value=''}
+   }catch{
+     input.value='';setFiles([])
+     message('Documents could not be read. No files are attached. Check the format and try again.')
+   }
    finally{reading(false)}
  }
  const input=(key:string)=>({name:key,value:fields[key]||'',onChange:(e:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>{manual.current[key]=e.target.value;fill({...fields,[key]:e.target.value})}})
- return <><label>Contract, BOQ and programme · scans use local English OCR · select up to five files together (12 MB each)<input multiple name="contract" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.png,.jpg,.jpeg" disabled={busy} onChange={extract}/></label>
- <small>The file will be attached to the project and available to users with project access.</small>
+ return <><section className="project-upload">
+ <h3>Upload documents</h3>
+ <p>Select the contract, BOQ and programme together to fill in project details, or enter them manually below.</p>
+ <input ref={picker} aria-label="Upload documents" multiple name="contract" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.png,.jpg,.jpeg" disabled={busy} onChange={extract}/>
+ <small>Up to 5 files, 12 MB each · PDF, DOCX, XLSX, CSV, TXT, PNG or JPG. Scans use local English OCR.</small>
+ {files.length>0&&<><ul>{files.map((f,i)=><li key={i}>{f.name}</li>)}</ul>
+ <p>Saving attaches these files for users with project access.</p>
+ <button type="button" disabled={busy} onClick={()=>{if(picker.current)picker.current.value='';reset()}}>Clear documents</button></>}
  <p role="status">{status}</p>
+ </section>
  <input type="hidden" name="tables" value={JSON.stringify({boq:tables.boq,tasks:tables.tasks})}/>
- {status&&!busy&&<section className="contract-preview">
+ {files.length>0&&!busy&&<section className="contract-preview">
  <h3>Contract review</h3>
  {tables.warnings.length>0&&<details><summary>{tables.warnings.length} items to verify</summary>{tables.warnings.map((w,i)=><p key={i}>{w}</p>)}</details>}
  {(['boq','tasks'] as const).map(k=>{
@@ -130,7 +162,7 @@ function Contract({data}:{data:Data}){
  })}
  <small>Save creates the project and all included rows. Check the currency, dates and totals. Unpriced items carry a note and zero in missing numeric fields. Rate-only lines have zero order quantity. No invoices or payments are posted.</small>
  </section>}
- <fieldset disabled={busy}>
+ <fieldset disabled={busy}><legend>Project details</legend>
  {Object.entries(labels).map(([k,label])=><label key={k}>{label}{k==='scope'?<textarea {...input(k)} maxLength={2000}/>:<input {...input(k)} required={k==='name'} type={k.endsWith('_date')?'date':'text'} maxLength={200}/>}</label>)}
  {data.budgetAllowed&&<><label>Budget ({data.currency})<input {...input('budget')} type="number" step="0.01" min="0"/></label>
  <label>Currency<input {...input('currency')} required={!!fields.budget} pattern={data.currency} placeholder={data.currency}/></label></>}
@@ -189,6 +221,7 @@ function App(){
  const submission=React.useRef('')
  const [data,setData]=useState<Data>(),[list,setList]=useState<{rows:Row[],total:number}>({rows:[],total:0})
  const [view,setView]=useState('dashboard'),[project,setProject]=useState(''),[page,setPage]=useState(0),[filter,setFilter]=useState(''),[q,search]=useState('')
+ const [readingFiles,setReadingFiles]=useState(false)
  const [busy,loading]=useState(true),[rev,reload]=useState(0),[error,fail]=useState(''),[modal,show]=useState(''),[saving,save]=useState(false)
  const [menu,toggle]=useState(false),[palette,find]=useState(''),[board,setBoard]=useState(false),[gantt,setGantt]=useState(false),[record,inspect]=useState<Row>()
  const [appearance,configure]=useState<AppearanceSettings>(defaults)
@@ -243,12 +276,13 @@ function App(){
  },[view,project,page,filter,q,rev])
  useEffect(()=>{
    const handler=(e:KeyboardEvent)=>{
+     if(readingFiles)return
      if(e.key==='Escape'&&!saving){show('');inspect(undefined)}
      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!saving){e.preventDefault();find('');show('search')}
    }
    window.addEventListener('keydown',handler)
    return ()=>window.removeEventListener('keydown',handler)
- },[saving])
+ },[saving,readingFiles])
  function go(v:string,f='',text=''){
     setView(v);setFilter(f);search(text);setPage(0);show('');inspect(undefined);setBoard(false);setGantt(false);if(innerWidth<850)toggle(false)
  }
@@ -276,7 +310,7 @@ function App(){
    finally{save(false)}
  }
  async function submit(e:React.FormEvent<HTMLFormElement>){
-   e.preventDefault();if(saving)return
+   e.preventDefault();if(saving||readingFiles)return
    const body=new FormData(e.currentTarget);body.set('csrf_token',d.csrf)
    if(modal==='projects'){
      const rows:Record<string,string>[]=JSON.parse(String(body.get('tables'))).tasks
@@ -364,7 +398,7 @@ function App(){
  {(!offline.online||offline.status)&&<div className="panel mb-4" role="status">{!offline.online&&<strong>Offline · keep this tab open. </strong>}{offline.status}{offline.online&&<button onClick={()=>void offline.sync()}>Retry sync</button>}</div>}
  {tool&&<Tools tool={tool} data={d} project={project} close={()=>setTool('')} go={go}/>}
  <div className="line mb-6"><div><small>{d.company} / {name}</small><h1>{view==='dashboard'?'Project overview':title(view)}</h1></div>
- {view==='dashboard'?actions.length>0&&<button className="primary" onClick={()=>show('create')}><Plus/>Create</button>:reg?.create&&view!=='calendar'&&<button className="primary" onClick={()=>newItem(key)}><Plus/>New {labels[key].toLowerCase()}</button>}</div>
+ {view==='dashboard'?actions.length>0&&<div className="tools">{actions.includes('projects')&&<button className="primary" onClick={()=>newItem('projects')}><Plus/>New project</button>}<button onClick={()=>show('create')}><Plus/>Create</button></div>:reg?.create&&view!=='calendar'&&<button className="primary" onClick={()=>newItem(key)}><Plus/>New {labels[key].toLowerCase()}</button>}</div>
  {error&&!modal&&<p role="alert">{error}</p>}
  {view==='dashboard'?<>
  {reg&&<div className="metrics">{metrics.map(([id,label,Icon])=><button className="panel" key={id} onClick={()=>go('tasks',id)}><div className="line"><Icon/><ArrowUpRight size={16}/></div><b>{d.stats[id]??'—'}</b>{label}</button>)}</div>}
@@ -385,12 +419,12 @@ function App(){
  <div className="overflow-auto"><table><thead><tr>{cols.map(c=><th key={c}>{column(c)}</th>)}</tr></thead><tbody>{list.rows.map(r=><tr key={r.id}>{cols.map((c,i)=><td key={c}>{i?display(r[c]):<button onClick={()=>openRecord(r)}>{display(r[c])} <ArrowUpRight/></button>}</td>)}</tr>)}</tbody></table></div>}
  {!busy&&!list.total&&<p className="empty">No matching records</p>}{pagination}</section>}
  </main></div>
- {modal&&<div className="shade"><section className="panel dialog" role="dialog" aria-modal="true"><div className="line"><h2>{modal==='search'?'Find a workspace':modal==='create'?'Create':record?title(key)+' #'+record.id:'New '+labels[modal]}</h2><button aria-label="Close" disabled={saving} onClick={()=>{show('');inspect(undefined);fail('')}}><X/></button></div>
+ {modal&&<div className="shade"><section className="panel dialog" role="dialog" aria-modal="true"><div className="line"><h2>{modal==='search'?'Find a workspace':modal==='create'?'Create':record?title(key)+' #'+record.id:'New '+labels[modal]}</h2><button aria-label="Close" disabled={saving||readingFiles} onClick={()=>{show('');inspect(undefined);fail('')}}><X/></button></div>
  {modal==='search'?<><input autoFocus placeholder="Search workspaces and projects" value={palette} onChange={e=>find(e.target.value)}/>{routes.filter(r=>r.label.toLowerCase().includes(palette.toLowerCase())).map(r=><button key={r.id} className="quick" onClick={()=>go(r.id)}><r.icon/>{r.label}</button>)}{d.projects.filter(p=>p.name.toLowerCase().includes(palette.toLowerCase())).map(p=><button key={p.id} className="quick" onClick={()=>{setProject(String(p.id));go('dashboard')}}><Building2/>{p.name}</button>)}</>:modal==='create'?actions.map(k=><button className="quick" key={k} onClick={()=>newItem(k)}><Plus/>{labels[k]}</button>):record?cols.map(c=><div key={c} className="py-2"><small>{column(c)}</small>{display(record[c])}</div>):<form onSubmit={submit}>
  {modal!=='projects'&&<label>Name<input name="name" required maxLength={200} autoFocus/></label>}
  {modal!=='projects'&&<label>Project<select required name="project" defaultValue={project}><option value="">Select a project</option>{d.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
  {modal==='documents'&&<><label>Revision<input name="detail" maxLength={200}/></label><label>Original PDF · up to 25 MB<input name="drawing" type="file" accept=".pdf,application/pdf" required/></label></>}
- {modal==='projects'&&<Contract data={d}/>}
+ {modal==='projects'&&<Contract data={d} busy={readingFiles} reading={setReadingFiles}/>}
  {['risks','punchlist'].includes(modal)&&<label>Priority<select name="priority" defaultValue="Normal">{['Low','Normal','High','Urgent'].map(p=><option key={p}>{p}</option>)}</select></label>}
  {['punchlist','field-notes','inspections'].includes(modal)&&<SnagPhoto/>}
  {projectItems[modal]&&<label>Trade<input name="trade" maxLength={200}/></label>}
@@ -400,7 +434,7 @@ function App(){
  {(modal==='tasks'||projectItems[modal])&&<label>Planned start<input name="start" type="date"/></label>}
  {(projectItems[modal]||['tasks','rfis','submittals','risks','ncrs','handover','site-instructions'].includes(modal))&&<label>Due date<input name="due" type="date" min={dayKey()}/></label>}
  {!['projects','tasks'].includes(modal)&&<label>Notes<textarea name="notes" maxLength={5000}/></label>}
- {error&&<p role="alert">{error}</p>}<button disabled={saving} className="primary">{saving?'Saving…':!offline.online&&offline.supported.has(modal)?'Save on device':'Save'}</button></form>}
+ {error&&<p role="alert">{error}</p>}<button disabled={saving||readingFiles} className="primary">{saving?'Saving…':!offline.online&&offline.supported.has(modal)?'Save on device':'Save'}</button></form>}
  {record&&reg?.model&&<a className="primary inline-flex items-center gap-2" href={'/odoo/m-'+reg.model+'/'+record.id} target="_blank" rel="noopener">Open this record in Odoo <ArrowUpRight size={16}/></a>}
  {record&&key==='punchlist'&&<>{!!record.has_photo&&<img alt="Snag photo" src={'/web/image/mep.snag/'+record.id+'/photo'}/>}<a className="block my-4" href={'/fieldhub/api/snags/report?snag='+record.id}>Download snag report PDF</a></>}
  {record&&projectItems[key]&&!!record.has_photo&&<img alt="Site evidence" src={'/web/image/mep.project.item/'+record.id+'/photo'}/>}

@@ -1,76 +1,74 @@
 import {Receipt,CalendarDays,ChartNoAxesCombined,Users,FileText,Package,ShoppingCart,Boxes,Truck,Factory,BriefcaseBusiness,FolderKanban,ClipboardList,Clock3,type LucideIcon} from "lucide-react"
 export const businessSections: Record<string, [string, LucideIcon, string][]> = {
-  Workspace: [
-    ["postings", Receipt, "Accounting and payroll"],
-    ["calendar", CalendarDays, "Calendar"],
-    ["pipeline", ChartNoAxesCombined, "Pipeline"],
+  "Sales & customers": [
     ["customers", Users, "Customers"],
+    ["pipeline", ChartNoAxesCombined, "Pipeline"],
     ["quotes", FileText, "Quotations"],
   ],
-  Operations: [
-    ["products", Package, "Products"],
+  "Project delivery": [
+    ["projects", FolderKanban, "Projects"],
+    ["tasks", ClipboardList, "Tasks"],
+    ["packages", FolderKanban, "Work packages"],
+    ["calendar", CalendarDays, "Calendar"],
+  ],
+  "Purchasing": [
     ["vendors", Truck, "Vendors"],
+    ["agreements", Boxes, "Purchase agreements"],
     ["orders", ShoppingCart, "Supplier RFQs"],
+    ["projectOrders", ShoppingCart, "Project orders"],
+  ],
+  "Warehouse": [
+    ["products", Package, "Products"],
+    ["warehouses", Boxes, "Warehouses"],
     ["inventory", Boxes, "Warehouse stock"],
     ["projectStock", Boxes, "Project stock"],
-    ["projectOrders", ShoppingCart, "Project orders"],
-    ["projectBills", Receipt, "Project bills"],
     ["transfers", Truck, "Transfers"],
-    ["manufacturing", Factory, "Manufacturing"],
-  ],
-  Warehouse: [
-    ["warehouses", Boxes, "Warehouses"],
     ["lots", Boxes, "Lots and serials"],
     ["reorder", Boxes, "Reordering rules"],
     ["scrap", Boxes, "Scrap movements"],
     ["landed", Boxes, "Landed costs"],
-    ["agreements", Boxes, "Purchase agreements"],
   ],
-  Production: [
+  "Production": [
     ["boms", Factory, "Bills of materials"],
     ["centres", Factory, "Work centres"],
     ["workorders", Factory, "Work orders"],
+    ["manufacturing", Factory, "Manufacturing"],
     ["equipment", Factory, "Equipment"],
     ["maintenance", Factory, "Maintenance requests"],
     ["repairs", Factory, "Repairs"],
     ["fleet", Factory, "Fleet"],
     ["services", Factory, "Vehicle services"],
   ],
-  Recruitment: [
+  "People & time": [
     ["departments", Users, "Departments"],
+    ["people", Users, "Employees"],
     ["jobs", Users, "Job positions"],
     ["applicants", Users, "Applicants"],
+    ["attendance", Clock3, "Attendance"],
+    ["leave", CalendarDays, "Leave"],
+    ["timesheets", Clock3, "Timesheets"],
   ],
-  Accounting: [
+  "Finance": [
+    ["invoices", Receipt, "Invoices"],
+    ["bills", FileText, "Vendor bills"],
+    ["projectBills", Receipt, "Project bills"],
+    ["creditnotes", Receipt, "Credit notes"],
+    ["expenses", BriefcaseBusiness, "Expenses"],
+    ["payments", Receipt, "Payments"],
     ["journals", Receipt, "Journals"],
     ["entries", Receipt, "Journal entries"],
-    ["payments", Receipt, "Payments"],
-    ["creditnotes", Receipt, "Credit notes"],
+    ["postings", Receipt, "Accounting and payroll"],
   ],
-  Commerce: [
-    ["pos", ShoppingCart, "Point of sale orders"],
-    ["sessions", ShoppingCart, "POS sessions"],
+  "Commerce": [
     ["stores", ShoppingCart, "Points of sale"],
+    ["sessions", ShoppingCart, "POS sessions"],
+    ["pos", ShoppingCart, "Point of sale orders"],
     ["websites", ShoppingCart, "Websites"],
     ["weborders", ShoppingCart, "Online orders"],
   ],
-  Outreach: [
+  "Outreach": [
     ["events", CalendarDays, "Events"],
     ["campaigns", CalendarDays, "Email campaigns"],
     ["surveys", CalendarDays, "Surveys"],
-  ],
-  Finance: [
-    ["invoices", Receipt, "Invoices"],
-    ["bills", FileText, "Vendor bills"],
-    ["expenses", BriefcaseBusiness, "Expenses"],
-  ],
-  Delivery: [
-    ["projects", FolderKanban, "Projects"],
-    ["tasks", ClipboardList, "Tasks"],
-    ["packages", FolderKanban, "Work packages"],
-    ["people", Users, "Employees"],
-    ["leave", CalendarDays, "Leave"],
-    ["attendance", Clock3, "Attendance"],
-    ["timesheets", Clock3, "Timesheets"],
   ],
 };

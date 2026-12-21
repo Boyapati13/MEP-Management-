@@ -208,7 +208,10 @@ async function run(){
    const source=Buffer.concat([file,Buffer.from('\nItem | Description | Unit | Qty | Rate | Amount\nA1 | Cable | m | 8 | 2.50 | 20\nTask | Start | Finish\nPull cable | 2030-01-03 | 2030-01-08')])
    const upload={name:'QA.txt',mimeType:'text/plain',buffer:source}
    const extra={name:'extra.csv',mimeType:'text/csv',buffer:Buffer.from('Item,Description,Unit,Qty,Rate,Amount\nB2,'+name+',m,10,3.00,30')}
-   await tab.locator('input[name=contract]').setInputFiles([upload,extra])
+   await tab.getByRole('heading',{name:'Upload documents'}).waitFor()
+   await tab.getByLabel('Upload documents',{exact:true}).setInputFiles([upload,extra])
+   await tab.locator('.project-upload li').filter({hasText:'extra.csv'}).waitFor()
+   assert.equal(await tab.locator('.project-upload li').count(),2)
    await tab.getByText(/Review the suggested/).waitFor()
    for(const [k,v] of Object.entries({name,code:'QA-1',start_date:'2030-01-02',budget:'1234.50',scope:'Wiring'}))
      assert.equal(await tab.locator('[name='+k+']').inputValue(),v)
@@ -326,6 +329,10 @@ async function run(){
      const picker=tab.getByRole('dialog',{name:'Odoo apps'})
      const link=picker.getByRole('link',{name,exact:true})
      await link.waitFor({timeout:15000})
+     const search=picker.getByLabel('Find an app')
+     await search.fill(name)
+     await link.waitFor()
+     await search.fill('')
      console.log('Apps',await picker.getByRole('link').count())
      const pending=tab.context().waitForEvent('page')
      await link.click()
