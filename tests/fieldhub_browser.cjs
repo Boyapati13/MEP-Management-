@@ -35,6 +35,27 @@ async function run(){
  }
  await view(host+'/','restored')
  await tab.locator('#fh-app aside').waitFor()
+ if(process.argv.includes('options')){
+   await tab.getByRole('button',{name:'Appearance',exact:true}).click()
+   const prefs=tab.locator('[aria-labelledby="appearance-modal-title"]')
+   await prefs.getByText('Sage Eco',{exact:true}).first().click()
+   await prefs.getByText('Compact',{exact:true}).first().click()
+   await prefs.getByText('High Contrast',{exact:true}).first().click()
+   await prefs.getByText('Apply Appearance').click()
+   await prefs.waitFor({state:'hidden'})
+   await tab.reload()
+   await tab.locator('.shell.sage.compact.gridpaper').waitFor()
+   await tab.locator('aside [data-view=projects]').click()
+   await tab.locator('tbody tr').first().waitFor()
+   const pending=tab.waitForEvent('download')
+   await tab.getByText('Export page CSV').click()
+   const file=await pending
+   assert.match(fs.readFileSync(await file.path(),'utf8'),/mep_client/)
+   console.log('Appearance preferences and CSV verified')
+   const menu=await tab.locator('aside button[data-view]').evaluateAll(els=>els.map(el=>el.dataset.view))
+   assert.equal(new Set(menu).size,menu.length)
+   console.log('Unique views',menu.length)
+ }
  if(process.argv.includes('pdf')){
    assert.equal(host,'http://127.0.0.1:8078')
    assert.equal(process.env.ORBIT_DATABASE,'fh_ui_162')
@@ -81,6 +102,7 @@ async function run(){
      await tab.getByRole('button',{name:'New '+caption,exact:true}).click()
      const title='QA '+key+' '+suffix
      await tab.locator('form input[name=name]').fill(title)
+     if(key==='tasks'){await tab.locator('input[name=start]').fill('2031-02-01');await tab.locator('input[name=due]').fill('2031-02-07')}
      if(key!=='projects')await tab.locator('form select').selectOption({label:'QA projects '+suffix})
      const saved=tab.waitForResponse(r=>r.url().endsWith('/create/'+key))
      await tab.getByRole('button',{name:'Save',exact:true}).click()
@@ -94,6 +116,8 @@ async function run(){
    await tab.keyboard.press('Control+k')
    await tab.getByPlaceholder('Search workspaces and projects').fill('Schedule')
    await tab.locator('[role=dialog]').getByRole('button',{name:'Schedule'}).click()
+   await tab.getByRole('button',{name:'Gantt',exact:true}).click()
+   await tab.locator('.gantt').getByText('QA tasks '+suffix).waitFor()
    await tab.getByRole('button',{name:'Board',exact:true}).click()
    await tab.locator('.board').getByText('QA tasks '+suffix).waitFor()
    await tab.locator('.board').getByText('QA tasks '+suffix).click()
@@ -105,7 +129,12 @@ async function run(){
    console.log('Theme, palette and task board passed')
  }
  for(const item of await tab.locator('aside button[data-view]').all()){
+   const view=await item.getAttribute('data-view')
+   const register=['dashboard','calendar'].includes(view)?'tasks':view
+   if(await item.evaluate(el=>el.classList.contains('active')))continue
+   const response=tab.waitForResponse(r=>new URL(r.url()).pathname==='/fieldhub/api/register/'+register)
    await item.click()
+   assert.equal((await response).status(),200,view)
    await tab.locator('main[aria-busy=false]').waitFor()
    assert.equal(await tab.locator('[role=alert]').count(),0)
    console.log('Opened',await item.getAttribute('data-view'))

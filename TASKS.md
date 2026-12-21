@@ -165,3 +165,6 @@ New business modules are on hold. FieldHub provides the interface and session. T
 - [ ] Verify remaining workflows and controls against the original app, implement missing role screens and edit paths, and qualify the 33-step scenario.
 - [ ] Resolve the migration source, native Android transport and device, off-device recovery and jurisdictional payroll blockers in RELEASE_READINESS.md. Keep PR 64 open.
 - [x] 6fd2214 added per-form replay guards and assigned task completion. Two concurrent requests returned one success and one conflict, with one stored task.
+
+## 1.6.2 menu reconciliation
+See [the option inventory](FIELDHUB_1_6_2_OPTIONS.md) for all 45 routes and 53 ERP entries. Close the gaps and verify write permissions, posting and reversals separately before release.

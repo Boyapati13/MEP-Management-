@@ -5,6 +5,8 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.http import request
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 from odoo.addons.orbit_bridge.duplicates import DuplicateEntry, reserve
+from odoo.addons.orbit_bridge.controllers import VIEWS, scope as business_scope
+from odoo.addons.orbit_bridge.operations import available as optional_views
 from uuid import UUID
 import base64
 from datetime import date
@@ -17,7 +19,7 @@ class Landing(Website):
 # FieldHub route -> model, explicit columns. Native ACLs and record rules still apply.
 REGISTERS = {
     'projects': ('project.project', 'name mep_client mep_status'),
-    'tasks': ('project.task', 'name project_id state date_deadline user_ids'),
+    'tasks': ('project.task', 'name project_id state fieldhub_planned_start date_deadline user_ids'),
     'updates': ('mep.dailylog', 'name project_id date stage weather crew notes'),
     'punchlist': ('mep.snag', 'name project_id stage location priority notes'),
     'rfis': ('mep.rfi', 'name project_id stage due_date notes'),
@@ -42,6 +44,15 @@ REGISTERS = {
 }
 CREATE = {'projects','tasks','updates','punchlist','rfis','incidents','documents'}
 COMMERCIAL = {'boq','change_orders','warehouse','inventory','procurement','payroll'}
+ALIASES = {'attendance':'workforce'}
+# Existing FieldHub screens own these workflows. Never register another copy.
+EXISTING = {'people','orders','warehouses','projects','tasks','inventory','equipment'}
+
+
+def business_views(env):
+    views = {**VIEWS, **dict(optional_views(env))}
+    return {ALIASES.get(k,k): spec for k,spec in views.items()
+            if k not in EXISTING and spec[0] in env and business_scope(env,spec[0])}
 ROLES = ('Admin','CommercialManager','ProjectManager','SiteEngineer','Worker','SiteSupervisor','SafetyOfficer','QAQC')
 
 
@@ -69,6 +80,16 @@ def scope():
         if 'company_id' not in permitted or not set(columns.split()).issubset(permitted):
             continue
         available[key] = dict(columns=columns.split(), create=key in CREATE and obj.has_access('create'))
+    for key, (model, columns, _) in business_views(env).items():
+        if key not in ('workforce','leave','timesheets','expenses') and 'Admin' not in roles:
+            continue
+        obj = env[model]
+        if not obj.has_access('read'):
+            continue
+        names = columns.split()
+        if not set(names).issubset(obj.fields_get(names, attributes=['type'])):
+            continue
+        available[key] = dict(columns=names,create=False,business=True)
     return roles, available
 
 
@@ -118,8 +139,16 @@ class Data(http.Controller):
             raise Forbidden()
         env = request.env
         columns = available[key]['columns']
-        obj = env[REGISTERS[key][0]]
-        domain = [('company_id','=',env.company.id)]
+        if available[key].get('business'):
+            model, _, restrictions = business_views(env)[key]
+            obj = env[model]
+            domain = business_scope(env,model) + list(restrictions)
+            if 'Admin' not in roles:
+                # Self-service is more restrictive than some native management ACLs.
+                domain.append(('employee_id.user_id','=',env.uid))
+        else:
+            obj = env[REGISTERS[key][0]]
+            domain = [('company_id','=',env.company.id)]
         pid = project_id(project)
         if pid and 'project_id' in columns:
             domain.append(('project_id','=',pid))
@@ -152,7 +181,7 @@ class Data(http.Controller):
         return reply(dict(rows=rows, total=obj.search_count(domain)))
 
     @http.route('/fieldhub/api/create/<string:key>',type='http',auth='user',methods=['POST'],csrf=True)
-    def create(self,key,name='',project='',notes='',detail='',due='',submission='',**kw):
+    def create(self,key,name='',project='',notes='',detail='',due='',start='',submission='',**kw):
         _, available = scope()
         if not available.get(key,{}).get('create'):
             raise Forbidden()
@@ -196,6 +225,13 @@ class Data(http.Controller):
                 vals.update(date=fields.Date.context_today(env.user),weather=detail)
             if key=='tasks':
                 vals['user_ids']=[(4,env.uid)]
+                if start:
+                    try:
+                        vals['fieldhub_planned_start']=date.fromisoformat(start)
+                        if due and date.fromisoformat(due)<vals['fieldhub_planned_start']:
+                            raise BadRequest()
+                    except ValueError as exc:
+                        raise BadRequest() from exc
             if due and key in ('tasks','rfis'):
                 try:
                     day=date.fromisoformat(due)

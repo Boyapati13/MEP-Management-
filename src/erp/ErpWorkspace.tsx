@@ -1,6 +1,7 @@
 "use client";
 import { WarehouseCatalogue } from "./WarehouseCatalogue";
 import {Postings} from "./Postings";
+import {businessSections} from "./businessSections";
 import { Calendar } from "./calendar";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -55,81 +56,7 @@ type Snapshot = {
   stages: { name: string; id: number; is_won: boolean }[];
   writable: string[];
 };
-const sections: Record<string, [string, LucideIcon, string][]> = {
-  Workspace: [
-    ["postings", Receipt, "Accounting and payroll"],
-    ["calendar", CalendarDays, "Calendar"],
-    ["pipeline", ChartNoAxesCombined, "Pipeline"],
-    ["customers", Users, "Customers"],
-    ["quotes", FileText, "Quotations"],
-  ],
-  Operations: [
-    ["products", Package, "Products"],
-    ["vendors", Truck, "Vendors"],
-    ["orders", ShoppingCart, "Supplier RFQs"],
-    ["inventory", Boxes, "Warehouse stock"],
-    ["projectStock", Boxes, "Project stock"],
-    ["projectOrders", ShoppingCart, "Project orders"],
-    ["projectBills", Receipt, "Project bills"],
-    ["transfers", Truck, "Transfers"],
-    ["manufacturing", Factory, "Manufacturing"],
-  ],
-  Warehouse: [
-    ["warehouses", Boxes, "Warehouses"],
-    ["lots", Boxes, "Lots and serials"],
-    ["reorder", Boxes, "Reordering rules"],
-    ["scrap", Boxes, "Scrap movements"],
-    ["landed", Boxes, "Landed costs"],
-    ["agreements", Boxes, "Purchase agreements"],
-  ],
-  Production: [
-    ["boms", Factory, "Bills of materials"],
-    ["centres", Factory, "Work centres"],
-    ["workorders", Factory, "Work orders"],
-    ["equipment", Factory, "Equipment"],
-    ["maintenance", Factory, "Maintenance requests"],
-    ["repairs", Factory, "Repairs"],
-    ["fleet", Factory, "Fleet"],
-    ["services", Factory, "Vehicle services"],
-  ],
-  Recruitment: [
-    ["departments", Users, "Departments"],
-    ["jobs", Users, "Job positions"],
-    ["applicants", Users, "Applicants"],
-  ],
-  Accounting: [
-    ["journals", Receipt, "Journals"],
-    ["entries", Receipt, "Journal entries"],
-    ["payments", Receipt, "Payments"],
-    ["creditnotes", Receipt, "Credit notes"],
-  ],
-  Commerce: [
-    ["pos", ShoppingCart, "Point of sale orders"],
-    ["sessions", ShoppingCart, "POS sessions"],
-    ["stores", ShoppingCart, "Points of sale"],
-    ["websites", ShoppingCart, "Websites"],
-    ["weborders", ShoppingCart, "Online orders"],
-  ],
-  Outreach: [
-    ["events", CalendarDays, "Events"],
-    ["campaigns", CalendarDays, "Email campaigns"],
-    ["surveys", CalendarDays, "Surveys"],
-  ],
-  Finance: [
-    ["invoices", Receipt, "Invoices"],
-    ["bills", FileText, "Vendor bills"],
-    ["expenses", BriefcaseBusiness, "Expenses"],
-  ],
-  Delivery: [
-    ["projects", FolderKanban, "Projects"],
-    ["tasks", ClipboardList, "Tasks"],
-    ["packages", FolderKanban, "Work packages"],
-    ["people", Users, "Employees"],
-    ["leave", CalendarDays, "Leave"],
-    ["attendance", Clock3, "Attendance"],
-    ["timesheets", Clock3, "Timesheets"],
-  ],
-};
+const sections = { ...businessSections };
 const editPages = {packages:"work-packages",projects:"projects",tasks:"tasks",people:"workers",attendance:"workforce",leave:"leave",inventory:"warehouse",transfers:"warehouse",projectStock:"inventory",projectOrders:"procurement",projectBills:"boq",timesheets:"workforce"} as const;
 sections["Linked system · read only"] = Object.values(sections).flat()
   .filter(([key])=>Object.hasOwn(editPages,key))

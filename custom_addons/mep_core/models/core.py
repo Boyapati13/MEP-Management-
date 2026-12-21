@@ -2,6 +2,12 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
 
+class ProjectTask(models.Model):
+    _inherit = "project.task"
+
+    fieldhub_planned_start = fields.Date(string="Planned start", index=True)
+
+
 class Project(models.Model):
     _inherit = "project.project"
 
