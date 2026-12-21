@@ -90,6 +90,25 @@ async function run(){
    }
    return
  }
+ if(process.argv.includes('long-contract')){
+   assert.equal(host,'http://127.0.0.1:8078')
+   assert.equal(process.env.ORBIT_DATABASE,'fh_ui_162')
+   await tab.locator('aside [data-view=projects]').click()
+   await tab.getByRole('button',{name:'New project',exact:true}).click()
+   const name='QA long '+Date.now()
+   const rows=Array.from({length:137},(_,i)=>'QA activity '+(i+1)+' | 2032-04-04 | 2032-04-06')
+   await tab.locator('input[name=contract]').setInputFiles({name:'QA.txt',mimeType:'text/plain',buffer:Buffer.from(['Project: '+name,'Task | Start | Finish',...rows].join('\n'))})
+   await tab.getByText('Schedule · 137').waitFor()
+   const pending=tab.waitForResponse(r=>r.url().endsWith('/create/projects'))
+   await tab.getByRole('button',{name:'Save',exact:true}).click()
+   assert.equal((await pending).status(),200)
+   await tab.locator('aside [data-view=tasks]').click()
+   await tab.getByRole('button',{name:'Gantt',exact:true}).click()
+   await tab.locator('.gantt button').nth(136).waitFor()
+   assert.equal(await tab.locator('.gantt button').count(),137)
+   console.log('137 dated activities imported and displayed on one Gantt')
+   return
+ }
  if(process.argv.includes('evidence')){
    assert.equal(host,'http://127.0.0.1:8078')
    assert.equal(process.env.ORBIT_DATABASE,'fh_ui_162')
@@ -105,14 +124,34 @@ async function run(){
    }
    await tab.locator('aside [data-view=projects]').click()
    await tab.getByRole('button',{name:'New project',exact:true}).click()
-   await tab.locator('input[name=contract]').setInputFiles({name:'QA.txt',mimeType:'text/plain',buffer:file})
+   const source=Buffer.concat([file,Buffer.from('\nItem | Description | Unit | Qty | Rate | Amount\nA1 | Cable | m | 8 | 2.50 | 20\nTask | Start | Finish\nPull cable | 2030-01-03 | 2030-01-08')])
+   const upload={name:'QA.txt',mimeType:'text/plain',buffer:source}
+   const extra={name:'extra.csv',mimeType:'text/csv',buffer:Buffer.from('Item,Description,Unit,Qty,Rate,Amount\nB2,'+name+',m,10,3.00,30')}
+   await tab.locator('input[name=contract]').setInputFiles([upload,extra])
    await tab.getByText(/Review the suggested/).waitFor()
    for(const [k,v] of Object.entries({name,code:'QA-1',start_date:'2030-01-02',budget:'1234.50',scope:'Wiring'}))
      assert.equal(await tab.locator('[name='+k+']').inputValue(),v)
+   assert.equal(await tab.getByLabel('boq 1 qty').inputValue(),'8')
+   assert.equal(await tab.getByLabel('tasks 1 end').inputValue(),'2030-01-08')
+   const ws=await (await tab.request.get(host+'/fieldhub/api/workspace')).json()
+   const retry=async tables=>tab.request.post(host+'/fieldhub/api/create/projects',{multipart:{
+     name,csrf_token:ws.csrf,contract:upload,submission:require('node:crypto').randomUUID(),tables:JSON.stringify(tables),table_currency:ws.currency}})
+   const parsed=JSON.parse(await tab.locator('input[name=tables]').inputValue())
+   const invalid=await retry({...parsed,tasks:[{name:'Invalid',start:'2030-01-06',end:'2030-01-02'}]})
+   assert.equal(invalid.status(),400)
+   await tab.locator('input[name=table_currency]').fill(ws.currency)
    const pid=await save('projects')
+   assert.equal((await retry(parsed)).status(),409)
+   const query=async key=>(await (await tab.request.get(host+'/fieldhub/api/register/'+key+'?project='+pid)).json()).rows
+   const boq=await query('boq'), tasks=await query('tasks')
+   assert.equal(boq.length,2);assert.equal(boq.find(r=>r.item_number==='A1').tender_amount,20)
+   assert.equal(boq.find(r=>r.item_number==='B2').tender_amount,30)
+   assert.equal(tasks.length,1);assert.equal(tasks[0].date_deadline,'2030-01-08')
+   assert.equal(tasks[0].fieldhub_planned_start,'2030-01-03')
+   console.log('BOQ, schedule, rollback and repeat-file protection passed')
    const attachments=await tab.request.post(host+'/web/dataset/call_kw/ir.attachment/search_read',{data:{
      jsonrpc:'2.0',method:'call',id:1,params:{model:'ir.attachment',method:'search_read',args:[[['res_model','=','project.project'],['res_id','=',pid],['name','=','QA.txt']],['datas']],kwargs:{}}}})
-   assert.deepEqual(Buffer.from((await attachments.json()).result[0].datas,'base64'),file)
+   assert.deepEqual(Buffer.from((await attachments.json()).result[0].datas,'base64'),source)
    console.log('Autofill and contract bytes passed')
    await tab.locator('aside [data-view=punchlist]').click()
    await tab.getByRole('button',{name:'New snag',exact:true}).click()

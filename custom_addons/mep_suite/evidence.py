@@ -42,7 +42,7 @@ def contract_file(upload):
     ext = Path(name).suffix.lower()
     if not raw or len(raw)>12*1024*1024 or len(name)>200:
         raise BadRequest()
-    if ext not in ('.pdf','.docx','.txt','.csv'):
+    if ext not in ('.pdf','.docx','.txt','.csv','.xlsx'):
         raise BadRequest()
     if ext == '.pdf' and not raw.startswith(b'%PDF-'):
         raise BadRequest()
@@ -53,21 +53,9 @@ def contract_file(upload):
 
 def extract(upload):
     _, raw, ext = contract_file(upload)
+    from .contract_tables import parse
     try:
-        if ext == '.pdf':
-            pages = PdfReader(BytesIO(raw)).pages
-            text = '\n'.join(pages[i].extract_text() or '' for i in range(min(len(pages),80)))
-        elif ext == '.docx':
-            with ZipFile(BytesIO(raw)) as z:
-                if z.getinfo('word/document.xml').file_size > 8000000:
-                    raise BadRequest()
-                root = etree.fromstring(z.read('word/document.xml'),
-                    parser=etree.XMLParser(resolve_entities=False,no_network=True,load_dtd=False))
-                text = '\n'.join(''.join(t.text or '' for t in p.iter('{*}t')) for p in root.iter('{*}p'))
-        else:
-            text = raw.decode('utf-8-sig')
-            if ext == '.csv':
-                text = '\n'.join(': '.join(row) for row in csv.reader(StringIO(text)) if len(row)==2)
+        text, tables = parse(raw,ext)
     except Exception as exc:
         raise BadRequest() from exc
     result = {}
@@ -96,6 +84,7 @@ def extract(upload):
             value=m[2].replace(',','')+('.'+m[3] if m[3] else '')
         if len(value)<=200:
             result[key]=value
+    result["tables"]=tables
     return result
 
 

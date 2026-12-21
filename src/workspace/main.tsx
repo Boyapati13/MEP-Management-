@@ -31,7 +31,7 @@ const column=(x:string)=>x==='mep_client'?'Legacy client text':x==='partner_id'?
 async function api(url:string,options:RequestInit={}){
  const res=await fetch('/fieldhub/api/'+url,{...options,cache:'no-store',credentials:'same-origin'})
  if(res.redirected||res.status===401){location.replace('/web/login?redirect=/fieldhub');throw Error('Sign in again.')}
- if(res.status===409)throw Error('Already submitted or blocked. Close this form and refresh the register.')
+ if(res.status===409)throw Error('This submission or contract file has already been saved. Check Projects before retrying.')
  if(!res.ok)throw Error(res.status===403?'Access denied. Check your role and project membership.':'Request failed ('+res.status+'). Refresh before retrying.')
  return res.json()
 }
@@ -80,7 +80,10 @@ function SnagPhoto(){
  <label>Or upload a photo · JPEG, PNG or WebP up to 12 MB<input ref={file} type="file" name="photo" accept="image/jpeg,image/png,image/webp" onChange={e=>choose(e.target.files?.[0])}/></label>
  {preview&&<><img alt="Snag preview" src={preview}/><button type="button" onClick={()=>choose()}>Remove photo</button></>}</>
 }
+type ContractRows={boq:Record<string,string>[],tasks:Record<string,string>[],warnings:string[]}
 function Contract({data}:{data:Data}){
+ const [tables,setTables]=useState<ContractRows>({boq:[],tasks:[],warnings:[]})
+ const [page,setPage]=useState({boq:0,tasks:0})
  const [status,message]=useState('')
  const [busy,reading]=useState(false)
  const [fields,fill]=useState<Record<string,string>>({})
@@ -89,21 +92,43 @@ function Contract({data}:{data:Data}){
  async function extract(e:React.ChangeEvent<HTMLInputElement>){
    const f=e.target.files?.[0]
    fill({...manual.current})
+   setTables({boq:[],tasks:[],warnings:[]});setPage({boq:0,tasks:0});message('')
    if(!f)return
    const body=new FormData()
-   body.set('contract',f);body.set('csrf_token',data.csrf)
+   Array.from(e.target.files||[]).forEach(file=>body.append('contract',file));body.set('csrf_token',data.csrf)
    reading(true);message('Reading contract…')
    try{
-     const values=await api('contract',{method:'POST',body})
+     const {tables:parsed,...values}=await api('contract',{method:'POST',body})
+     setTables(parsed)
      fill({...values,...manual.current})
-     message(Object.keys(values).length?'Review the suggested details. Dates with slashes use day/month/year. Existing entries were kept.':'No labeled details found. Type them below. Scanned pages need text recognition.')
-   }catch{message('Could not read the file. Choose an unlocked PDF, DOCX, CSV or UTF-8 text file.');e.target.value=''}
+     message(Object.keys(values).length||parsed.tasks.length||parsed.boq.length?'Review the suggested details. Dates with slashes use day/month/year. Existing entries were kept.':'No labeled details found. Type them below. Scanned pages need text recognition.')
+   }catch{message('Could not read the file. Choose an unlocked PDF, DOCX, XLSX, CSV or UTF-8 text file.');e.target.value=''}
    finally{reading(false)}
  }
  const input=(key:string)=>({name:key,value:fields[key]||'',onChange:(e:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>{manual.current[key]=e.target.value;fill({...fields,[key]:e.target.value})}})
- return <><label>Upload contract · PDF, DOCX, TXT or CSV up to 12 MB<input name="contract" type="file" accept=".pdf,.docx,.txt,.csv" disabled={busy} onChange={extract}/></label>
+ return <><label>Contract, BOQ and programme · select up to five files together (12 MB each)<input multiple name="contract" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv" disabled={busy} onChange={extract}/></label>
  <small>The file will be attached to the project and available to users with project access.</small>
  <p role="status">{status}</p>
+ <input type="hidden" name="tables" value={JSON.stringify({boq:tables.boq,tasks:tables.tasks})}/>
+ {status&&!busy&&<section className="contract-preview">
+ <h3>Contract review</h3>
+ {tables.warnings.length>0&&<details><summary>{tables.warnings.length} items to verify</summary>{tables.warnings.map((w,i)=><p key={i}>{w}</p>)}</details>}
+ {(['boq','tasks'] as const).map(k=>{
+   const rows=tables[k],offset=page[k]*8
+   return <div key={k} className="my-4"><strong>{k==='boq'?'BOQ':'Schedule'} · {rows.length}</strong>
+   {!rows.length?<p>No rows detected. Check the original document.</p>:<>
+   {k==='boq'&&<label>Confirm BOQ currency ({data.currency})<input name="table_currency" required pattern={data.currency} defaultValue={fields.currency||data.currency} key={fields.currency} placeholder={data.currency}/></label>}
+   <div className="overflow-auto"><table><thead><tr>{Object.keys(rows[0]).map(c=><th key={c}>{c}</th>)}<th>Include</th></tr></thead>
+   <tbody>{rows.slice(offset,offset+8).map((row,i)=><tr key={offset+i}>{Object.entries(row).map(([c,v])=><td key={c}>
+   <input aria-label={k+' '+(offset+i+1)+' '+c} style={{minWidth:c==='name'?230:110}} value={v} required={['item','name','qty'].includes(c)}
+   type={['start','end'].includes(c)?'date':['rate','qty','amount'].includes(c)?'number':'text'} min="0" step="any"
+   onChange={e=>{const value=e.target.value;setTables({...tables,[k]:rows.map((r,j)=>j===offset+i?{...r,[c]:value}:r)})}}/></td>)}
+   <td><button type="button" onClick={()=>{setTables({...tables,[k]:rows.filter((_,j)=>j!==offset+i)});setPage({...page,[k]:0})}}>Exclude</button></td></tr>)}</tbody></table></div>
+   {rows.length>8&&<div className="tools"><button type="button" disabled={!offset} onClick={()=>setPage({...page,[k]:page[k]-1})}>Previous</button>{offset+1}–{Math.min(rows.length,offset+8)}<button type="button" disabled={offset+8>=rows.length} onClick={()=>setPage({...page,[k]:page[k]+1})}>Next</button></div>}</>}
+   </div>
+ })}
+ <small>Save creates the project and all included rows. Check the currency, dates and totals. Unpriced items carry a note and zero in missing numeric fields. Rate-only lines have zero order quantity. No invoices or payments are posted.</small>
+ </section>}
  <fieldset disabled={busy}>
  {Object.entries(labels).map(([k,label])=><label key={k}>{label}{k==='scope'?<textarea {...input(k)} maxLength={2000}/>:<input {...input(k)} required={k==='name'} type={k.endsWith('_date')?'date':'text'} maxLength={200}/>}</label>)}
  {data.budgetAllowed&&<><label>Budget ({data.currency})<input {...input('budget')} type="number" step="0.01" min="0"/></label>
@@ -122,7 +147,7 @@ function ProjectCustomer({client}:{client:string}){
    return ()=>{clearTimeout(timer);c.abort()}
  },[query])
  return <><label>Find an Odoo contact<input type="search" value={query} onChange={e=>{setOptions([]);setError(false);search(e.target.value)}}/></label>
- <label>Project customer<select name="customer" key={query} defaultValue=""><option value="">No customer selected</option>
+ <label>Project customer<select name="customer" key={query+':'+options.length} defaultValue={client&&query===client&&options.length===1&&options[0].display_name.trim().toLowerCase()===client.trim().toLowerCase()?String(options[0].id):''}><option value="">No customer selected</option>
  {options.map(p=><option key={p.id} value={p.id}>{p.display_name} (#{p.id})</option>)}</select></label>
  {error&&<p role="alert">Could not load contacts.</p>}</>
 }
@@ -197,6 +222,15 @@ function App(){
        if(!c.signal.aborted)setData(d)
        if(d.registers[key]){
          const result=await api('register/'+key+'?'+new URLSearchParams({project,page:String(page),q,task_filter:filter}),options)
+         if(project&&page===0&&['tasks','boq'].includes(key)&&result.total<=2000&&result.total>100){
+           const pages=Math.ceil(result.total/100)
+           for(let p=1;p<pages;p++){
+             const more=await api('register/'+key+'?'+new URLSearchParams({project,page:String(p),q,task_filter:filter}),options)
+             result.rows.push(...more.rows)
+           }
+           if(new Set(result.rows.map((r:Row)=>r.id)).size!==result.total||result.rows.length!==result.total)
+             throw Error('Records changed while loading. Refresh this project.')
+         }
          if(!c.signal.aborted)setList(result)
        }
      }catch(e){if(!c.signal.aborted)fail((e as Error).message)}
@@ -262,7 +296,7 @@ function App(){
  const actions=Object.keys(labels).filter(k=>d.registers[k]?.create&&(k==='projects'||d.projects.length))
  const tasks=(items:Row[])=>items.map(r=><button key={r.id} className="task" onClick={()=>openRecord(r)}>
    <i className={r.state==='1_done'?'green':''}/><span className="grow text-left">{r.name}<small>{display(r.project_id)}</small></span><span>{r.date_deadline||'No deadline'}</span><ChevronRight size={14}/></button>)
- const pagination=list.total>100&&<div className="tools"><button disabled={!page} onClick={()=>setPage(page-1)} aria-label="Previous page"><ChevronLeft/></button>{page*100+1}–{page*100+list.rows.length} of {list.total}<button aria-label="Next page" disabled={(page+1)*100>=list.total} onClick={()=>setPage(page+1)}><ChevronRight/></button></div>
+ const pagination=list.total>100&&list.total>list.rows.length&&<div className="tools"><button disabled={!page} onClick={()=>setPage(page-1)} aria-label="Previous page"><ChevronLeft/></button>{page*100+1}–{page*100+list.rows.length} of {list.total}<button aria-label="Next page" disabled={(page+1)*100>=list.total} onClick={()=>setPage(page+1)}><ChevronRight/></button></div>
  function exportPage(){
    const cell=(value:unknown)=>{
      let text=value===false||value==null?'':display(value)

@@ -38,7 +38,7 @@ REGISTERS = {
     'punchlist': ('mep.snag', 'name project_id stage location priority notes'),
     'rfis': ('mep.rfi', 'name project_id stage due_date notes'),
     'documents': ('mep.document', 'name project_id revision category date_added attachment_name'),
-    'boq': ('mep.boq.item', 'name project_id item_number unit tender_quantity installed_quantity claimed_quantity certified_quantity'),
+    'boq': ('mep.boq.item', 'name project_id item_number unit tender_quantity tender_rate tender_amount discipline installed_quantity claimed_quantity certified_quantity notes'),
     'change_orders': ('mep.change.order', 'name project_id number state notes'),
     'submittals': ('mep.submittal', 'name project_id stage notes'),
     'ncrs': ('mep.ncr', 'name project_id stage location due_date notes'),
@@ -220,10 +220,25 @@ class Data(http.Controller):
         _, registers = scope()
         if not registers.get('projects',{}).get('create'):
             raise Forbidden()
-        upload = request.httprequest.files.get('contract')
-        if not upload:
+        uploads=request.httprequest.files.getlist('contract')
+        if not 1<=len(uploads)<=5:
             raise BadRequest()
-        return reply(evidence.extract(upload))
+        result=evidence.extract(uploads[0])
+        for upload in uploads[1:]:
+            extra=evidence.extract(upload)
+            for key,values in extra.pop('tables').items():
+                result['tables'][key].extend(values)
+            for key,value in extra.items():
+                if key in result and result[key]!=value:
+                    result['tables']['warnings'].append('Conflicting '+key+' in supporting file. Review first file value.')
+                else:
+                    result[key]=value
+        for key,fn in [('start',min),('end',max)]:
+            dates=[r[key] for r in result['tables']['tasks'] if r[key]]
+            if dates and not result.get(key+'_date'):
+                result[key+'_date']=fn(dates)
+                result['tables']['warnings'].append('Project '+key+' date taken from schedule.')
+        return reply(result)
 
     @http.route('/fieldhub/api/project-customers', type='http', auth='user', methods=['GET'])
     def customers(self, q='', **kw):
@@ -343,11 +358,12 @@ class Data(http.Controller):
         if not name.strip() or len(name)>200 or len(notes)>5000 or len(detail)>200:
             raise BadRequest()
         vals = {'name': name.strip()}
-        attachment = None
+        attachments=[]
         if key=='projects':
-            upload = request.httprequest.files.get('contract')
-            if upload:
-                attachment = evidence.contract_file(upload)
+            uploads=request.httprequest.files.getlist('contract')
+            if len(uploads)>5:
+                raise BadRequest()
+            attachments=[evidence.contract_file(upload) for upload in uploads if upload]
             for source, field in [('start_date','date_start'),('end_date','date')]:
                 if kw.get(source):
                     try:
@@ -456,12 +472,17 @@ class Data(http.Controller):
         try:
             with env.cr.savepoint():
                 reserve(env, 'workspace_submission', {'reference': str(token)})
+                for attachment in attachments:
+                    import hashlib
+                    reserve(env,'contract_file',{'reference':hashlib.sha256(attachment[1]).hexdigest()})
                 record=env[REGISTERS[key][0]].create(vals)
                 record.check_access('read')
-                if attachment:
-                    filename, raw, _ = attachment
+                for filename, raw, _ in attachments:
                     env['ir.attachment'].create(dict(name=filename,raw=raw,res_model='project.project',
                                                      res_id=record.id,public=False))
+                if attachments and kw.get('tables'):
+                    from .contract_tables import save_tables
+                    save_tables(env,record,kw['tables'],available,kw.get('table_currency',''))
                 if record.company_id != env.company:
                     raise AccessError('Company mismatch')
         except DuplicateEntry as exc:
