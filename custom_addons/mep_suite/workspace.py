@@ -6,6 +6,7 @@ from odoo.http import request
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 from odoo.addons.orbit_bridge.duplicates import DuplicateEntry, reserve
 from uuid import UUID
+import base64
 from datetime import date
 
 class Landing(Website):
@@ -39,7 +40,7 @@ REGISTERS = {
     'incidents': ('mep.incident', 'name project_id date location stage notes'),
     'reports': ('mep.workbook', 'name project_id source date_start date_end generated_at file_name'),
 }
-CREATE = {'projects','tasks','updates','punchlist','rfis','incidents'}
+CREATE = {'projects','tasks','updates','punchlist','rfis','incidents','documents'}
 COMMERCIAL = {'boq','change_orders','warehouse','inventory','procurement','payroll'}
 ROLES = ('Admin','CommercialManager','ProjectManager','SiteEngineer','Worker','SiteSupervisor','SafetyOfficer','QAQC')
 
@@ -174,6 +175,17 @@ class Data(http.Controller):
             if not pid:
                 raise BadRequest()
             vals['project_id']=pid
+            if key=='documents':
+                upload = request.httprequest.files.get('drawing')
+                if not upload or not upload.filename.lower().endswith('.pdf'):
+                    raise BadRequest()
+                limit = 25 * 1024 * 1024
+                raw = upload.read(limit+1)
+                if len(raw)>limit or not raw.startswith(b'%PDF-') or b'%%EOF' not in raw[-1024:]:
+                    raise BadRequest()
+                vals.update(attachment_data=base64.b64encode(raw),
+                            attachment_name=upload.filename.replace(chr(92),'/').split('/')[-1][:240],
+                            date_added=fields.Date.context_today(env.user),revision=detail.strip())
             if key!='tasks':
                 vals['notes']=notes
             if key=='incidents':

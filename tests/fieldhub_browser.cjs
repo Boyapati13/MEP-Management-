@@ -35,6 +35,42 @@ async function run(){
  }
  await view(host+'/','restored')
  await tab.locator('#fh-app aside').waitFor()
+ if(process.argv.includes('pdf')){
+   assert.equal(host,'http://127.0.0.1:8078')
+   assert.equal(process.env.ORBIT_DATABASE,'fh_ui_162')
+   const folder=process.env.FIELDHUB_TEST_PDFS
+   const files=fs.readdirSync(folder).filter(n=>n.endsWith('.pdf'))
+   assert.ok(files.length)
+   await tab.locator('aside [data-view="documents"]').click()
+   await tab.locator('main[aria-busy=false]').waitFor()
+   for(const name of files){
+     const title='Source review '+Date.now()
+     const file=path.join(folder,name)
+     await tab.getByRole('button',{name:'New pdf document',exact:true}).click()
+     await tab.locator('form input[name=name]').fill(title)
+     const project=await tab.locator('form select option').filter({hasText:/^QA projects /}).first().getAttribute('value')
+     assert.ok(project)
+     await tab.locator('form select').selectOption(project)
+     await tab.locator('form input[type=file]').setInputFiles(file)
+     const saved=tab.waitForResponse(r=>r.url().endsWith('/create/documents'))
+     await tab.getByRole('button',{name:'Save',exact:true}).click()
+     const response=await saved
+     assert.equal(response.status(),200)
+     await tab.locator('tbody').getByText(title,{exact:true}).first().click()
+     const url=await tab.getByText('Download original').getAttribute('href')
+     const downloaded=await tab.request.get(host+url)
+     assert.ok((await downloaded.body()).equals(fs.readFileSync(file)))
+     await tab.locator('canvas[data-page="1"]').waitFor()
+     console.log('Original bytes verified',await tab.locator('.drawing .tools span').innerText())
+     await tab.getByLabel('Next PDF page').click()
+     await tab.locator('canvas[data-page="2"]').waitFor()
+     await tab.getByLabel('Zoom in').click()
+     await tab.getByLabel('Previous PDF page').click()
+     await tab.locator('canvas[data-page="1"]').waitFor()
+     await tab.getByLabel('Close',{exact:true}).click()
+   }
+   return
+ }
  if(process.argv.includes('forms')){
    assert.equal(host,'http://127.0.0.1:8078')
    assert.equal(process.env.ORBIT_DATABASE,'fh_ui_162')

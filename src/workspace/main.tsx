@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {CalendarDays,Menu,Plus,Search,Sun,Moon,RefreshCw,LogOut,ArrowUpRight,Grid2X2,Command,Building2,X,ChevronRight,ChevronLeft,ClipboardCheck,Clock3,ListTodo,UserRoundCheck} from 'lucide-react'
 import {DOMAINS,ROUTE_ITEMS} from '../app/routes'
 import {Calendar} from '../erp/calendar'
+import {Drawing} from './Drawing'
 import {dayKey} from '../workPriorities'
 import './workspace.css'
 
@@ -12,7 +13,7 @@ type Row={id:number,name:string,state:string,date_deadline:string,project_id:[nu
 const metrics=[
  ['open','Open tasks',ListTodo],['overdue','Overdue',Clock3],['mine','Assigned to me',UserRoundCheck],['done','Completed',ClipboardCheck]
 ] as const
-const labels:Record<string,string>={projects:'Project',tasks:'Task',updates:'Daily log',punchlist:'Snag',rfis:'RFI',incidents:'Safety incident'}
+const labels:Record<string,string>={projects:'Project',tasks:'Task',updates:'Daily log',punchlist:'Snag',rfis:'RFI',incidents:'Safety incident',documents:'PDF document'}
 const states:Record<string,string>={'01_in_progress':'In progress','02_changes_requested':'Changes requested','03_approved':'Approved','04_waiting_normal':'Waiting','1_done':'Completed','1_canceled':'Cancelled'}
 const display=(x:unknown)=>Array.isArray(x)?String(x[1]||'—'):x===false||x==null?'—':states[String(x)]||String(x)
 const column=(x:string)=>x.replace(/^(mep_|display_)/,'').replace(/_id$/,'').replaceAll('_',' ')
@@ -83,6 +84,10 @@ function App(){
  async function submit(e:React.FormEvent<HTMLFormElement>){
    e.preventDefault();if(saving)return
    const body=new FormData(e.currentTarget);body.set('csrf_token',d.csrf)
+   if(modal==='documents'){
+     const file=body.get('drawing')
+     if(!(file instanceof File)||file.size>25*1024*1024){fail('Choose a PDF up to 25 MB.');return}
+   }
    body.set('submission',submission.current)
    save(true);fail('')
    try{
@@ -137,11 +142,13 @@ function App(){
  {modal==='search'?<><input autoFocus placeholder="Search workspaces and projects" value={palette} onChange={e=>find(e.target.value)}/>{routes.filter(r=>r.label.toLowerCase().includes(palette.toLowerCase())).map(r=><button key={r.id} className="quick" onClick={()=>go(r.id)}><r.icon/>{r.label}</button>)}{d.projects.filter(p=>p.name.toLowerCase().includes(palette.toLowerCase())).map(p=><button key={p.id} className="quick" onClick={()=>{setProject(String(p.id));go('dashboard')}}><Building2/>{p.name}</button>)}</>:modal==='create'?actions.map(k=><button className="quick" key={k} onClick={()=>newItem(k)}><Plus/>{labels[k]}</button>):record?cols.map(c=><div key={c} className="py-2"><small>{column(c)}</small>{display(record[c])}</div>):<form onSubmit={submit}>
  <label>Name<input name="name" required maxLength={200} autoFocus/></label>
  {modal!=='projects'&&<label>Project<select required name="project" defaultValue={project}><option value="">Select a project</option>{d.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+ {modal==='documents'&&<><label>Revision<input name="detail" maxLength={200}/></label><label>Original PDF · up to 25 MB<input name="drawing" type="file" accept=".pdf,application/pdf" required/></label></>}
  {['projects','updates','punchlist','incidents'].includes(modal)&&<label>{{projects:'Client',updates:'Weather',punchlist:'Location',incidents:'Location'}[modal]}<input name="detail" maxLength={200}/></label>}
  {['tasks','rfis'].includes(modal)&&<label>Due date<input name="due" type="date" min={dayKey()}/></label>}
  {!['projects','tasks'].includes(modal)&&<label>Notes<textarea name="notes" maxLength={5000}/></label>}
  {error&&<p role="alert">{error}</p>}<button disabled={saving} className="primary">{saving?'Saving…':'Save'}</button></form>}
  {record&&key==='tasks'&&record.can_complete===true&&<button className="primary" disabled={saving} onClick={()=>finish(record.id)}>Complete task</button>}
+ {record&&key==='documents'&&!!record.attachment_name&&<Drawing id={record.id} file={String(record.attachment_name)}/>}
  {record&&error&&<p role="alert">{error}</p>}
  </section></div>}
  </div>
