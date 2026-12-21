@@ -36,6 +36,50 @@ async function run(){
  if(process.argv.includes('local-assets'))await tab.route('**/mep_core/static/workspace/app.*',r=>r.fulfill({path:path.resolve('custom_addons/mep_core/static/workspace',path.basename(new URL(r.request().url()).pathname))}))
  await view(host+'/','restored')
  await tab.locator('#fh-app aside').waitFor()
+ if(process.argv.includes('evidence')){
+   assert.equal(host,'http://127.0.0.1:8078')
+   assert.equal(process.env.ORBIT_DATABASE,'fh_ui_162')
+   tab.setDefaultTimeout(15000)
+   const name='QA contract '+Date.now()
+   const file=Buffer.from('Project name: '+name+'\nProject code: QA-1\nClient: QA only\nStart date: 2030-01-02\nEnd date: 2030-06-02\nContract value: EUR 1,234.50\nLocation: Test site\nScope: Wiring')
+   async function save(key){
+     const saved=tab.waitForResponse(r=>r.url().endsWith('/create/'+key))
+     await tab.getByRole('button',{name:'Save',exact:true}).click()
+     const res=await saved
+     assert.equal(res.status(),200)
+     return (await res.json()).id
+   }
+   await tab.locator('aside [data-view=projects]').click()
+   await tab.getByRole('button',{name:'New project',exact:true}).click()
+   await tab.locator('input[name=contract]').setInputFiles({name:'QA.txt',mimeType:'text/plain',buffer:file})
+   await tab.getByText(/Review the suggested/).waitFor()
+   for(const [k,v] of Object.entries({name,code:'QA-1',start_date:'2030-01-02',budget:'1234.50',scope:'Wiring'}))
+     assert.equal(await tab.locator('[name='+k+']').inputValue(),v)
+   const pid=await save('projects')
+   const attachments=await tab.request.post(host+'/web/dataset/call_kw/ir.attachment/search_read',{data:{
+     jsonrpc:'2.0',method:'call',id:1,params:{model:'ir.attachment',method:'search_read',args:[[['res_model','=','project.project'],['res_id','=',pid],['name','=','QA.txt']],['datas']],kwargs:{}}}})
+   assert.deepEqual(Buffer.from((await attachments.json()).result[0].datas,'base64'),file)
+   console.log('Autofill and contract bytes passed')
+   await tab.locator('aside [data-view=punchlist]').click()
+   await tab.getByRole('button',{name:'New snag',exact:true}).click()
+   await tab.locator('form input[name=name]').fill(name)
+   await tab.locator('form select[name=project]').selectOption(String(pid))
+   const image=await tab.screenshot({type:'jpeg'})
+   await tab.locator('input[capture=environment]').setInputFiles({name:'QA.jpg',mimeType:'image/jpeg',buffer:image})
+   await tab.getByAltText('Snag preview').waitFor()
+   await save('punchlist')
+   await tab.locator('tbody').getByRole('button',{name}).click()
+   await tab.getByAltText('Snag photo').waitFor()
+   for(const link of ['Download snag report PDF','Project snag report PDF']){
+     const download=tab.waitForEvent('download')
+     await tab.getByText(link,{exact:true}).click()
+     const pdf=fs.readFileSync(await (await download).path()).toString('latin1')
+     assert.ok(pdf.startsWith('%PDF-')&&pdf.includes('/Subtype /Image'))
+     console.log(link,'with embedded image passed')
+     if(link.startsWith('Download'))await tab.getByLabel('Close',{exact:true}).click()
+   }
+   return
+ }
  if(process.argv.includes('compare')){
    const workspace=await (await tab.request.get(host+'/fieldhub/api/workspace')).json()
    let count=0, populated=0, empty=0
@@ -188,7 +232,7 @@ async function run(){
      const title='QA '+key+' '+suffix
      await tab.locator('form input[name=name]').fill(title)
      if(key==='tasks'){await tab.locator('input[name=start]').fill('2031-02-01');await tab.locator('input[name=due]').fill('2031-02-07')}
-     if(key!=='projects')await tab.locator('form select').selectOption({label:'QA projects '+suffix})
+     if(key!=='projects')await tab.locator('form select[name=project]').selectOption({label:'QA projects '+suffix})
      const saved=tab.waitForResponse(r=>r.url().endsWith('/create/'+key))
      await tab.getByRole('button',{name:'Save',exact:true}).click()
      assert.equal((await saved).status(),200)

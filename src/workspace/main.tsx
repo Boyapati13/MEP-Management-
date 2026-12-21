@@ -18,7 +18,7 @@ import {dayKey} from '../workPriorities'
 import './workspace.css'
 
 type Register={columns:string[],create:boolean,model:string}
-type Data={registers:Record<string,Register>,user:string,roles:string[],company:string,brand:string,uid:number,companyId:number,csrf:string,maintenance:boolean,projects:{id:number,name:string}[],stats:Record<string,number>}
+type Data={registers:Record<string,Register>,user:string,roles:string[],company:string,brand:string,uid:number,companyId:number,csrf:string,maintenance:boolean,currency:string,budgetAllowed:boolean,projects:{id:number,name:string}[],stats:Record<string,number>}
 type Row={id:number,name:string,state:string,date_deadline:string,project_id:[number,string],[key:string]:unknown}
 const metrics=[
  ['open','Open tasks',ListTodo],['overdue','Overdue',Clock3],['mine','Assigned to me',UserRoundCheck],['done','Completed',ClipboardCheck]
@@ -61,8 +61,56 @@ function OdooApps(){
  target="_blank" rel="noopener" onClick={()=>dialog.current?.close()}>{m.name}<ArrowUpRight size={15}/></a>)}</div>
  </dialog></>
 }
-function ProjectCustomer(){
- const [query,search]=useState('')
+function SnagPhoto(){
+ const [preview,setPreview]=useState('')
+ const camera=React.useRef<HTMLInputElement>(null)
+ const file=React.useRef<HTMLInputElement>(null)
+ useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview)},[preview])
+ function choose(f?:File){
+   if(!file.current)return
+   const files=new DataTransfer()
+   if(f)files.items.add(f)
+   file.current.files=files.files
+   setPreview(f?URL.createObjectURL(f):'')
+ }
+ return <><label>Priority<select name="priority" defaultValue="Normal">{['Low','Normal','High','Urgent'].map(p=><option key={p}>{p}</option>)}</select></label>
+ <button className="primary" type="button" onClick={()=>camera.current?.click()}>Take photo</button>
+ <input style={{display:'none'}} ref={camera} type="file" accept="image/*" capture="environment" onChange={e=>choose(e.target.files?.[0])}/>
+ <label>Or upload a photo · JPEG, PNG or WebP up to 12 MB<input ref={file} type="file" name="photo" accept="image/jpeg,image/png,image/webp" onChange={e=>choose(e.target.files?.[0])}/></label>
+ {preview&&<><img alt="Snag preview" src={preview}/><button type="button" onClick={()=>choose()}>Remove photo</button></>}</>
+}
+function Contract({data}:{data:Data}){
+ const [status,message]=useState('')
+ const [busy,reading]=useState(false)
+ const [fields,fill]=useState<Record<string,string>>({})
+ const manual=React.useRef<Record<string,string>>({})
+ const labels:Record<string,string>={name:'Name',code:'Project code',client:'Client in contract',contract_type:'Contract type',contractor:'Main contractor',consultant:'Consultant',subcontractor:'Subcontractor',location:'Location',city:'City',country:'Country',start_date:'Start date',end_date:'End date',scope:'Scope of work',trades:'Trades'}
+ async function extract(e:React.ChangeEvent<HTMLInputElement>){
+   const f=e.target.files?.[0]
+   fill({...manual.current})
+   if(!f)return
+   const body=new FormData()
+   body.set('contract',f);body.set('csrf_token',data.csrf)
+   reading(true);message('Reading contract…')
+   try{
+     const values=await api('contract',{method:'POST',body})
+     fill({...values,...manual.current})
+     message(Object.keys(values).length?'Review the suggested details. Dates with slashes use day/month/year. Existing entries were kept.':'No labeled details found. Type them below. Scanned pages need text recognition.')
+   }catch{message('Could not read the file. Choose an unlocked PDF, DOCX, CSV or UTF-8 text file.');e.target.value=''}
+   finally{reading(false)}
+ }
+ const input=(key:string)=>({name:key,value:fields[key]||'',onChange:(e:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>{manual.current[key]=e.target.value;fill({...fields,[key]:e.target.value})}})
+ return <><label>Upload contract · PDF, DOCX, TXT or CSV up to 12 MB<input name="contract" type="file" accept=".pdf,.docx,.txt,.csv" disabled={busy} onChange={extract}/></label>
+ <small>The file will be attached to the project and available to users with project access.</small>
+ <p role="status">{status}</p>
+ <fieldset disabled={busy}>
+ {Object.entries(labels).map(([k,label])=><label key={k}>{label}{k==='scope'?<textarea {...input(k)} maxLength={2000}/>:<input {...input(k)} required={k==='name'} type={k.endsWith('_date')?'date':'text'} maxLength={200}/>}</label>)}
+ {data.budgetAllowed&&<><label>Budget ({data.currency})<input {...input('budget')} type="number" step="0.01" min="0"/></label>
+ <label>Currency<input {...input('currency')} required={!!fields.budget} pattern={data.currency} placeholder={data.currency}/></label></>}
+ <ProjectCustomer key={fields.client||''} client={fields.client||''}/></fieldset></>
+}
+function ProjectCustomer({client}:{client:string}){
+ const [query,search]=useState(client)
  const [options,setOptions]=useState<{id:number,display_name:string}[]>([])
  const [error,setError]=useState(false)
  useEffect(()=>{
@@ -156,6 +204,11 @@ function App(){
  async function submit(e:React.FormEvent<HTMLFormElement>){
    e.preventDefault();if(saving)return
    const body=new FormData(e.currentTarget);body.set('csrf_token',d.csrf)
+   if(modal==='projects'){
+     if(e.currentTarget.querySelector('fieldset:disabled'))return
+     if(body.get('client')&&!body.get('customer'))body.set('detail',String(body.get('client')))
+     if(String(body.get('end_date'))&&String(body.get('start_date'))>String(body.get('end_date'))){fail('End date must follow start date.');return}
+   }
    if(modal==='documents'){
      const file=body.get('drawing')
      if(!(file instanceof File)||file.size>25*1024*1024){fail('Choose a PDF up to 25 MB.');return}
@@ -221,6 +274,7 @@ function App(){
  <div className="line mb-4"><div className="tools"><Search/><input placeholder="Search this register" value={q} onChange={e=>{search(e.target.value);setPage(0)}}/></div>
  {key==='tasks'&&<div className="tools"><select aria-label="Task filter" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0)}}><option value="">All tasks</option>{metrics.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select><button aria-pressed={!board&&!gantt} onClick={()=>{setBoard(false);setGantt(false)}}>List</button><button aria-pressed={board} onClick={()=>{setBoard(true);setGantt(false)}}>Board</button><button aria-pressed={gantt} onClick={()=>{setGantt(true);setBoard(false)}}>Gantt</button><button onClick={()=>go('calendar')}>Calendar</button></div>}<small>{list.total} records</small></div>
  <div className="line"><small>{project&&!reg?.columns.includes('project_id')?'Company register · all projects':name}</small>
+ {key==='punchlist'&&(project?<a href={'/fieldhub/api/snags/report?project='+project}>Project snag report PDF</a>:<small>Select a project for its snag report</small>)}
  <button disabled={busy||!list.rows.length} onClick={exportPage}><Download/>Export page CSV</button></div>
  {gantt?<Gantt rows={list.rows} open={openRecord}/>:board?<div className="board">{Object.entries(states).filter(([id])=>id!=='1_canceled').map(([id,label])=><section key={id}><h2>{label}</h2>{tasks(list.rows.filter(r=>r.state===id))}</section>)}</div>:
  <div className="overflow-auto"><table><thead><tr>{cols.map(c=><th key={c}>{column(c)}</th>)}</tr></thead><tbody>{list.rows.map(r=><tr key={r.id}>{cols.map((c,i)=><td key={c}>{i?display(r[c]):<button onClick={()=>openRecord(r)}>{display(r[c])} <ArrowUpRight/></button>}</td>)}</tr>)}</tbody></table></div>}
@@ -228,16 +282,18 @@ function App(){
  </main></div>
  {modal&&<div className="shade"><section className="panel dialog" role="dialog" aria-modal="true"><div className="line"><h2>{modal==='search'?'Find a workspace':modal==='create'?'Create':record?title(key)+' #'+record.id:'New '+labels[modal]}</h2><button aria-label="Close" disabled={saving} onClick={()=>{show('');inspect(undefined);fail('')}}><X/></button></div>
  {modal==='search'?<><input autoFocus placeholder="Search workspaces and projects" value={palette} onChange={e=>find(e.target.value)}/>{routes.filter(r=>r.label.toLowerCase().includes(palette.toLowerCase())).map(r=><button key={r.id} className="quick" onClick={()=>go(r.id)}><r.icon/>{r.label}</button>)}{d.projects.filter(p=>p.name.toLowerCase().includes(palette.toLowerCase())).map(p=><button key={p.id} className="quick" onClick={()=>{setProject(String(p.id));go('dashboard')}}><Building2/>{p.name}</button>)}</>:modal==='create'?actions.map(k=><button className="quick" key={k} onClick={()=>newItem(k)}><Plus/>{labels[k]}</button>):record?cols.map(c=><div key={c} className="py-2"><small>{column(c)}</small>{display(record[c])}</div>):<form onSubmit={submit}>
- <label>Name<input name="name" required maxLength={200} autoFocus/></label>
+ {modal!=='projects'&&<label>Name<input name="name" required maxLength={200} autoFocus/></label>}
  {modal!=='projects'&&<label>Project<select required name="project" defaultValue={project}><option value="">Select a project</option>{d.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
  {modal==='documents'&&<><label>Revision<input name="detail" maxLength={200}/></label><label>Original PDF · up to 25 MB<input name="drawing" type="file" accept=".pdf,application/pdf" required/></label></>}
- {modal==='projects'&&<ProjectCustomer/>}
+ {modal==='projects'&&<Contract data={d}/>}
+ {modal==='punchlist'&&<SnagPhoto/>}
  {['updates','punchlist','incidents'].includes(modal)&&<label>{{updates:'Weather',punchlist:'Location',incidents:'Location'}[modal]}<input name="detail" maxLength={200}/></label>}
  {modal==='tasks'&&<label>Planned start<input name="start" type="date"/></label>}
  {['tasks','rfis'].includes(modal)&&<label>Due date<input name="due" type="date" min={dayKey()}/></label>}
  {!['projects','tasks'].includes(modal)&&<label>Notes<textarea name="notes" maxLength={5000}/></label>}
  {error&&<p role="alert">{error}</p>}<button disabled={saving} className="primary">{saving?'Saving…':'Save'}</button></form>}
  {record&&reg?.model&&<a className="primary inline-flex items-center gap-2" href={'/odoo/m-'+reg.model+'/'+record.id} target="_blank" rel="noopener">Open this record in Odoo <ArrowUpRight size={16}/></a>}
+ {record&&key==='punchlist'&&<>{!!record.has_photo&&<img alt="Snag photo" src={'/web/image/mep.snag/'+record.id+'/photo'}/>}<a className="block my-4" href={'/fieldhub/api/snags/report?snag='+record.id}>Download snag report PDF</a></>}
  {record&&key==='tasks'&&record.can_complete===true&&<button className="primary" disabled={saving} onClick={()=>finish(record.id)}>Complete task</button>}
  {record&&key==='documents'&&!!record.attachment_name&&<Drawing id={record.id} file={String(record.attachment_name)}/>}
  {record&&error&&<p role="alert">{error}</p>}

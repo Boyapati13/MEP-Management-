@@ -10,6 +10,8 @@ from odoo.addons.orbit_bridge.operations import available as optional_views
 from uuid import UUID
 import base64
 from datetime import date
+from html import escape
+from . import evidence
 
 class Landing(Website):
     @http.route()
@@ -110,6 +112,36 @@ def project_id(value):
 
 
 class Data(http.Controller):
+    @http.route('/fieldhub/api/snags/report', type='http', auth='user', methods=['GET'])
+    def snag_report(self, project='', snag='', **kw):
+        _, registers = scope()
+        if 'punchlist' not in registers:
+            raise Forbidden()
+        env = request.env
+        domain = [('company_id','=',env.company.id)]
+        if project:
+            domain.append(('project_id','=',project_id(project)))
+        if snag and snag.isdecimal():
+            domain.append(('id','=',int(snag)))
+        elif not project or snag:
+            raise BadRequest()
+        rows = env['mep.snag'].search(domain,order='id')
+        if not rows:
+            raise NotFound()
+        return request.make_response(evidence.report(rows,env.company.fieldhub_brand or env.company.name),
+            headers=[('Content-Type','application/pdf'),('Cache-Control','private, no-store'),
+                     ('Content-Disposition','attachment; filename="FieldHub-snags.pdf"')])
+
+    @http.route('/fieldhub/api/contract',type='http',auth='user',methods=['POST'],csrf=True)
+    def contract(self, **kw):
+        _, registers = scope()
+        if not registers.get('projects',{}).get('create'):
+            raise Forbidden()
+        upload = request.httprequest.files.get('contract')
+        if not upload:
+            raise BadRequest()
+        return reply(evidence.extract(upload))
+
     @http.route('/fieldhub/api/project-customers', type='http', auth='user', methods=['GET'])
     def customers(self, q='', **kw):
         _, registers = scope()
@@ -141,6 +173,7 @@ class Data(http.Controller):
         return reply(dict(company=env.company.name, brand=env.company.fieldhub_brand, companyId=env.company.id,
                           user=env.user.name, uid=env.uid, roles=roles, registers=available, stats=stats,
                           projects=env['project.project'].search_read([('company_id','=',env.company.id)],['name'],order='name,id') if 'projects' in available else [],
+                          currency=env.company.currency_id.name, budgetAllowed='mep_budget' in env['project.project'].fields_get(['mep_budget']),
                           csrf=request.csrf_token(), maintenance=env.user.has_group('base.group_system')))
 
     @http.route('/fieldhub/api/register/<string:key>', type='http', auth='user', methods=['GET'])
@@ -180,6 +213,10 @@ class Data(http.Controller):
         if not page.isdigit() or len(page)>6:
             raise BadRequest()
         rows = obj.search_read(domain, columns, limit=100, offset=int(page)*100, order='id desc')
+        if key=='punchlist':
+            photos = {r['id'] for r in obj.with_context(bin_size=True).browse([r['id'] for r in rows]).read(['photo']) if r['photo']}
+            for row in rows:
+                row['has_photo']=row['id'] in photos
         if key=='tasks':
             for row in rows:
                 row['can_complete'] = (
@@ -206,7 +243,35 @@ class Data(http.Controller):
         if not name.strip() or len(name)>200 or len(notes)>5000 or len(detail)>200:
             raise BadRequest()
         vals = {'name': name.strip()}
+        attachment = None
         if key=='projects':
+            upload = request.httprequest.files.get('contract')
+            if upload:
+                attachment = evidence.contract_file(upload)
+            for source, field in [('start_date','date_start'),('end_date','date')]:
+                if kw.get(source):
+                    try:
+                        vals[field] = date.fromisoformat(kw[source])
+                    except ValueError as exc:
+                        raise BadRequest() from exc
+            if vals.get('date_start',date.min)>vals.get('date',date.max):
+                raise BadRequest()
+            lines = []
+            for field, labels in evidence.LABELS.items():
+                if field in ('name','client','start_date','end_date','budget','currency'):
+                    continue
+                value = kw.get(field,'').strip()
+                if len(value)>2000:
+                    raise BadRequest()
+                if value:
+                    lines.append('<p>'+labels.split('|')[0]+': '+escape(value)+'</p>')
+            if lines:
+                vals['description']=''.join(lines)
+            if kw.get('budget'):
+                import re
+                if kw.get('currency')!=env.company.currency_id.name or not re.fullmatch(r'\d{1,12}(\.\d{1,2})?',kw['budget']):
+                    raise BadRequest()
+                vals['mep_budget']=float(kw['budget'])
             vals.update(company_id=env.company.id,mep_client=detail.strip(),mep_members=[(4,env.uid)])
             if customer:
                 if detail.strip() or not customer.isdecimal() or len(customer)>10:
@@ -241,6 +306,12 @@ class Data(http.Controller):
                 vals['date']=fields.Date.context_today(env.user)
             if key in ('punchlist','incidents'):
                 vals['location']=detail
+            if key=='punchlist':
+                image=request.httprequest.files.get('photo')
+                if image:
+                    vals['photo']=evidence.photo(image)
+                if kw.get('priority') in ('Low','Normal','High','Urgent'):
+                    vals['priority']=kw['priority']
             if key=='updates':
                 vals.update(date=fields.Date.context_today(env.user),weather=detail)
             if key=='tasks':
@@ -269,6 +340,10 @@ class Data(http.Controller):
                 reserve(env, 'workspace_submission', {'reference': str(token)})
                 record=env[REGISTERS[key][0]].create(vals)
                 record.check_access('read')
+                if attachment:
+                    filename, raw, _ = attachment
+                    env['ir.attachment'].create(dict(name=filename,raw=raw,res_model='project.project',
+                                                     res_id=record.id,public=False))
                 if record.company_id != env.company:
                     raise AccessError('Company mismatch')
         except DuplicateEntry as exc:
