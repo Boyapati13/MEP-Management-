@@ -2,7 +2,7 @@ name: Build & Release Android (.apk) and Windows (.exe)
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feature/fieldhub-erp-2 ]
   pull_request:
     branches: [ main ]
     paths:
@@ -37,7 +37,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build web and server assets
+      - name: Build browser client
         run: npm run build
 
       - name: Sync Capacitor Android project
@@ -54,6 +54,7 @@ jobs:
         run: |
           chmod +x android/gradlew
           npm run mobile:build:android
+          mkdir -p dist
           cp android/app/build/outputs/apk/debug/app-debug.apk dist/MEP-FieldHub-Android.apk
 
       - name: Upload Android APK Artifact (.apk)
@@ -79,9 +80,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build web and server assets
+      - name: Build browser client
         run: npm run build
 
+      - name: Parse all deployment scripts
+        shell: pwsh
+        run: |
+          Get-ChildItem deploy/windows/*.ps1, scripts/pull_full_stack.ps1 | ForEach-Object {
+            $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors)
+            if ($errors) { throw $errors }
+          }
       - name: Compile Windows Desktop Executable (.exe)
         run: npm run desktop:build:exe
 
@@ -93,15 +102,19 @@ jobs:
           if-no-files-found: error
 
   publish-github-release:
+    environment: fieldhub-production
     permissions:
       contents: write
     name: Publish GitHub Release (.apk + .exe)
     needs: [build-android-apk, build-windows-exe]
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout release metadata
         uses: actions/checkout@v4
+
+      - name: Require verified installation evidence
+        run: test -s deploy/windows/release-evidence.json
 
       - name: Download Android APK
         uses: actions/download-artifact@v4

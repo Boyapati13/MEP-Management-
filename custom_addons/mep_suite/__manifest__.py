@@ -1,10 +1,11 @@
 {
     "name": "FieldHub Suite",
-    "version": "18.0.1.0.0",
+    "version": "18.0.2.0.0",
     "category": "Services/Project",
     "author": "FieldHub",
     "license": "LGPL-3",
     "depends": [
+        "orbit_bridge",
         "project",
         "sale_management",
         "purchase",
@@ -32,7 +33,7 @@
         "mep_mobile_bridge",
         "mep_business_apps",
     ],
-    "data": [],
+    "data": ["security.xml"],
     "installable": True,
     "application": True,
 }

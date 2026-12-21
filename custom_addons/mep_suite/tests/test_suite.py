@@ -347,3 +347,187 @@ class TestFieldHub(TransactionCase):
             )
             preview = self.env["mep.plan"].browse(doc.action_plan()["res_id"])
             self.assertIn("Inspect lights", preview.line_ids[0].excerpt)
+
+    def test_import_identity_reconciliation(self):
+        batch = self.env["mep.import.batch"]
+        rows = dict(
+            projects=[dict(id=11, name="Plant room")],
+            users=[dict(id=15, username="legacy.site", role="SiteEngineer")],
+            project_memberships=[dict(project_id=11, user_id=15, active=1)],
+            documents=[dict(id=21, project_id=11, name="Layout")],
+            boq_items=[
+                dict(id=33, project_id=11, description="Valve", source_document_id=21)
+            ],
+            dailylogs=[dict(id=42, project_id=11, date="2026-01-01")],
+        )
+        result = batch.import_snapshot("test_v2", rows)
+        self.assertEqual(result["counts"], dict.fromkeys(rows, 1))
+        again = batch.import_snapshot("test_v2", rows)
+        self.assertEqual(result["batch"], again["batch"])
+        self.assertEqual(result["counts"], again["counts"])
+        record = batch.browse(result["batch"])
+        xml = self.env["ir.model.data"].search(
+            [
+                ("module", "=", "fieldhub_import"),
+                ("model", "=", "project.project"),
+                ("res_id", "=", record.mapping["projects"]["11"]),
+            ]
+        )
+        self.assertEqual(len(xml), 1)
+        with self.assertRaises(ValidationError):
+            batch.import_snapshot("test_v2", dict(rows, dailylogs=[]))
+        xml.res_id = self.project.id
+        with self.assertRaises(ValidationError):
+            batch.import_snapshot("test_v2", rows)
+
+    def test_boq_purchase_receipt(self):
+        item = self.make("mep.boq.item", item_number="F-101")
+        product = self.env["product.product"].create(
+            dict(name="Isolation valve", is_storable=True, standard_price=12)
+        )
+        order = self.env["purchase.order"].create(
+            dict(
+                partner_id=self.env.company.partner_id.id,
+                project_id=self.project.id,
+            )
+        )
+        self.assertEqual(order.mep_project_id, self.project)
+        line = self.env["purchase.order.line"].create(
+            dict(
+                order_id=order.id,
+                product_id=product.id,
+                product_qty=4,
+                price_unit=12,
+                mep_boq_id=item.id,
+            )
+        )
+        self.assertIn(str(self.project.account_id.id), line.analytic_distribution)
+        with self.assertRaises(ValidationError):
+            order.project_id = self.other
+        order.button_confirm()
+        picking = order.picking_ids
+        self.assertEqual(picking.move_ids.mep_boq_id, item)
+        picking.move_ids.quantity = 4
+        picking.move_ids.picked = True
+        picking.button_validate()
+        self.assertEqual(picking.state, "done")
+        self.assertEqual(
+            self.env["stock.quant"]._get_available_quantity(
+                product, picking.location_dest_id
+            ),
+            4,
+        )
+
+        self.assertEqual(picking.project_id, self.project)
+        warehouse = picking.picking_type_id.warehouse_id
+        stock = picking.location_dest_id
+        site = self.env["stock.location"].create(
+            dict(
+                name="Plant room",
+                usage="internal",
+                location_id=warehouse.view_location_id.id,
+                company_id=self.env.company.id,
+            )
+        )
+        consumption = warehouse.out_type_id
+        consumption.analytic_costs = True
+
+        def transfer(operation, src, dest, qty):
+            move = self.env["stock.picking"].create(
+                dict(
+                    project_id=self.project.id,
+                    picking_type_id=operation.id,
+                    location_id=src.id,
+                    location_dest_id=dest.id,
+                    move_ids=[
+                        Command.create(
+                            dict(
+                                name=item.name,
+                                product_id=product.id,
+                                product_uom=product.uom_id.id,
+                                product_uom_qty=qty,
+                                location_id=src.id,
+                                location_dest_id=dest.id,
+                            )
+                        )
+                    ],
+                )
+            )
+            move.action_confirm()
+            move.action_assign()
+            self.assertEqual(move.state, "assigned")
+            move.move_ids.picked = True
+            move.button_validate()
+            self.assertEqual(move.state, "done")
+            return move.move_ids.analytic_account_line_ids
+
+        self.assertFalse(transfer(warehouse.int_type_id, stock, site, 3))
+        charge = transfer(
+            consumption, site, self.env.ref("stock.stock_location_customers"), 2
+        )
+        self.assertEqual(charge.account_id, self.project.account_id)
+        self.assertEqual(charge.amount, -24)
+        self.assertFalse(transfer(warehouse.int_type_id, site, stock, 1))
+        self.assertEqual(
+            self.env["stock.quant"]._get_available_quantity(product, site), 0
+        )
+        self.assertEqual(
+            self.env["stock.quant"]._get_available_quantity(product, stock), 2
+        )
+
+    def test_project_purchase_tiers(self):
+        company = self.env.company
+        company.write(
+            {"po_double_validation": "two_step", "po_double_validation_amount": 100}
+        )
+        product = self.env["product.product"].create(
+            dict(name="Pump", supplier_taxes_id=False)
+        )
+        users = {}
+        for role in ["SiteEngineer", "ProjectManager", "CommercialManager"]:
+            users[role] = (
+                self.env["res.users"]
+                .with_context(no_reset_password=True)
+                .create(
+                    dict(
+                        login="approver." + role,
+                        name=role,
+                        groups_id=[
+                            Command.set(
+                                [
+                                    self.env.ref("mep_core.group_" + role).id,
+                                    self.env.ref("purchase.group_purchase_manager").id,
+                                ]
+                            )
+                        ],
+                    )
+                )
+            )
+            self.project.write({"mep_members": [Command.link(users[role].id)]})
+        order = self.env["purchase.order"].create(
+            dict(
+                partner_id=company.partner_id.id,
+                project_id=self.project.id,
+                order_line=[
+                    Command.create(
+                        dict(
+                            product_id=product.id,
+                            product_qty=1,
+                            price_unit=99,
+                            taxes_id=False,
+                        )
+                    )
+                ],
+            )
+        )
+        self.assertFalse(order.with_user(users["SiteEngineer"])._approval_allowed())
+        self.assertTrue(order.with_user(users["ProjectManager"])._approval_allowed())
+        order.order_line.price_unit = 100
+        self.assertFalse(order.with_user(users["ProjectManager"])._approval_allowed())
+        self.assertTrue(order.with_user(users["CommercialManager"])._approval_allowed())
+        order.with_user(users["SiteEngineer"]).button_confirm()
+        self.assertEqual(order.state, "to approve")
+        order.with_user(users["ProjectManager"]).button_approve()
+        self.assertEqual(order.state, "to approve")
+        order.with_user(users["CommercialManager"]).button_approve()
+        self.assertEqual(order.state, "purchase")

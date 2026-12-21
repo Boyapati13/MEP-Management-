@@ -1,3 +1,13 @@
+# FieldHub ERP 2.0.0 candidate
+
+Development only. [Release tracker](TASKS.md) · [Windows setup](deploy/windows/README.md)
+
+Use an isolated environment. Copy erp/.env.example to erp/.env and set independent random secrets, operator login and company. Use alphanumeric database passwords with at least 32 characters. From erp/ run `docker compose -p fieldhub-v2 up --build` with Docker Compose v2. The Odoo workspace listens at http://127.0.0.1:8069/fieldhub. Only expose the application through a reviewed HTTPS deployment. PostgreSQL and the attachment filestore must be backed up together.
+
+Use one database per deployment. The local Android shell opens the company HTTPS workspace in the device browser. Windows expects the installed services. Neither client hosts business records. Do not use any archived 1.x deployment commands or scripts on operational data.
+
+## Historical 1.x reference
+
 # MEP Project Manager + Octo
 
 This is the combined master repository. See [Combined application setup](OCTO-INTEGRATION.md) for WhatsApp pairing, project inbox review and the scope of the imported Octo agent.

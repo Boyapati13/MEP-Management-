@@ -1,6 +1,6 @@
 {
     "name": "FieldHub Operations",
-    "version": "18.0.1.1.0",
+    "version": "18.0.2.0.0",
     "license": "LGPL-3",
     "author": "FieldHub",
     "depends": [

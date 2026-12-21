@@ -105,7 +105,7 @@ function startServer(): Promise<void> {
   return new Promise((resolve, reject) => {
     const serverEntry = fs.existsSync(path.join(process.cwd(), 'dist/server.cjs'))
       ? 'dist/server.cjs'
-      : 'server.ts';
+      : 'tests/legacy/server.ts';
 
     const cmd = serverEntry.endsWith('.cjs') ? 'node' : process.execPath;
     const args = serverEntry.endsWith('.cjs')

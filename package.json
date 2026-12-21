@@ -1,12 +1,12 @@
 {
   "name": "mep-project-manager",
   "private": true,
-  "version": "1.6.2",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
-    "start": "node dist/server.cjs",
+    "dev": "docker compose up",
+    "build": "node scripts/build_client.cjs",
+    "start": "docker compose up -d",
     "lint": "tsc --noEmit",
     "test:e2e": "tsx tests/test_e2e_suite.ts",
     "test:v1.1": "tsx tests/test_v1_1_suite.ts",
@@ -33,7 +33,9 @@
     "test:octo": "node --import tsx tests/test_octo_integration.ts && node --test octo-agent/scripts/whatsapp-bridge/bridge.test.js",
     "test:doc-extraction": "tsx tests/test_contractor_doc_extraction.ts",
     "test:dataflow": "tsx tests/test_full_dataflow_integration.ts",
-    "test:realtime": "tsx tests/test_realtime_client.ts && tsx tests/test_realtime_suite.ts"
+    "test:realtime": "tsx tests/test_realtime_client.ts && tsx tests/test_realtime_suite.ts",
+    "test:legacy-build": "vite build && esbuild tests/legacy/server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build:workspace": "vite build --config vite.workspace.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.2",

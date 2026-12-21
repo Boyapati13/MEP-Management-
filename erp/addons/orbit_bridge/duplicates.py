@@ -41,7 +41,11 @@ def reserve(env, action, data):
     def amount(key):
         return float(data[key]) or 0
 
-    if action in ("customers", "vendors"):
+    if action == "contract_file":
+        identity = [ref]
+    elif action == "workspace_submission":
+        identity = [env.uid, ref]
+    elif action in ("customers", "vendors"):
         identity = [email] if email else [name, clean(data.get("phone"))]
     elif action == "products":
         identity = [clean(data.get("kind")), name]

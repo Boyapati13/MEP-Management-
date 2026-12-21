@@ -139,7 +139,7 @@ async function runWorkforceSuite() {
   let serverProc: ChildProcess | null = null;
 
   try {
-    serverProc = spawn(process.execPath, [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'server.ts'], {
+    serverProc = spawn(process.execPath, [path.join(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'tests/legacy/server.ts'], {
       cwd: process.cwd(),
       env: { ...process.env, MEP_DB_PATH: testDbPath, PORT: String(TEST_PORT), NODE_ENV: 'test' },
       stdio: 'pipe'

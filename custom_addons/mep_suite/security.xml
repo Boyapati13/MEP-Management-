@@ -1,0 +1,61 @@
+<odoo>
+  <record id="project_item_scope" model="ir.rule">
+    <field name="name">FieldHub project registers by membership and role</field>
+    <field name="model_id" ref="model_mep_project_item"/>
+    <field name="domain_force">[('company_id','in',company_ids)] + ([] if user.has_group('mep_core.group_Admin') else [('project_id.mep_members','in',[user.id])]) + ([] if user.has_group('mep_core.group_Admin') or user.has_group('mep_core.group_ProjectManager') or user.has_group('mep_core.group_CommercialManager') else [('kind','!=','selections')])</field>
+  </record>
+  <record id="item_Admin" model="ir.model.access">
+    <field name="name">FieldHub project item Admin</field>
+    <field name="model_id" ref="model_mep_project_item"/>
+    <field name="group_id" ref="mep_core.group_Admin"/>
+    <field name="perm_read" eval="True"/>
+    <field name="perm_create" eval="True"/>
+    <field name="perm_write" eval="True"/>
+    <field name="perm_unlink" eval="False"/>
+  </record>
+  <record id="item_ProjectManager" model="ir.model.access">
+    <field name="name">FieldHub project item ProjectManager</field>
+    <field name="model_id" ref="model_mep_project_item"/>
+    <field name="group_id" ref="mep_core.group_ProjectManager"/>
+    <field name="perm_read" eval="True"/>
+    <field name="perm_create" eval="True"/>
+    <field name="perm_write" eval="True"/>
+    <field name="perm_unlink" eval="False"/>
+  </record>
+  <record id="item_CommercialManager" model="ir.model.access">
+    <field name="name">FieldHub project item CommercialManager</field>
+    <field name="model_id" ref="model_mep_project_item"/>
+    <field name="group_id" ref="mep_core.group_CommercialManager"/>
+    <field name="perm_read" eval="True"/>
+    <field name="perm_create" eval="True"/>
+    <field name="perm_write" eval="True"/>
+    <field name="perm_unlink" eval="False"/>
+  </record>
+  <record id="item_SiteEngineer" model="ir.model.access">
+    <field name="name">FieldHub project item SiteEngineer</field>
+    <field name="model_id" ref="model_mep_project_item"/>
+    <field name="group_id" ref="mep_core.group_SiteEngineer"/>
+    <field name="perm_read" eval="True"/>
+    <field name="perm_create" eval="True"/>
+    <field name="perm_write" eval="True"/>
+    <field name="perm_unlink" eval="False"/>
+  </record>
+  <record id="item_QAQC" model="ir.model.access">
+    <field name="name">FieldHub project item QAQC</field>
+    <field name="model_id" ref="model_mep_project_item"/>
+    <field name="group_id" ref="mep_core.group_QAQC"/>
+    <field name="perm_read" eval="True"/>
+    <field name="perm_create" eval="True"/>
+    <field name="perm_write" eval="True"/>
+    <field name="perm_unlink" eval="False"/>
+  </record>
+  <record id="item_SiteSupervisor" model="ir.model.access">
+    <field name="name">FieldHub project item SiteSupervisor</field>
+    <field name="model_id" ref="model_mep_project_item"/>
+    <field name="group_id" ref="mep_core.group_SiteSupervisor"/>
+    <field name="perm_read" eval="True"/>
+    <field name="perm_create" eval="True"/>
+    <field name="perm_write" eval="True"/>
+    <field name="perm_unlink" eval="False"/>
+  </record>
+</odoo>

@@ -29,7 +29,7 @@ REGISTERS = {
     "fleet": ("fleet.vehicle", "name license_plate model_id driver_id state_id"),
     "services": (
         "fleet.vehicle.log.services",
-        "description vehicle_id date_from amount state",
+        "description vehicle_id date amount state",
     ),
     "departments": ("hr.department", "name manager_id parent_id"),
     "jobs": ("hr.job", "name department_id no_of_recruitment"),
@@ -58,7 +58,7 @@ REGISTERS = {
 }
 
 DOMAINS = {
-    "scrap": [("is_scrap", "=", True)],
+    "scrap": [("scrapped", "=", True)],
     "entries": [("move_type", "=", "entry")],
     "creditnotes": [("move_type", "in", ["out_refund", "in_refund"])],
     "weborders": [("website_id", "!=", False)],

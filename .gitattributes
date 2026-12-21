@@ -1,0 +1,2 @@
+erp/scripts/*.sh text eol=lf
+erp/ODOO_REVISION text eol=lf

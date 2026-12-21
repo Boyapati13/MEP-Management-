@@ -24,7 +24,7 @@ services:
       database: {condition: service_healthy}
     environment:
       PGHOST: database
-      FIELDHUB_CRON_THREADS: ${FIELDHUB_CRON_THREADS:-1}
+      FIELDHUB_CRON_THREADS: ${FIELDHUB_CRON_THREADS:-2}
       PGUSER: orbit_app
       PGDATABASE: ${ORBIT_DATABASE}
       PGPORT: "5432"
@@ -32,32 +32,18 @@ services:
       ORBIT_ADMIN_LOGIN: ${ORBIT_ADMIN_LOGIN}
       ORBIT_ADMIN_PASSWORD: ${ORBIT_ADMIN_PASSWORD}
       ORBIT_COMPANY: ${ORBIT_COMPANY}
-    networks: [records, bridge]
+    networks: [records, front]
+    ports: ["127.0.0.1:8069:8069"]
     volumes: [files:/data]
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8069/web/health')"]
       interval: 5s
       timeout: 5s
-      start_period: 300s
+      start_period: 1800s
       retries: 15
-  fieldhub:
-    build: ..
-    depends_on:
-      engine: {condition: service_healthy}
-    environment:
-      MEP_BOOTSTRAP_ADMIN_PASSWORD: ${MEP_BOOTSTRAP_ADMIN_PASSWORD:?set a unique password}
-      FIELDHUB_ERP_USERS: ${FIELDHUB_ERP_USERS:-[]}
-      ORBIT_DATABASE: ${ORBIT_DATABASE}
-      ODOO_URL: http://engine:8069
-    ports:
-      - "127.0.0.1:3100:3000"
-    volumes: [fielddata:/data]
-    networks: [bridge, front]
 networks:
   records: {internal: true}
-  bridge: {internal: true}
   front: {}
 volumes:
   pgdata: {}
   files: {}
-  fielddata: {}

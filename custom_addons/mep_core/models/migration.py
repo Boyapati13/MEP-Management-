@@ -29,6 +29,73 @@ class ImportBatch(models.Model):
     company_id = fields.Many2one("res.company", required=True)
     _sql_constraints = [("one_source", "unique(source)", "Source already imported.")]
 
+    def _reconcile(self, data):
+        """Check each mapped target and membership, including inactive accounts."""
+        self.ensure_one()
+        mapping = self.mapping
+        counts = {}
+        for table, model in {
+            "projects": "project.project",
+            "users": "res.users",
+            "documents": "mep.document",
+            "boq_items": "mep.boq.item",
+            "dailylogs": "mep.dailylog",
+        }.items():
+            targets = mapping[table]
+            if len(set(targets.values())) != len(data[table]):
+                raise ValidationError("Non-unique target mapping for " + table)
+            records = (
+                self.env[model]
+                .with_context(active_test=False)
+                .browse(list(targets.values()))
+                .exists()
+            )
+            records.check_access("read")
+            if len(records) != len(data[table]) or any(
+                r.company_id != self.company_id for r in records
+            ):
+                raise ValidationError("Missing or reassigned records in " + table)
+            for row in data[table]:
+                key = str(row["id"])
+                digest = hashlib.sha256(
+                    json.dumps([self.source, table, key]).encode()
+                ).hexdigest()
+                name = table + "_" + digest
+                xml = self.env["ir.model.data"].search(
+                    [("module", "=", "fieldhub_import"), ("name", "=", name)]
+                )
+                if not xml:
+                    xml = self.env["ir.model.data"].create(
+                        {
+                            "module": "fieldhub_import",
+                            "name": name,
+                            "model": model,
+                            "res_id": targets[key],
+                            "noupdate": True,
+                        }
+                    )
+                if xml.model != model or xml.res_id != targets[key]:
+                    raise ValidationError("Conflicting external ID for " + table)
+            counts[table] = len(records)
+        seen = set()
+        for row in data["project_memberships"]:
+            pair = (
+                mapping["projects"][str(row["project_id"])],
+                mapping["users"][str(row["user_id"])],
+            )
+            if pair in seen:
+                raise ValidationError("Duplicate project membership")
+            seen.add(pair)
+            project = (
+                self.env["project.project"]
+                .with_context(active_test=False)
+                .browse(pair[0])
+            )
+            if (pair[1] in project.mep_members.ids) != bool(row.get("active", 1)):
+                raise ValidationError("Project membership mismatch")
+        counts["project_memberships"] = len(seen)
+        return counts
+
     @api.model
     def import_snapshot(self, source, data):
         if not self.env.user.has_group(
@@ -44,7 +111,11 @@ class ImportBatch(models.Model):
                 raise ValidationError(
                     "Source changed. Reconcile before importing a new baseline."
                 )
-            return {"status": "already imported", "batch": previous.id}
+            return {
+                "status": "already imported",
+                "batch": previous.id,
+                "counts": previous._reconcile(data),
+            }
         batch = self.create(
             {"source": source, "digest": digest, "company_id": self.env.company.id}
         )
@@ -139,7 +210,7 @@ class ImportBatch(models.Model):
                 vals = {k: row[k] for k in keys.split() if k in row}
                 vals["project_id"] = ids["projects"][row["project_id"]]
                 if table == "dailylogs":
-                    vals["name"] = "Daily log " + row.get("date", row["id"])
+                    vals["name"] = "Daily log " + str(row.get("date", row["id"]))
                 if table == "boq_items":
                     vals["name"] = row["description"]
                     if row.get("source_document_id"):
@@ -147,9 +218,9 @@ class ImportBatch(models.Model):
                             row["source_document_id"]
                         ]
                 put(table, row, model, vals)
-        batch.mapping = ids
+        batch.mapping = json.loads(json.dumps(ids))
         return {
             "status": "imported",
             "batch": batch.id,
-            "counts": {k: len(v) for k, v in data.items()},
+            "counts": batch._reconcile(data),
         }

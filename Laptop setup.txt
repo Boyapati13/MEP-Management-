@@ -1,0 +1,24 @@
+FieldHub ERP 2.0.0 | Windows local preview
+========================================
+
+Use this preview for testing only. Existing SQLite records are never imported
+by this launcher. If previous FieldHub data is detected, stop for migration.
+Do not delete or rename data to bypass a warning.
+
+1. Extract the entire folder to your PC. Keep the subfolders intact.
+2. Start Docker Desktop with Linux containers and Docker Compose 2.20 or newer.
+   First startup needs internet access to build the Odoo 18 runtime.
+3. Double-click Start FieldHub.cmd. Enter a test company name and a new admin
+   login and password. Keep the password in your password manager.
+4. Sign in at http://127.0.0.1:8069/fieldhub on this laptop.
+5. You can stop the fieldhub2preview project in Docker Desktop. Start FieldHub.cmd
+   starts the same database next time. Keep both data volumes and the
+   Windows profile. Do not remove the volumes or reset Docker Desktop.
+
+This is a local development deployment with Malta and EUR defaults.
+It is not a native Windows service installer. Do not use real payroll data.
+Docker administrators can inspect container settings. Local secrets are
+stored using Windows user encryption in %LOCALAPPDATA%\FieldHubERP-Preview.
+Keep Docker private. Do not forward the database or app ports on your router.
+If your organization restricts PowerShell, ask your administrator to review
+the launcher. Do not turn off security controls.

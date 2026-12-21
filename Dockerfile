@@ -1,31 +1,16 @@
-# Multi-stage production build for MEP Management Platform
-FROM node:22-alpine AS builder
-
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci
-
-COPY . .
-RUN npm run build
-
-# Production runtime container
-FROM node:22-alpine AS runner
-
-WORKDIR /app
-ENV NODE_ENV=production
-ENV PORT=3000
-ENV MEP_DB_PATH=/data/mep_pm.db
-
-# Persistent storage directory for SQLite database
-RUN mkdir -p /data && chown -R node:node /data
-
-COPY package*.json ./
-RUN npm ci --omit=dev
-
-COPY --from=builder --chown=node:node /app/dist ./dist
-COPY --from=builder --chown=node:node /app/migrations ./migrations
-
-USER node
-EXPOSE 3000
-
-CMD ["node", "dist/server.cjs"]
+FROM python:3.12-slim-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends git build-essential libpq-dev libldap2-dev libsasl2-dev libmagic1 libxml2-dev libxslt1-dev libssl-dev libjpeg-dev zlib1g-dev ca-certificates fonts-dejavu-core wkhtmltopdf && rm -rf /var/lib/apt/lists/*
+WORKDIR /srv
+COPY erp/ODOO_REVISION .
+RUN git init odoo && git -C odoo remote add origin https://github.com/odoo/odoo.git && git -C odoo fetch --depth 1 origin "$(cat ODOO_REVISION)" && git -C odoo checkout --detach FETCH_HEAD && test "$(git -C odoo rev-parse HEAD)" = "$(cat ODOO_REVISION)" && rm -rf odoo/.git
+COPY erp/addons /srv/addons
+COPY custom_addons /srv/custom_addons
+COPY erp/oca-requirements.txt /srv/oca-requirements.txt
+RUN pip install --no-cache-dir -r odoo/requirements.txt \
+    && pip install --no-cache-dir --no-deps --target=/srv/oca -r /srv/oca-requirements.txt \
+    && pip install --no-cache-dir google-genai openpyxl pypdf python-docx \
+    && useradd --create-home --uid 11001 orbit && mkdir /data && chown orbit /data
+COPY erp/scripts /srv/scripts
+USER orbit
+ENV PYTHONDONTWRITEBYTECODE=1
+ENTRYPOINT ["python","/srv/scripts/launch.py"]

@@ -2,6 +2,12 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
 
+class ProjectTask(models.Model):
+    _inherit = "project.task"
+
+    fieldhub_planned_start = fields.Date(string="Planned start", index=True)
+
+
 class Project(models.Model):
     _inherit = "project.project"
 
@@ -110,3 +116,22 @@ class Document(models.Model):
     manufacturer = fields.Char()
     model_ref = fields.Char()
     approval_ref = fields.Char()
+
+
+class Company(models.Model):
+    _inherit = "res.company"
+
+    fieldhub_brand = fields.Char(
+        string="Application name", default="FieldHub ERP", required=True, size=80
+    )
+
+
+class Http(models.AbstractModel):
+    _inherit = "ir.http"
+
+    def session_info(self):
+        info = super().session_info()
+        info["fieldhub_brands"] = {
+            c.id: c.fieldhub_brand for c in self.env.user.company_ids
+        }
+        return info

@@ -1,0 +1,34 @@
+<odoo>
+  <record id="workspace_action" model="ir.actions.act_url">
+    <field name="name">Overview</field>
+    <field name="url">/fieldhub</field>
+    <field name="target">self</field>
+  </record>
+  <menuitem id="workspace_menu" name="Overview" parent="mep_core.root" action="workspace_action" sequence="0" groups="base.group_user"/>
+  <template id="workspace" name="Company overview">
+    <html lang="en">
+      <head><meta charset="utf-8"/><title t-out="request.env.company.fieldhub_brand"/>
+        <meta name="viewport" content="width=device-width, initial-scale=1"/>
+        <link rel="stylesheet" href="/mep_core/static/workspace/app.css?v=2005"/>
+      </head><body><div id="fh-app">
+      <header>
+        <strong t-out="request.env.company.fieldhub_brand"/>
+
+        <a href="/web/session/logout?redirect=/fieldhub">Sign out</a>
+      </header>
+      <main>
+        <p t-out="request.env.company.name"/>
+        <h1>Project overview</h1>
+        <p>Records available to <t t-out="request.env.user.name"/> in this company</p>
+        <nav aria-label="Company registers">
+          <div t-foreach="sections" t-as="section">
+            <span t-out="section[0]"/>
+            <strong t-out="section[1]"/>
+          </div>
+        </nav>
+        <p t-if="not sections">No registers available. Contact your administrator.</p>
+        <footer>2.0.0</footer>
+      </main>
+    </div><script type="module" src="/mep_core/static/workspace/app.js?v=2005"></script></body></html>
+  </template>
+</odoo>

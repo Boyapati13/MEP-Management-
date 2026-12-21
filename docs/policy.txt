@@ -1,0 +1,155 @@
+- custom_addons/mep_ai_brain/security/ir.model.access.csv:1 · id
+- custom_addons/mep_ai_brain/security/ir.model.access.csv:2 · acl_ask
+- custom_addons/mep_ai_brain/security/ir.model.access.csv:3 · acl_plan
+- custom_addons/mep_ai_brain/security/ir.model.access.csv:4 · line
+- custom_addons/mep_business_apps/security/groups.xml:2 · <record id="group_hr_manager" model="res.groups">
+- custom_addons/mep_business_apps/security/ir.model.access.csv:1 · id
+- custom_addons/mep_business_apps/security/ir.model.access.csv:2 · access_dispatch_admin
+- custom_addons/mep_business_apps/security/ir.model.access.csv:3 · access_dispatch_pm
+- custom_addons/mep_business_apps/security/ir.model.access.csv:4 · access_dispatch_supervisor
+- custom_addons/mep_business_apps/security/ir.model.access.csv:5 · access_dispatch_engineer
+- custom_addons/mep_business_apps/security/ir.model.access.csv:6 · access_dispatch_worker
+- custom_addons/mep_business_apps/security/ir.model.access.csv:7 · access_appraisal_admin
+- custom_addons/mep_business_apps/security/ir.model.access.csv:8 · access_appraisal_hr
+- custom_addons/mep_business_apps/security/ir.model.access.csv:9 · access_appraisal_employee
+- custom_addons/mep_business_apps/security/ir.model.access.csv:10 · access_referral_admin
+- custom_addons/mep_business_apps/security/ir.model.access.csv:11 · access_referral_hr
+- custom_addons/mep_business_apps/security/ir.model.access.csv:12 · access_referral_employee
+- custom_addons/mep_business_apps/security/ir.model.access.csv:13 · access_campaign_admin
+- custom_addons/mep_business_apps/security/ir.model.access.csv:14 · access_campaign_commercial
+- custom_addons/mep_business_apps/security/ir.model.access.csv:15 · access_outbox_admin
+- custom_addons/mep_business_apps/security/ir.model.access.csv:16 · access_outbox_commercial
+- custom_addons/mep_business_apps/security/ir.model.access.csv:17 · access_workbook_admin
+- custom_addons/mep_business_apps/security/rules.xml:2 · <record id="rule_workbook_company" model="ir.rule">
+- custom_addons/mep_business_apps/security/rules.xml:7 · <record id="rule_dispatch_company_managers" model="ir.rule">
+- custom_addons/mep_business_apps/security/rules.xml:13 · <record id="rule_dispatch_assignee" model="ir.rule">
+- custom_addons/mep_business_apps/security/rules.xml:19 · <record id="rule_appraisal_hr" model="ir.rule">
+- custom_addons/mep_business_apps/security/rules.xml:25 · <record id="rule_appraisal_self" model="ir.rule">
+- custom_addons/mep_business_apps/security/rules.xml:31 · <record id="rule_referral_hr" model="ir.rule">
+- custom_addons/mep_business_apps/security/rules.xml:37 · <record id="rule_referral_owner" model="ir.rule">
+- custom_addons/mep_business_apps/security/rules.xml:43 · <record id="rule_campaign_manager" model="ir.rule">
+- custom_addons/mep_business_apps/security/rules.xml:49 · <record id="rule_outbox_manager" model="ir.rule">
+- custom_addons/mep_business_apps/security/rules.xml:56 · <record id="scope_mep_campaign" model="ir.rule">
+- custom_addons/mep_business_apps/security/rules.xml:61 · <record id="scope_mep_message_outbox" model="ir.rule">
+- custom_addons/mep_commercial/security/ir.model.access.csv:1 · id
+- custom_addons/mep_commercial/security/ir.model.access.csv:2 · access_mep_boq_item_Admin
+- custom_addons/mep_commercial/security/ir.model.access.csv:3 · access_mep_boq_item_ProjectManager
+- custom_addons/mep_commercial/security/ir.model.access.csv:4 · access_mep_boq_item_SiteEngineer
+- custom_addons/mep_commercial/security/ir.model.access.csv:5 · access_mep_boq_item_CommercialManager
+- custom_addons/mep_commercial/security/ir.model.access.csv:6 · access_mep_change_order_Admin
+- custom_addons/mep_commercial/security/ir.model.access.csv:7 · access_mep_change_order_ProjectManager
+- custom_addons/mep_commercial/security/ir.model.access.csv:8 · access_mep_change_order_SiteEngineer
+- custom_addons/mep_commercial/security/ir.model.access.csv:9 · access_mep_change_order_CommercialManager
+- custom_addons/mep_commercial/security/ir.model.access.csv:10 · access_mep_change_order_Consultant
+- custom_addons/mep_commercial/security/ir.model.access.csv:11 · access_mep_change_order_Client
+- custom_addons/mep_commercial/security/ir.model.access.csv:12 · boq_import
+- custom_addons/mep_commercial/security/rules.xml:2 · <record id="rule_mep_boq_item" model="ir.rule">
+- custom_addons/mep_commercial/security/rules.xml:7 · <record id="rule_mep_change_order" model="ir.rule">
+- custom_addons/mep_core/security/groups.xml:2 · <record model="ir.module.category" id="category">
+- custom_addons/mep_core/security/groups.xml:5 · <record model="res.groups" id="group_member">
+- custom_addons/mep_core/security/groups.xml:8 · <record model="res.groups" id="group_Admin">
+- custom_addons/mep_core/security/groups.xml:13 · <record model="res.groups" id="group_ProjectManager">
+- custom_addons/mep_core/security/groups.xml:18 · <record model="res.groups" id="group_SiteEngineer">
+- custom_addons/mep_core/security/groups.xml:23 · <record model="res.groups" id="group_CommercialManager">
+- custom_addons/mep_core/security/groups.xml:28 · <record model="res.groups" id="group_QAQC">
+- custom_addons/mep_core/security/groups.xml:33 · <record model="res.groups" id="group_SafetyOfficer">
+- custom_addons/mep_core/security/groups.xml:38 · <record model="res.groups" id="group_Subcontractor">
+- custom_addons/mep_core/security/groups.xml:43 · <record model="res.groups" id="group_Consultant">
+- custom_addons/mep_core/security/groups.xml:48 · <record model="res.groups" id="group_Client">
+- custom_addons/mep_core/security/groups.xml:53 · <record model="res.groups" id="group_Worker">
+- custom_addons/mep_core/security/groups.xml:58 · <record model="res.groups" id="group_SiteSupervisor">
+- custom_addons/mep_core/security/ir.model.access.csv:1 · id
+- custom_addons/mep_core/security/ir.model.access.csv:2 · migration_admin
+- custom_addons/mep_core/security/ir.model.access.csv:3 · access_mep_document_Admin
+- custom_addons/mep_core/security/ir.model.access.csv:4 · access_mep_document_ProjectManager
+- custom_addons/mep_core/security/ir.model.access.csv:5 · access_mep_document_SiteEngineer
+- custom_addons/mep_core/security/ir.model.access.csv:6 · access_mep_document_CommercialManager
+- custom_addons/mep_core/security/ir.model.access.csv:7 · access_mep_document_QAQC
+- custom_addons/mep_core/security/ir.model.access.csv:8 · access_mep_document_SafetyOfficer
+- custom_addons/mep_core/security/ir.model.access.csv:9 · access_mep_document_Subcontractor
+- custom_addons/mep_core/security/ir.model.access.csv:10 · access_mep_document_Consultant
+- custom_addons/mep_core/security/ir.model.access.csv:11 · access_mep_document_Client
+- custom_addons/mep_core/security/ir.model.access.csv:12 · access_mep_document_Worker
+- custom_addons/mep_core/security/ir.model.access.csv:13 · access_mep_document_SiteSupervisor
+- custom_addons/mep_core/security/rules.xml:2 · <record id="native_project" model="ir.rule">
+- custom_addons/mep_core/security/rules.xml:7 · <record id="native_task" model="ir.rule">
+- custom_addons/mep_core/security/rules.xml:12 · <record id="rule_mep_document" model="ir.rule">
+- custom_addons/mep_execution/security/ir.model.access.csv:1 · id
+- custom_addons/mep_execution/security/ir.model.access.csv:2 · access_mep_dailylog_Admin
+- custom_addons/mep_execution/security/ir.model.access.csv:3 · access_mep_dailylog_ProjectManager
+- custom_addons/mep_execution/security/ir.model.access.csv:4 · access_mep_dailylog_SiteEngineer
+- custom_addons/mep_execution/security/ir.model.access.csv:5 · access_mep_dailylog_QAQC
+- custom_addons/mep_execution/security/ir.model.access.csv:6 · access_mep_dailylog_SafetyOfficer
+- custom_addons/mep_execution/security/ir.model.access.csv:7 · access_mep_dailylog_Subcontractor
+- custom_addons/mep_execution/security/ir.model.access.csv:8 · access_mep_snag_Admin
+- custom_addons/mep_execution/security/ir.model.access.csv:9 · access_mep_snag_ProjectManager
+- custom_addons/mep_execution/security/ir.model.access.csv:10 · access_mep_snag_SiteEngineer
+- custom_addons/mep_execution/security/ir.model.access.csv:11 · access_mep_snag_QAQC
+- custom_addons/mep_execution/security/ir.model.access.csv:12 · access_mep_snag_Subcontractor
+- custom_addons/mep_execution/security/ir.model.access.csv:13 · access_mep_snag_Consultant
+- custom_addons/mep_execution/security/ir.model.access.csv:14 · access_mep_rfi_Admin
+- custom_addons/mep_execution/security/ir.model.access.csv:15 · access_mep_rfi_ProjectManager
+- custom_addons/mep_execution/security/ir.model.access.csv:16 · access_mep_rfi_SiteEngineer
+- custom_addons/mep_execution/security/ir.model.access.csv:17 · access_mep_rfi_QAQC
+- custom_addons/mep_execution/security/ir.model.access.csv:18 · access_mep_rfi_Consultant
+- custom_addons/mep_execution/security/ir.model.access.csv:19 · access_mep_submittal_Admin
+- custom_addons/mep_execution/security/ir.model.access.csv:20 · access_mep_submittal_ProjectManager
+- custom_addons/mep_execution/security/ir.model.access.csv:21 · access_mep_submittal_SiteEngineer
+- custom_addons/mep_execution/security/ir.model.access.csv:22 · access_mep_submittal_CommercialManager
+- custom_addons/mep_execution/security/ir.model.access.csv:23 · access_mep_submittal_QAQC
+- custom_addons/mep_execution/security/ir.model.access.csv:24 · access_mep_submittal_Subcontractor
+- custom_addons/mep_execution/security/ir.model.access.csv:25 · access_mep_submittal_Consultant
+- custom_addons/mep_execution/security/ir.model.access.csv:26 · access_mep_ncr_Admin
+- custom_addons/mep_execution/security/ir.model.access.csv:27 · access_mep_ncr_ProjectManager
+- custom_addons/mep_execution/security/ir.model.access.csv:28 · access_mep_ncr_SiteEngineer
+- custom_addons/mep_execution/security/ir.model.access.csv:29 · access_mep_ncr_QAQC
+- custom_addons/mep_execution/security/ir.model.access.csv:30 · access_mep_ncr_Consultant
+- custom_addons/mep_execution/security/ir.model.access.csv:31 · access_mep_incident_Admin
+- custom_addons/mep_execution/security/ir.model.access.csv:32 · access_mep_incident_ProjectManager
+- custom_addons/mep_execution/security/ir.model.access.csv:33 · access_mep_incident_SiteEngineer
+- custom_addons/mep_execution/security/ir.model.access.csv:34 · access_mep_incident_SafetyOfficer
+- custom_addons/mep_execution/security/ir.model.access.csv:35 · access_mep_incident_Subcontractor
+- custom_addons/mep_execution/security/ir.model.access.csv:36 · access_mep_risk_Admin
+- custom_addons/mep_execution/security/ir.model.access.csv:37 · access_mep_risk_ProjectManager
+- custom_addons/mep_execution/security/ir.model.access.csv:38 · access_mep_risk_CommercialManager
+- custom_addons/mep_execution/security/ir.model.access.csv:39 · access_mep_risk_SafetyOfficer
+- custom_addons/mep_execution/security/ir.model.access.csv:40 · access_mep_commissioning_Admin
+- custom_addons/mep_execution/security/ir.model.access.csv:41 · access_mep_commissioning_ProjectManager
+- custom_addons/mep_execution/security/ir.model.access.csv:42 · access_mep_commissioning_SiteEngineer
+- custom_addons/mep_execution/security/ir.model.access.csv:43 · access_mep_commissioning_QAQC
+- custom_addons/mep_execution/security/ir.model.access.csv:44 · access_mep_commissioning_Consultant
+- custom_addons/mep_execution/security/ir.model.access.csv:45 · access_mep_handover_Admin
+- custom_addons/mep_execution/security/ir.model.access.csv:46 · access_mep_handover_ProjectManager
+- custom_addons/mep_execution/security/ir.model.access.csv:47 · access_mep_handover_CommercialManager
+- custom_addons/mep_execution/security/ir.model.access.csv:48 · access_mep_handover_QAQC
+- custom_addons/mep_execution/security/ir.model.access.csv:49 · access_mep_handover_Consultant
+- custom_addons/mep_execution/security/rules.xml:2 · <record id="rule_mep_dailylog" model="ir.rule">
+- custom_addons/mep_execution/security/rules.xml:7 · <record id="rule_mep_snag" model="ir.rule">
+- custom_addons/mep_execution/security/rules.xml:12 · <record id="rule_mep_rfi" model="ir.rule">
+- custom_addons/mep_execution/security/rules.xml:17 · <record id="rule_mep_submittal" model="ir.rule">
+- custom_addons/mep_execution/security/rules.xml:22 · <record id="rule_mep_ncr" model="ir.rule">
+- custom_addons/mep_execution/security/rules.xml:27 · <record id="rule_mep_incident" model="ir.rule">
+- custom_addons/mep_execution/security/rules.xml:32 · <record id="rule_mep_risk" model="ir.rule">
+- custom_addons/mep_execution/security/rules.xml:37 · <record id="rule_mep_commissioning" model="ir.rule">
+- custom_addons/mep_execution/security/rules.xml:42 · <record id="rule_mep_handover" model="ir.rule">
+- custom_addons/mep_workforce/security/ir.model.access.csv:1 · id
+- custom_addons/mep_workforce/security/ir.model.access.csv:2 · access_mep_site_Admin
+- custom_addons/mep_workforce/security/ir.model.access.csv:3 · access_mep_site_ProjectManager
+- custom_addons/mep_workforce/security/ir.model.access.csv:4 · access_mep_site_SiteEngineer
+- custom_addons/mep_workforce/security/ir.model.access.csv:5 · access_mep_site_SafetyOfficer
+- custom_addons/mep_workforce/security/ir.model.access.csv:6 · access_mep_site_Worker
+- custom_addons/mep_workforce/security/ir.model.access.csv:7 · access_mep_site_SiteSupervisor
+- custom_addons/mep_workforce/security/ir.model.access.csv:8 · access_mep_instruction_Admin
+- custom_addons/mep_workforce/security/ir.model.access.csv:9 · access_mep_instruction_ProjectManager
+- custom_addons/mep_workforce/security/ir.model.access.csv:10 · access_mep_instruction_SiteEngineer
+- custom_addons/mep_workforce/security/ir.model.access.csv:11 · access_mep_instruction_Subcontractor
+- custom_addons/mep_workforce/security/ir.model.access.csv:12 · access_mep_instruction_Worker
+- custom_addons/mep_workforce/security/ir.model.access.csv:13 · access_mep_instruction_SiteSupervisor
+- custom_addons/mep_workforce/security/ir.model.access.csv:14 · access_mep_period_Admin
+- custom_addons/mep_workforce/security/ir.model.access.csv:15 · access_mep_period_Worker
+- custom_addons/mep_workforce/security/ir.model.access.csv:16 · access_mep_payslip_Admin
+- custom_addons/mep_workforce/security/ir.model.access.csv:17 · access_mep_payslip_Worker
+- custom_addons/mep_workforce/security/rules.xml:2 · <record id="rule_mep_site" model="ir.rule">
+- custom_addons/mep_workforce/security/rules.xml:7 · <record id="rule_mep_instruction" model="ir.rule">
+- custom_addons/mep_workforce/security/rules.xml:12 · <record id="rule_mep_period" model="ir.rule">
+- custom_addons/mep_workforce/security/rules.xml:17 · <record id="rule_mep_payslip" model="ir.rule">

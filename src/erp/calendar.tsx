@@ -5,8 +5,10 @@ type Event = { day: string; title: string; id: string; view: string };
 export function Calendar({
   events,
   go,
+  description = "Opportunity close dates, task deadlines and scheduled transfers",
 }: {
   events: Event[];
+  description?: string;
   go: (page: string, query: string) => void;
 }) {
   const today = new Intl.DateTimeFormat("sv-SE", {
@@ -55,8 +57,7 @@ export function Calendar({
         </div>
       </div>
       <p>
-        {list.length} dated records · Opportunity close dates, task deadlines
-        and scheduled transfers
+        {list.length} dated records · {description}
       </p>
       {timeline ? (
         <div className="timeline">
