@@ -36,6 +36,72 @@ async function run(){
  if(process.argv.includes('local-assets'))await tab.route('**/mep_core/static/workspace/app.*',r=>r.fulfill({path:path.resolve('custom_addons/mep_core/static/workspace',path.basename(new URL(r.request().url()).pathname))}))
  await view(host+'/','restored')
  await tab.locator('#fh-app aside').waitFor()
+ if(process.argv.includes('compare')){
+   const workspace=await (await tab.request.get(host+'/fieldhub/api/workspace')).json()
+   let count=0, populated=0, empty=0
+   for(const [key,reg] of Object.entries(workspace.registers)){
+     const response=await tab.request.get(host+'/fieldhub/api/register/'+key)
+     assert.ok(response.ok(),key)
+     const {rows}=await response.json()
+     if(!rows.length){empty++;continue}
+     const fields=reg.columns.filter(f=>f!=='date_deadline')
+     const model=reg.model
+     const result=await tab.request.post(host+'/web/dataset/call_kw/'+model+'/read',{data:{
+       jsonrpc:'2.0',method:'call',id:1,params:{model,method:'read',args:[rows.map(r=>r.id),fields],kwargs:{}}}})
+     const data=await result.json()
+     assert.ok(data.result,key)
+     const native=new Map(data.result.map(r=>[r.id,r]))
+     for(const row of rows){
+       assert.ok(native.has(row.id),key)
+       for(const field of fields)assert.ok(require('node:util').isDeepStrictEqual(row[field],native.get(row.id)[field]),key+' '+field)
+     }
+     console.log(key,rows.length)
+     count+=rows.length;populated++
+   }
+   console.log({count,populated,empty})
+   return
+ }
+ if(process.argv.includes('roundtrip')){
+   assert.equal(host,'http://127.0.0.1:8078')
+   assert.equal(process.env.ORBIT_DATABASE,'fh_ui_162')
+   const name='QA linked '+Date.now()
+   await tab.locator('aside [data-view=projects]').click()
+   await tab.getByRole('button',{name:'New project',exact:true}).click()
+   await tab.locator('form input[name=name]').fill(name)
+   await tab.locator('select[name=customer] option').nth(2).waitFor({state:'attached'})
+   const ids=await tab.locator('select[name=customer] option').evaluateAll(opts=>opts.slice(1,3).map(o=>Number(o.value)))
+   await tab.locator('select[name=customer]').selectOption(String(ids[0]))
+   const created=tab.waitForResponse(r=>r.url().endsWith('/create/projects'))
+   await tab.getByRole('button',{name:'Save',exact:true}).click()
+   const {id}=await (await created).json()
+   assert.ok(id)
+   await tab.locator('tbody').getByText(name).click()
+   const pending=tab.context().waitForEvent('page')
+   await tab.getByText('Open this record in Odoo').click()
+   const native=await pending
+   await native.locator('.o_form_view').first().waitFor({timeout:45000})
+   assert.ok(native.url().endsWith('/'+id))
+   async function rpc(method,args){
+     const response=await native.request.post(host+'/web/dataset/call_kw/project.project/'+method,{data:{
+       jsonrpc:'2.0',method:'call',id:1,params:{model:'project.project',method,args,kwargs:{}}}})
+     const body=await response.json()
+     assert.ok(!body.error)
+     return body.result
+   }
+   const [project]=await rpc('read',[[id],['name','partner_id']])
+   assert.equal(project.name,name)
+   assert.equal(project.partner_id[0],ids[0])
+   assert.ok(await rpc('write',[[id],{partner_id:ids[1],name:name+' revised'}]))
+   const refreshed=tab.waitForResponse(r=>r.url().includes('/register/projects?'))
+   await native.close()
+   await tab.bringToFront()
+   await tab.evaluate(()=>window.dispatchEvent(new Event('focus')))
+   const updated=(await (await refreshed).json()).rows.find(p=>p.id===id)
+   assert.equal(updated.partner_id[0],ids[1])
+   await tab.locator('tbody').getByText(name+' revised').waitFor()
+   console.log('Same project ID, native form, customer and name round trip passed')
+   return
+ }
  if(process.argv.includes('odoo')){
    for(const name of ['Project','Inventory']){
      await tab.getByRole('button',{name:'Odoo apps'}).click()

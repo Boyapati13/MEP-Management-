@@ -17,7 +17,7 @@ const domains=[...DOMAINS,...Object.keys(businessSections).map(g=>({id:'business
 import {dayKey} from '../workPriorities'
 import './workspace.css'
 
-type Register={columns:string[],create:boolean}
+type Register={columns:string[],create:boolean,model:string}
 type Data={registers:Record<string,Register>,user:string,roles:string[],company:string,brand:string,uid:number,companyId:number,csrf:string,maintenance:boolean,projects:{id:number,name:string}[],stats:Record<string,number>}
 type Row={id:number,name:string,state:string,date_deadline:string,project_id:[number,string],[key:string]:unknown}
 const metrics=[
@@ -26,7 +26,7 @@ const metrics=[
 const labels:Record<string,string>={projects:'Project',tasks:'Task',updates:'Daily log',punchlist:'Snag',rfis:'RFI',incidents:'Safety incident',documents:'PDF document'}
 const states:Record<string,string>={'01_in_progress':'In progress','02_changes_requested':'Changes requested','03_approved':'Approved','04_waiting_normal':'Waiting','1_done':'Completed','1_canceled':'Cancelled'}
 const display=(x:unknown)=>Array.isArray(x)?String(x[1]||'—'):x===false||x==null?'—':states[String(x)]||String(x)
-const column=(x:string)=>x.replace(/^(mep_|display_|fieldhub_)/,'').replace(/_id$/,'').replaceAll('_',' ')
+const column=(x:string)=>x==='mep_client'?'Legacy client text':x==='partner_id'?'Contact':x.replace(/^(mep_|display_|fieldhub_)/,'').replace(/_id$/,'').replaceAll('_',' ')
 async function api(url:string,options:RequestInit={}){
  const res=await fetch('/fieldhub/api/'+url,{...options,cache:'no-store',credentials:'same-origin'})
  if(res.redirected||res.status===401){location.replace('/web/login?redirect=/fieldhub');throw Error('Sign in again.')}
@@ -61,6 +61,22 @@ function OdooApps(){
  target="_blank" rel="noopener" onClick={()=>dialog.current?.close()}>{m.name}<ArrowUpRight size={15}/></a>)}</div>
  </dialog></>
 }
+function ProjectCustomer(){
+ const [query,search]=useState('')
+ const [options,setOptions]=useState<{id:number,display_name:string}[]>([])
+ const [error,setError]=useState(false)
+ useEffect(()=>{
+   const c=new AbortController()
+   const timer=setTimeout(()=>api('project-customers?q='+encodeURIComponent(query),{signal:c.signal})
+     .then(result=>{if(!c.signal.aborted)setOptions(result)})
+     .catch(()=>{if(!c.signal.aborted)setError(true)}),200)
+   return ()=>{clearTimeout(timer);c.abort()}
+ },[query])
+ return <><label>Find an Odoo contact<input type="search" value={query} onChange={e=>{setOptions([]);setError(false);search(e.target.value)}}/></label>
+ <label>Project customer<select name="customer" key={query} defaultValue=""><option value="">No customer selected</option>
+ {options.map(p=><option key={p.id} value={p.id}>{p.display_name} (#{p.id})</option>)}</select></label>
+ {error&&<p role="alert">Could not load contacts.</p>}</>
+}
 function App(){
  const submission=React.useRef('')
  const [data,setData]=useState<Data>(),[list,setList]=useState<{rows:Row[],total:number}>({rows:[],total:0})
@@ -81,6 +97,15 @@ function App(){
    configure(settings);localStorage.setItem(pref+':style',JSON.stringify(settings))
  }
  const key=['dashboard','calendar'].includes(view)?'tasks':view
+ useEffect(()=>{
+   function refresh(){
+     if(saving||modal&&modal!=='record')return
+     if(modal==='record'){show('');inspect(undefined)}
+     reload(n=>n+1)
+   }
+   window.addEventListener('focus',refresh)
+   return ()=>window.removeEventListener('focus',refresh)
+ },[modal,saving])
  useEffect(()=>{
    const c=new AbortController(), options={signal:c.signal}
    loading(true);fail('');setList({rows:[],total:0})
@@ -206,11 +231,13 @@ function App(){
  <label>Name<input name="name" required maxLength={200} autoFocus/></label>
  {modal!=='projects'&&<label>Project<select required name="project" defaultValue={project}><option value="">Select a project</option>{d.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
  {modal==='documents'&&<><label>Revision<input name="detail" maxLength={200}/></label><label>Original PDF · up to 25 MB<input name="drawing" type="file" accept=".pdf,application/pdf" required/></label></>}
- {['projects','updates','punchlist','incidents'].includes(modal)&&<label>{{projects:'Client',updates:'Weather',punchlist:'Location',incidents:'Location'}[modal]}<input name="detail" maxLength={200}/></label>}
+ {modal==='projects'&&<ProjectCustomer/>}
+ {['updates','punchlist','incidents'].includes(modal)&&<label>{{updates:'Weather',punchlist:'Location',incidents:'Location'}[modal]}<input name="detail" maxLength={200}/></label>}
  {modal==='tasks'&&<label>Planned start<input name="start" type="date"/></label>}
  {['tasks','rfis'].includes(modal)&&<label>Due date<input name="due" type="date" min={dayKey()}/></label>}
  {!['projects','tasks'].includes(modal)&&<label>Notes<textarea name="notes" maxLength={5000}/></label>}
  {error&&<p role="alert">{error}</p>}<button disabled={saving} className="primary">{saving?'Saving…':'Save'}</button></form>}
+ {record&&reg?.model&&<a className="primary inline-flex items-center gap-2" href={'/odoo/m-'+reg.model+'/'+record.id} target="_blank" rel="noopener">Open this record in Odoo <ArrowUpRight size={16}/></a>}
  {record&&key==='tasks'&&record.can_complete===true&&<button className="primary" disabled={saving} onClick={()=>finish(record.id)}>Complete task</button>}
  {record&&key==='documents'&&!!record.attachment_name&&<Drawing id={record.id} file={String(record.attachment_name)}/>}
  {record&&error&&<p role="alert">{error}</p>}

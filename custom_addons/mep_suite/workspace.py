@@ -18,7 +18,7 @@ class Landing(Website):
 
 # FieldHub route -> model, explicit columns. Native ACLs and record rules still apply.
 REGISTERS = {
-    'projects': ('project.project', 'name mep_client mep_status'),
+    'projects': ('project.project', 'name partner_id mep_client mep_status'),
     'tasks': ('project.task', 'name project_id state fieldhub_planned_start date_deadline user_ids'),
     'updates': ('mep.dailylog', 'name project_id date stage weather crew notes'),
     'punchlist': ('mep.snag', 'name project_id stage location priority notes'),
@@ -79,7 +79,7 @@ def scope():
         permitted = obj.fields_get(columns.split()+['company_id'], attributes=['type'])
         if 'company_id' not in permitted or not set(columns.split()).issubset(permitted):
             continue
-        available[key] = dict(columns=columns.split(), create=key in CREATE and obj.has_access('create'))
+        available[key] = dict(model=model, columns=columns.split(), create=key in CREATE and obj.has_access('create'))
     for key, (model, columns, _) in business_views(env).items():
         if key not in ('workforce','leave','timesheets','expenses') and 'Admin' not in roles:
             continue
@@ -89,7 +89,7 @@ def scope():
         names = columns.split()
         if not set(names).issubset(obj.fields_get(names, attributes=['type'])):
             continue
-        available[key] = dict(columns=names,create=False,business=True)
+        available[key] = dict(model=model,columns=names,create=False,business=True)
     return roles, available
 
 
@@ -110,6 +110,17 @@ def project_id(value):
 
 
 class Data(http.Controller):
+    @http.route('/fieldhub/api/project-customers', type='http', auth='user', methods=['GET'])
+    def customers(self, q='', **kw):
+        _, registers = scope()
+        if not registers.get('projects', {}).get('create'):
+            raise Forbidden()
+        env = request.env
+        domain = [('company_id', 'in', [False, env.company.id])]
+        if q.strip():
+            domain.append(('display_name', 'ilike', q.strip()[:100]))
+        return reply(env['res.partner'].search_read(domain, ['display_name'], limit=40, order='name,id'))
+
     @http.route('/fieldhub/api/workspace', type='http', auth='user', methods=['GET'])
     def workspace(self, project='', **kw):
         roles, available = scope()
@@ -181,7 +192,7 @@ class Data(http.Controller):
         return reply(dict(rows=rows, total=obj.search_count(domain)))
 
     @http.route('/fieldhub/api/create/<string:key>',type='http',auth='user',methods=['POST'],csrf=True)
-    def create(self,key,name='',project='',notes='',detail='',due='',start='',submission='',**kw):
+    def create(self,key,name='',project='',notes='',detail='',due='',start='',submission='',customer='',**kw):
         _, available = scope()
         if not available.get(key,{}).get('create'):
             raise Forbidden()
@@ -197,6 +208,15 @@ class Data(http.Controller):
         vals = {'name': name.strip()}
         if key=='projects':
             vals.update(company_id=env.company.id,mep_client=detail.strip(),mep_members=[(4,env.uid)])
+            if customer:
+                if detail.strip() or not customer.isdecimal() or len(customer)>10:
+                    raise BadRequest()
+                partner = env['res.partner'].search([
+                    ('id','=',int(customer)), ('company_id','in',[False,env.company.id])
+                ], limit=1)
+                if not partner:
+                    raise Forbidden()
+                vals['partner_id'] = partner.id
             if not env.user.has_group('mep_core.group_Admin'):
                 vals.pop('mep_members')
         else:
