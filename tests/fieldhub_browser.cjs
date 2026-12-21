@@ -7,7 +7,9 @@ async function run(){
  const browser=await chromium.launch({channel:'msedge',headless:true,
    env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('ORBIT_')&&!k.includes('PASSWORD')))})
  try {
- const tab=await browser.newPage({viewport:{width:1366,height:840}})
+ const phone=process.argv.includes('phone')
+ const session=await browser.newContext(phone?{...require('playwright-core').devices['Pixel 7']}:{viewport:{width:1366,height:840}})
+ const tab=await session.newPage()
  tab.setDefaultTimeout(90000)
  tab.on('pageerror',e=>console.log(e.message.slice(0,120)))
  await tab.route('**/*',async r=>{
@@ -35,6 +37,7 @@ async function run(){
  }
  if(process.argv.includes('local-assets'))await tab.route('**/mep_core/static/workspace/app.*',r=>r.fulfill({path:path.resolve('custom_addons/mep_core/static/workspace',path.basename(new URL(r.request().url()).pathname))}))
  await view(host+'/','restored')
+ if(phone)await tab.getByLabel('Toggle navigation').click()
  await tab.locator('#fh-app aside').waitFor()
  if(process.argv.includes('tools')){
    const ws=await (await tab.request.get(host+'/fieldhub/api/workspace')).json()
@@ -88,6 +91,84 @@ async function run(){
      }
      console.log(key,'saved, scoped and read back')
    }
+   return
+ }
+ if(process.argv.includes('sync')){
+   assert.equal(host,'http://127.0.0.1:8078')
+   assert.equal(process.env.ORBIT_DATABASE,'fh_ui_162')
+   tab.setDefaultTimeout(30000)
+   const ws=await (await tab.request.get(host+'/fieldhub/api/workspace')).json()
+   const key=Date.now().toString()
+   const project=ws.projects.find(p=>p.name.startsWith('QA '))
+   assert.ok(project)
+   if(phone)assert.ok(await tab.evaluate(()=>navigator.userAgent.includes('Android')))
+   await tab.locator('aside [data-view=punchlist]').click()
+   await tab.locator('main[aria-busy=false]').waitFor()
+   await tab.evaluate(()=>navigator.serviceWorker.ready)
+   await tab.context().setOffline(true)
+   await tab.getByRole('button',{name:'New snag',exact:true}).click()
+   await tab.locator('form input[name=name]').fill('QA offline '+key)
+   await tab.locator('form select[name=project]').selectOption(String(project.id))
+   await tab.locator('input[name=photo]').setInputFiles({name:'site.jpg',mimeType:'image/jpeg',buffer:await tab.screenshot({type:'jpeg'})})
+   await tab.getByRole('button',{name:'Save on device'}).click()
+   await tab.getByText(/Waiting to sync/).waitFor()
+   const queued=await tab.evaluate(()=>new Promise((resolve,reject)=>{
+     const db=indexedDB.open('fieldhub-site-drafts')
+     db.onsuccess=()=>{const req=db.result.transaction('pending').objectStore('pending').getAll()
+       req.onsuccess=()=>resolve(req.result[0].id);req.onerror=reject}
+   }))
+   const context=tab.context()
+   await tab.close()
+   const reopened=await context.newPage()
+   await reopened.goto(host+'/fieldhub')
+   await reopened.getByText('FieldHub is offline').waitFor({timeout:15000})
+   await context.setOffline(false)
+   await reopened.locator('#fh-app aside').waitFor({timeout:30000,state:'attached'})
+   const until=Date.now()+30000
+   while(Date.now()<until){
+     const saved=await (await reopened.request.get(host+'/fieldhub/api/register/punchlist?q='+key)).json()
+     if(saved.total===1&&saved.rows[0].has_photo)break
+     await reopened.waitForTimeout(500)
+   }
+   const beforeReplay=await (await reopened.request.get(host+'/fieldhub/api/register/punchlist?q='+key)).json()
+   assert.equal(beforeReplay.total,1)
+   assert.equal(beforeReplay.rows[0].has_photo,true)
+   assert.equal(await reopened.evaluate(()=>new Promise(resolve=>{
+     const db=indexedDB.open('fieldhub-site-drafts')
+     db.onsuccess=()=>{const req=db.result.transaction('pending').objectStore('pending').count()
+       req.onsuccess=()=>resolve(req.result===0)}
+   })),true)
+   const replay=await reopened.request.post(host+'/fieldhub/api/create/punchlist',{form:{csrf_token:ws.csrf,submission:queued,offline_owner:ws.syncOwner,name:'QA offline '+key,project:String(project.id)}})
+   assert.ok((await replay.json()).replayed)
+   const mismatch=await reopened.request.post(host+'/fieldhub/api/create/punchlist',{form:{csrf_token:ws.csrf,submission:queued,offline_owner:ws.syncOwner+'-other',name:'QA offline '+key,project:String(project.id)}})
+   assert.equal(mismatch.status(),403)
+   const found=await (await reopened.request.get(host+'/fieldhub/api/register/punchlist?q='+key)).json()
+   assert.equal(found.total,1);assert.equal(found.rows[0].has_photo,true)
+   console.log('Offline photo, reconnect and replay passed')
+   const scan=await reopened.request.post(host+'/fieldhub/api/contract',{multipart:{csrf_token:ws.csrf,contract:{name:'scan.pdf',mimeType:'application/pdf',buffer:fs.readFileSync('../FieldHub-QA-tools/ocr-test.pdf')}}})
+   const parsed=await scan.json()
+   assert.equal(parsed.name,'Harbour Works');assert.equal(parsed.budget,'45000')
+   assert.equal(parsed.start_date,'2031-02-13')
+   console.log('Scanned contract passed')
+   if(phone)await reopened.getByLabel('Toggle navigation').click()
+   await reopened.locator('aside [data-view=projects]').click()
+   await reopened.getByRole('button',{name:'New project',exact:true}).click()
+   await reopened.locator('input[name=contract]').setInputFiles({name:'schedule.txt',mimeType:'text/plain',buffer:Buffer.from('Project: QA linked '+key+'\nTask ID | Task | Start | Finish | Predecessors\nA | First | 2032-04-04 | 2032-04-05 |\nB | Second | 2032-04-06 | 2032-04-08 | A')})
+   await reopened.getByText('Schedule · 2').waitFor()
+   const pending=reopened.waitForResponse(r=>r.url().endsWith('/create/projects'))
+   await reopened.getByRole('button',{name:'Save',exact:true}).click()
+   const response=await pending
+   assert.equal(response.status(),200)
+   const {id}=await response.json()
+   const list=async()=>(await (await reopened.request.get(host+'/fieldhub/api/register/tasks?project='+id)).json()).rows
+   const tasks=await list()
+   const a=tasks.find(t=>t.name==='First'),b=tasks.find(t=>t.name==='Second')
+   assert.deepEqual(b.depend_on_ids,[a.id]);assert.equal(b.can_complete,false)
+   const finish=async t=>(await reopened.request.post(host+'/fieldhub/api/task/'+t.id+'/complete',{form:{csrf_token:ws.csrf}})).status()
+   assert.equal(await finish(b),409)
+   assert.equal(await finish(a),200)
+   assert.equal(await finish(b),200)
+   console.log('Dependency blocked and released correctly')
    return
  }
  if(process.argv.includes('long-contract')){

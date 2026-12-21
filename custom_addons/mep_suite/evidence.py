@@ -42,7 +42,7 @@ def contract_file(upload):
     ext = Path(name).suffix.lower()
     if not raw or len(raw)>12*1024*1024 or len(name)>200:
         raise BadRequest()
-    if ext not in ('.pdf','.docx','.txt','.csv','.xlsx'):
+    if ext not in ('.pdf','.docx','.txt','.csv','.xlsx','.jpg','.jpeg','.png'):
         raise BadRequest()
     if ext == '.pdf' and not raw.startswith(b'%PDF-'):
         raise BadRequest()

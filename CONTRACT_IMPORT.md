@@ -1,6 +1,6 @@
 # Starting a project from a contract
 
-In Projects choose New project. Select the contract, bill of quantities and programme together in the file picker. The laptop reads them locally. Choose up to five files of at most 12 MB each. Use text PDFs, DOCX, XLSX, CSV or UTF-8 text.
+In Projects choose New project. Select the contract, bill of quantities and programme together in the file picker. The laptop reads them locally. Choose up to five files of at most 12 MB each. Use PDF, DOCX, XLSX, CSV, UTF-8 text, PNG or JPEG. The server runs local English OCR on images and PDF pages with fewer than 28 text characters. Check the preview against the signed document.
 
 Review the extracted fields before saving. The first file takes precedence for conflicting labels. Dates with slashes are day/month/year. Prefer ISO dates. In the absence of labeled contract dates, the preview suggests the earliest and latest task dates. Verify the customer link. A single exact match can be selected automatically. An unmatched name is preserved as text and does not create a contact.
 
@@ -22,4 +22,4 @@ Save creates the project, private project attachments, BOQ and scheduled tasks t
 
 ## Limits
 
-Up to 2,000 rows per register and 300 pages per PDF. Use OCR before uploading image-only scans. Free-form prose, complex tables, continuation pages and merged cells may require a corrected source file. Review any summary tasks, rate-only items and sheet references. The importer does not infer labor assignments, task dependencies or prices absent from the source. It creates new projects and does not update existing projects.
+Up to 2,000 rows per register and 300 pages per PDF. Split long scans into smaller files. OCR has a 25-page and approximate 65-second processing budget per document. Pages with a text header and a scanned body may need external OCR. Free-form prose, complex tables, continuation pages and merged cells may require a corrected source file. Review any summary tasks, rate-only items and sheet references. Add Task ID and Predecessors columns to the schedule. Separate multiple task IDs with commas or semicolons. Explicit finish-to-start references such as 12FS are supported. IDs must be unique. Check dates manually, as the importer does not shift dates or infer dependency links from task order. Assignment and pricing require source data. It creates new projects and does not update existing projects.

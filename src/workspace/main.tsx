@@ -1,3 +1,4 @@
+import {useOffline} from './offline'
 import React,{useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {CalendarDays,Menu,Plus,Search,Sun,Moon,RefreshCw,LogOut,ArrowUpRight,Grid2X2,Command,Building2,X,ChevronRight,ChevronLeft,ClipboardCheck,Clock3,ListTodo,UserRoundCheck} from 'lucide-react'
@@ -18,7 +19,7 @@ import {dayKey} from '../workPriorities'
 import './workspace.css'
 
 type Register={columns:string[],create:boolean,model:string}
-type Data={registers:Record<string,Register>,user:string,roles:string[],company:string,brand:string,uid:number,companyId:number,csrf:string,maintenance:boolean,currency:string,budgetAllowed:boolean,projects:{id:number,name:string}[],stats:Record<string,number>}
+type Data={syncOwner:string,registers:Record<string,Register>,user:string,roles:string[],company:string,brand:string,uid:number,companyId:number,csrf:string,maintenance:boolean,currency:string,budgetAllowed:boolean,projects:{id:number,name:string}[],stats:Record<string,number>}
 type Row={id:number,name:string,state:string,date_deadline:string,project_id:[number,string],[key:string]:unknown}
 const metrics=[
  ['open','Open tasks',ListTodo],['overdue','Overdue',Clock3],['mine','Assigned to me',UserRoundCheck],['done','Completed',ClipboardCheck]
@@ -101,12 +102,12 @@ function Contract({data}:{data:Data}){
      const {tables:parsed,...values}=await api('contract',{method:'POST',body})
      setTables(parsed)
      fill({...values,...manual.current})
-     message(Object.keys(values).length||parsed.tasks.length||parsed.boq.length?'Review the suggested details. Dates with slashes use day/month/year. Existing entries were kept.':'No labeled details found. Type them below. Scanned pages need text recognition.')
+     message(Object.keys(values).length||parsed.tasks.length||parsed.boq.length?'Review the suggested details. Dates with slashes use day/month/year. Existing entries were kept.':'No labeled details found. Type them below. Check image clarity and the original document.')
    }catch{message('Could not read the file. Choose an unlocked PDF, DOCX, XLSX, CSV or UTF-8 text file.');e.target.value=''}
    finally{reading(false)}
  }
  const input=(key:string)=>({name:key,value:fields[key]||'',onChange:(e:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>{manual.current[key]=e.target.value;fill({...fields,[key]:e.target.value})}})
- return <><label>Contract, BOQ and programme · select up to five files together (12 MB each)<input multiple name="contract" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv" disabled={busy} onChange={extract}/></label>
+ return <><label>Contract, BOQ and programme · scans use local English OCR · select up to five files together (12 MB each)<input multiple name="contract" type="file" accept=".pdf,.docx,.xlsx,.txt,.csv,.png,.jpg,.jpeg" disabled={busy} onChange={extract}/></label>
  <small>The file will be attached to the project and available to users with project access.</small>
  <p role="status">{status}</p>
  <input type="hidden" name="tables" value={JSON.stringify({boq:tables.boq,tasks:tables.tasks})}/>
@@ -118,7 +119,7 @@ function Contract({data}:{data:Data}){
    return <div key={k} className="my-4"><strong>{k==='boq'?'BOQ':'Schedule'} · {rows.length}</strong>
    {!rows.length?<p>No rows detected. Check the original document.</p>:<>
    {k==='boq'&&<label>Confirm BOQ currency ({data.currency})<input name="table_currency" required pattern={data.currency} defaultValue={fields.currency||data.currency} key={fields.currency} placeholder={data.currency}/></label>}
-   <div className="overflow-auto"><table><thead><tr>{Object.keys(rows[0]).map(c=><th key={c}>{c}</th>)}<th>Include</th></tr></thead>
+   <div className="overflow-auto"><table><thead><tr>{Object.keys(rows[0]).map(c=><th key={c}>{c==='after'?'Predecessors':c==='ref'?'Task ID':c}</th>)}<th>Include</th></tr></thead>
    <tbody>{rows.slice(offset,offset+8).map((row,i)=><tr key={offset+i}>{Object.entries(row).map(([c,v])=><td key={c}>
    <input aria-label={k+' '+(offset+i+1)+' '+c} style={{minWidth:c==='name'?230:110}} value={v} required={['item','name','qty'].includes(c)}
    type={['start','end'].includes(c)?'date':['rate','qty','amount'].includes(c)?'number':'text'} min="0" step="any"
@@ -203,6 +204,7 @@ function App(){
  function apply(settings:AppearanceSettings){
    configure(settings);localStorage.setItem(pref+':style',JSON.stringify(settings))
  }
+ const offline=useOffline(data?.syncOwner||'',()=>reload(n=>n+1))
  const key=['dashboard','calendar'].includes(view)?'tasks':view
  useEffect(()=>{
    function refresh(){
@@ -215,6 +217,7 @@ function App(){
  },[modal,saving])
  useEffect(()=>{
    const c=new AbortController(), options={signal:c.signal}
+   if(!navigator.onLine){loading(false);setList({rows:[],total:0});return}
    loading(true);fail('');setList({rows:[],total:0})
    const timer=setTimeout(async()=>{
      try{
@@ -258,7 +261,7 @@ function App(){
  const title=(id:string)=>routes.find(r=>r.id===id)?.label||id
  const name=d.projects.find(p=>String(p.id)===project)?.name||'All projects'
  const reg=d.registers[key]
- const cols=reg?.columns.filter(c=>c!=='user_ids')||[]
+ const cols=reg?.columns.filter(c=>c!=='user_ids').map(c=>c==='depend_on_ids'?'predecessors':c)||[]
  const {open=0,done=0}=d.stats, total=open+done
  const progress=total?Math.round(done*100/total):0
  const openRecord=(r:Row)=>{inspect(r);show('record')}
@@ -276,6 +279,30 @@ function App(){
    e.preventDefault();if(saving)return
    const body=new FormData(e.currentTarget);body.set('csrf_token',d.csrf)
    if(modal==='projects'){
+     const rows:Record<string,string>[]=JSON.parse(String(body.get('tables'))).tasks
+     const refs=new Map<string,number>()
+     for(const [i,row] of rows.entries()){
+       const id=row.ref?.trim().toLowerCase()
+       if(id&&refs.has(id)){fail('Duplicate task ID '+id);return}
+       if(id)refs.set(id,i)
+     }
+     const pending=new Map<number,number[]>()
+     for(const [i,row] of rows.entries()){
+       const deps:number[]=[]
+       for(const s of (row.after||'').toLowerCase().split(/[,;]/)){
+         const id=s.trim()
+         if(!id)continue
+         const parent=refs.get(id)??refs.get(id.replace(/fs$/,'').trim())
+         if(parent===undefined||parent===i){fail('Check predecessor '+id+' on task '+(i+1));return}
+         deps.push(parent)
+       }
+       if(deps.length)pending.set(i,deps)
+     }
+     while(pending.size){
+       const count=pending.size
+       for(const [i,parents] of pending)if(parents.every(p=>!pending.has(p)))pending.delete(i)
+       if(count===pending.size){fail('Circular task dependency. Review predecessors.');return}
+     }
      if(e.currentTarget.querySelector('fieldset:disabled'))return
      if(body.get('client')&&!body.get('customer'))body.set('detail',String(body.get('client')))
      if(String(body.get('end_date'))&&String(body.get('start_date'))>String(body.get('end_date'))){fail('End date must follow start date.');return}
@@ -287,6 +314,10 @@ function App(){
    body.set('submission',submission.current)
    save(true);fail('')
    try{
+     if(!navigator.onLine){
+       await offline.enqueue(modal,body)
+       show('');return
+     }
      const result=await api('create/'+modal,{method:'POST',body})
      setProject(modal==='projects'?String(result.id):String(body.get('project')))
      go(modal);reload(rev+1)
@@ -330,6 +361,7 @@ function App(){
  <button aria-label="Theme" onClick={()=>apply({...appearance,theme:style.isDark?'blueprint':'dark'})}>{style.isDark?<Sun/>:<Moon/>}</button></header>
  <AppearanceModal isOpen={styles} settings={appearance} onClose={()=>customize(false)} onApply={apply} onReset={()=>apply(defaults)}/>
  <main aria-busy={busy}>
+ {(!offline.online||offline.status)&&<div className="panel mb-4" role="status">{!offline.online&&<strong>Offline · keep this tab open. </strong>}{offline.status}{offline.online&&<button onClick={()=>void offline.sync()}>Retry sync</button>}</div>}
  {tool&&<Tools tool={tool} data={d} project={project} close={()=>setTool('')} go={go}/>}
  <div className="line mb-6"><div><small>{d.company} / {name}</small><h1>{view==='dashboard'?'Project overview':title(view)}</h1></div>
  {view==='dashboard'?actions.length>0&&<button className="primary" onClick={()=>show('create')}><Plus/>Create</button>:reg?.create&&view!=='calendar'&&<button className="primary" onClick={()=>newItem(key)}><Plus/>New {labels[key].toLowerCase()}</button>}</div>
@@ -368,7 +400,7 @@ function App(){
  {(modal==='tasks'||projectItems[modal])&&<label>Planned start<input name="start" type="date"/></label>}
  {(projectItems[modal]||['tasks','rfis','submittals','risks','ncrs','handover','site-instructions'].includes(modal))&&<label>Due date<input name="due" type="date" min={dayKey()}/></label>}
  {!['projects','tasks'].includes(modal)&&<label>Notes<textarea name="notes" maxLength={5000}/></label>}
- {error&&<p role="alert">{error}</p>}<button disabled={saving} className="primary">{saving?'Saving…':'Save'}</button></form>}
+ {error&&<p role="alert">{error}</p>}<button disabled={saving} className="primary">{saving?'Saving…':!offline.online&&offline.supported.has(modal)?'Save on device':'Save'}</button></form>}
  {record&&reg?.model&&<a className="primary inline-flex items-center gap-2" href={'/odoo/m-'+reg.model+'/'+record.id} target="_blank" rel="noopener">Open this record in Odoo <ArrowUpRight size={16}/></a>}
  {record&&key==='punchlist'&&<>{!!record.has_photo&&<img alt="Snag photo" src={'/web/image/mep.snag/'+record.id+'/photo'}/>}<a className="block my-4" href={'/fieldhub/api/snags/report?snag='+record.id}>Download snag report PDF</a></>}
  {record&&projectItems[key]&&!!record.has_photo&&<img alt="Site evidence" src={'/web/image/mep.project.item/'+record.id+'/photo'}/>}

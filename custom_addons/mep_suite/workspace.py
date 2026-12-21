@@ -33,7 +33,7 @@ REGISTERS = {
     'leave-approvals': ('hr.leave','employee_id holiday_status_id date_from date_to state'),
     'users': ('res.users','name login state'),
     'projects': ('project.project', 'name partner_id mep_client mep_status'),
-    'tasks': ('project.task', 'name project_id state fieldhub_planned_start date_deadline user_ids'),
+    'tasks': ('project.task', 'name project_id state fieldhub_planned_start date_deadline user_ids depend_on_ids'),
     'updates': ('mep.dailylog', 'name project_id date stage weather crew notes'),
     'punchlist': ('mep.snag', 'name project_id stage location priority notes'),
     'rfis': ('mep.rfi', 'name project_id stage due_date notes'),
@@ -131,6 +131,13 @@ def project_id(value):
 
 
 class Data(http.Controller):
+    @http.route('/fieldhub/offline.js',type='http',auth='public',methods=['GET'])
+    def offline_script(self,**kw):
+        from pathlib import Path
+        return request.make_response(Path(__file__).with_name('offline.js').read_bytes(),
+            headers=[('Content-Type','application/javascript'),('Cache-Control','no-cache'),
+                     ('Service-Worker-Allowed','/fieldhub')])
+
     @http.route('/fieldhub/api/project-history',type='http',auth='user',methods=['GET'])
     def history(self,project='',**kw):
         _, registers=scope()
@@ -268,7 +275,7 @@ class Data(http.Controller):
                          done=tasks.search_count(base+[('state','=','1_done')]),
                          overdue=tasks.search_count(active+[('date_deadline','<',fields.Datetime.now())]),
                          mine=tasks.search_count(active+[('user_ids','in',[env.uid])]))
-        return reply(dict(company=env.company.name, brand=env.company.fieldhub_brand, companyId=env.company.id,
+        return reply(dict(syncOwner=f'{env.cr.dbname}/{env.company.id}/{env.uid}',company=env.company.name, brand=env.company.fieldhub_brand, companyId=env.company.id,
                           user=env.user.name, uid=env.uid, roles=roles, registers=available, stats=stats,
                           projects=env['project.project'].search_read([('company_id','=',env.company.id)],['name'],order='name,id') if 'projects' in available else [],
                           currency=env.company.currency_id.name, budgetAllowed='mep_budget' in env['project.project'].fields_get(['mep_budget']),
@@ -333,8 +340,15 @@ class Data(http.Controller):
             for row in rows:
                 row['has_photo']=row['id'] in photos
         if key=='tasks':
+            parents=obj.search_read([('id','in',list({i for r in rows for i in r['depend_on_ids']})),
+                                     ('company_id','=',env.company.id)],['name','state'])
+            names={p['id']:p['name'] for p in parents}
+            finished={p['id'] for p in parents if p['state'] in ('1_done','1_canceled')}
             for row in rows:
+                row['predecessors']=', '.join(names.get(i,'Restricted') for i in row['depend_on_ids'])
                 row['can_complete'] = (
+                    set(row['depend_on_ids']).issubset(finished)
+                    and
                     row['state'] not in ('1_done','1_canceled','04_waiting_normal')
                     and (env.uid in row['user_ids'] or bool({'Admin','ProjectManager'}.intersection(roles)))
                     and obj.browse(row['id']).has_access('write')
@@ -349,6 +363,10 @@ class Data(http.Controller):
         if not available.get(key,{}).get('create'):
             raise Forbidden()
         env = request.env
+        offline=kw.get('offline_owner')
+        if offline and (offline!=f'{env.cr.dbname}/{env.company.id}/{env.uid}' or key not in {
+                'punchlist','tasks','updates','rfis','incidents','inspections','field-notes','ncrs','risks','actions','decisions'}):
+            raise Forbidden()
         try:
             token = UUID(submission)
         except ValueError as exc:
@@ -471,6 +489,11 @@ class Data(http.Controller):
                     vals['due_date']=day
         try:
             with env.cr.savepoint():
+                if offline:
+                    try:
+                        reserve(env,'workspace_submission',{'reference':f'offline/{key}/{project}/{token}'})
+                    except DuplicateEntry:
+                        return reply({'synced':True,'replayed':True})
                 reserve(env, 'workspace_submission', {'reference': str(token)})
                 for attachment in attachments:
                     import hashlib
@@ -508,6 +531,8 @@ class Data(http.Controller):
             raise Forbidden()
         if not task.has_access('write'):
             raise Forbidden()
+        if task.depend_on_ids.filtered(lambda p:p.state not in ('1_done','1_canceled')):
+            raise Conflict()
         if task.state == '1_canceled' or task.state == '04_waiting_normal':
             raise Conflict()
         if task.state != '1_done':

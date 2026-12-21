@@ -18,6 +18,8 @@ ALIASES = {
     'start': 'start|start date|planned start|commencement|baseline start',
     'end': 'finish|finish date|end|end date|due date|completion date|planned finish|deadline',
     'trade': 'trade|discipline',
+    'ref': 'task id|activity id|task ref|unique id|wbs',
+    'after': 'predecessor|predecessors|depends on|blocked by|dependencies',
 }
 HEADERS = {v:k for k,values in ALIASES.items() for v in values.split('|')}
 
@@ -53,10 +55,10 @@ def lines(text):
 
 
 def programme(text):
-    yield ['Task','Start','Finish']
+    yield ['Task ID','Task','Start','Finish']
     pattern=r'(?m)^(\d{1,5})[ \n]+(.{1,450}?)\s*\d+(?:\.\d+)?\s*(?:days?|hrs?|hours?)\??\s+(?:[A-Za-z]{3}\s*)?(\d\d-\d\d-\d\d\b|\d\d-\d\d-\d\d)\s*(?:[A-Za-z]{3}\s*)?(\d\d-\d\d-\d\d)'
     for ref,title,start,end in re.findall(pattern,text,re.S):
-        yield [ref+' · '+' '.join(title.split()),start,end]
+        yield [ref,ref+' · '+' '.join(title.split()),start,end]
 
 
 def tender(text,page):
@@ -86,16 +88,49 @@ def tender(text,page):
             ref=''
 
 
-def read(raw,ext):
+def ocr(raw, page=None):
+    import subprocess
+    import os
+    from PIL import Image, ImageOps
+    def run(args,data):
+        return subprocess.run(args,input=data,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                              env={'PATH':'/usr/bin:/bin','OMP_THREAD_LIMIT':'1','LANG':'C.UTF-8'},
+                              timeout=20,check=True).stdout
+    if page:
+        raw=run(['pdftoppm','-f',str(page),'-l',str(page),'-scale-to','2600','-singlefile','-png','-'],raw)
+    with Image.open(BytesIO(raw),formats=['JPEG','PNG']) as image:
+        if image.width*image.height>25000000:
+            raise BadRequest()
+        image.thumbnail((2600,2600))
+        data=BytesIO()
+        ImageOps.exif_transpose(image).convert('L').save(data,format='PNG')
+    return run(['tesseract','stdin','stdout','-l','eng','--psm','6','-c','preserve_interword_spaces=1'],data.getvalue()).decode('utf8')
+
+
+def read(raw,ext,warnings):
+    if ext in ('.png','.jpg','.jpeg'):
+        warnings.append('OCR used. Check names, amounts, dates and row alignment.')
+        yield from lines(ocr(raw))
+        return
     if ext=='.pdf':
         from pypdf import PdfReader
         pdf=PdfReader(BytesIO(raw))
         if len(pdf.pages)>300:
             raise BadRequest()
+        import time
+        deadline=time.monotonic()+65
+        scanned=0
         for i,page in enumerate(pdf.pages,1):
             plain=page.extract_text()
             yield ['__sheet__']
-            if 'Task Name Duration Start Finish' in plain and 'Mode' in plain:
+            if len(plain.strip())<28:
+                if scanned>=25 or time.monotonic()>deadline:
+                    warnings.append(f'OCR limit at page {i}. Split the document to process remaining scans.')
+                    break
+                scanned+=1
+                warnings.append(f'Page {i}: OCR used. Check the extracted text and numbers.')
+                yield from lines(ocr(raw,i))
+            elif 'Task Name Duration Start Finish' in plain and 'Mode' in plain:
                 yield from programme(plain)
             elif 'Item Description Den Qty Unit Price' in plain:
                 yield from tender(plain,i)
@@ -139,7 +174,7 @@ def parse(raw,ext):
     result={'boq':[],'tasks':[],'warnings':[]}
     mode=None
     seen=set()
-    for i,source in enumerate(read(raw,ext),1):
+    for i,source in enumerate(read(raw,ext,result['warnings']),1):
         if i>30000:
             raise BadRequest()
         cells=[v.strftime('%Y-%m-%d') if isinstance(v,date) else str(v if v is not None else '').strip() for v in source]
@@ -180,12 +215,13 @@ def parse(raw,ext):
                 identity=('boq',entry['item'].casefold())
             else:
                 entry={'name':row.get('task') or row.get('name',''),'start':day(row.get('start','')),'end':day(row.get('end',''))}
+                entry.update(ref=row.get('ref') or row.get('item',''),after=row.get('after',''))
                 if not entry['name'] or not (entry['start'] or entry['end']):
                     result['warnings'].append(f'Row {i}: check task title or dates.')
                     continue
                 if not entry['start'] or not entry['end']:
                     result['warnings'].append(f'Row {i}: incomplete schedule dates.')
-                identity=('task',entry['name'].casefold(),entry['start'],entry['end'])
+                identity=('task',entry['ref'] or entry['name'].casefold(),entry['start'],entry['end'])
             if identity in seen:
                 result['warnings'].append(f'Row {i}: repeated reference or task omitted.')
                 continue
@@ -243,7 +279,7 @@ def save_tables(env,project,payload,available,currency):
                 start,end=row.get('start',''),row.get('end','')
                 if not (start or end) or any(v and day(v)!=v for v in (start,end)) or (start and end and start>end):
                     raise BadRequest()
-                identity=(name.casefold(),start,end)
+                identity=(row.get('ref') or name.casefold(),start,end)
                 if start:
                     vals['fieldhub_planned_start']=start
                 if end:
@@ -253,4 +289,40 @@ def save_tables(env,project,payload,available,currency):
                 raise BadRequest()
             seen.add(identity)
             values.append(vals)
-        env[model].create(values)
+        if key=='tasks':
+            links=dependencies(rows)
+            if links:
+                project.write({'allow_task_dependencies':True})
+        records=env[model].create(values)
+        if key=='tasks':
+            for index, parents in links.items():
+                records[index].write({'depend_on_ids':[(4,records[p].id) for p in parents]})
+
+
+def dependencies(rows):
+    refs={}
+    links={}
+    for i,row in enumerate(rows):
+        ref=row.get('ref','').strip().casefold()
+        if ref:
+            if ref in refs:
+                raise BadRequest('Duplicate task ID')
+            refs[ref]=i
+    for i,row in enumerate(rows):
+        for value in re.split('[,;]',row.get('after','')):
+            value=value.strip().casefold()
+            if not value:
+                continue
+            if value not in refs and value.endswith('fs'):
+                value=value[:-2].strip()
+            if value not in refs or refs[value]==i:
+                raise BadRequest('Invalid predecessor')
+            links.setdefault(i,set()).add(refs[value])
+    remaining={i:set(v) for i,v in links.items()}
+    while remaining:
+        ready={i for i,v in remaining.items() if not v.intersection(remaining)}
+        if not ready:
+            raise BadRequest('Circular dependency')
+        for i in ready:
+            del remaining[i]
+    return links
