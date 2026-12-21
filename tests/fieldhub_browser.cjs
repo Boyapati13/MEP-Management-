@@ -33,8 +33,27 @@ async function run(){
    await view(host+await tab.locator('a[href^="/odoo/action-"]').first().getAttribute('href'),'standard')
    return
  }
+ if(process.argv.includes('local-assets'))await tab.route('**/mep_core/static/workspace/app.*',r=>r.fulfill({path:path.resolve('custom_addons/mep_core/static/workspace',path.basename(new URL(r.request().url()).pathname))}))
  await view(host+'/','restored')
  await tab.locator('#fh-app aside').waitFor()
+ if(process.argv.includes('odoo')){
+   for(const name of ['Project','Inventory']){
+     await tab.getByRole('button',{name:'Odoo apps'}).click()
+     const picker=tab.getByRole('dialog',{name:'Odoo apps'})
+     const link=picker.getByRole('link',{name,exact:true})
+     await link.waitFor({timeout:15000})
+     console.log('Apps',await picker.getByRole('link').count())
+     const pending=tab.context().waitForEvent('page')
+     await link.click()
+     const native=await pending
+     await native.locator('.o_web_client .o_action_manager .o_control_panel').first().waitFor({timeout:90000})
+     console.log(name,native.url().split('?')[0],await native.locator('.o_menu_brand').first().innerText())
+     assert.ok(native.url().startsWith(host+'/odoo/'))
+     assert.ok(tab.url().startsWith(host+'/fieldhub'))
+     await native.close()
+   }
+   return
+ }
  if(process.argv.includes('options')){
    await tab.getByRole('button',{name:'Appearance',exact:true}).click()
    const prefs=tab.locator('[aria-labelledby="appearance-modal-title"]')

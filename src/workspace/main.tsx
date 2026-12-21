@@ -34,6 +34,33 @@ async function api(url:string,options:RequestInit={}){
  if(!res.ok)throw Error(res.status===403?'Access denied. Check your role and project membership.':'Request failed ('+res.status+'). Refresh before retrying.')
  return res.json()
 }
+function OdooApps(){
+ type AppMenu={id:number,appID:number,name:string,actionID:number,actionPath:string|false,xmlid:string}
+ const dialog=React.useRef<HTMLDialogElement>(null)
+ const [apps,setApps]=useState<AppMenu[]>([])
+ const [status,setStatus]=useState('')
+ async function open(){
+   dialog.current?.showModal()
+   setStatus('Loading apps…')
+   setApps([])
+   try{
+     const response=await fetch('/web/webclient/load_menus/fieldhub',{cache:'no-store'})
+     if(!response.ok)throw Error()
+     const menus:Record<string,AppMenu>=await response.json()
+     const available=Object.values(menus).filter(m=>m.id===m.appID && Number.isInteger(m.actionID) && m.xmlid!=='mep_core.root')
+     setApps(available.sort((a,b)=>a.name.localeCompare(b.name)))
+     setStatus(available.length?'':'No other apps are available for this account.')
+   }catch{setStatus('Could not load apps. Refresh FieldHub and try again.')}
+ }
+ return <><button className="odoo-open" aria-label="Odoo apps" onClick={open}><Grid2X2 size={16}/>Odoo<span>apps</span></button>
+ <dialog ref={dialog} className="odoo-picker" aria-label="Odoo apps">
+ <div className="line"><h2>Odoo apps</h2><div className="grow"/><button aria-label="Close apps" onClick={()=>dialog.current?.close()}><X/></button></div>
+ <p>Open an app in a new tab with your FieldHub login.</p>
+ <div role="status">{status}</div>
+ <div className="odoo-links">{apps.map(m=><a key={m.id} href={'/odoo/'+(m.actionPath && /^[a-z0-9_-]+$/i.test(m.actionPath)?m.actionPath:'action-'+m.actionID)}
+ target="_blank" rel="noopener" onClick={()=>dialog.current?.close()}>{m.name}<ArrowUpRight size={15}/></a>)}</div>
+ </dialog></>
+}
 function App(){
  const submission=React.useRef('')
  const [data,setData]=useState<Data>(),[list,setList]=useState<{rows:Row[],total:number}>({rows:[],total:0})
@@ -147,7 +174,7 @@ function App(){
  <div className="work">
  <header><button aria-label="Toggle navigation" onClick={()=>toggle(!menu)}><Menu/></button>
  <select aria-label="Project" value={project} onChange={e=>{setProject(e.target.value);go(view)}}><option value="">All projects</option>{d.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
- <div className="grow"/><button className="finder" aria-label="Find workspace" onClick={()=>{find('');show('search')}}><Search/><span>Find a workspace</span><Command size={13}/></button>
+ <div className="grow"/><OdooApps/><button className="finder" aria-label="Find workspace" onClick={()=>{find('');show('search')}}><Search/><span>Find a workspace</span><Command size={13}/></button>
  <button aria-label="Refresh" onClick={()=>reload(rev+1)}><RefreshCw className={busy?'animate-spin':''}/></button>
  <button aria-label="Appearance" title="Appearance" onClick={()=>customize(true)}><Palette/></button>
  <button aria-label="Theme" onClick={()=>apply({...appearance,theme:style.isDark?'blueprint':'dark'})}>{style.isDark?<Sun/>:<Moon/>}</button></header>
