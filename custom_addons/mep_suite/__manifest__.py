@@ -33,7 +33,7 @@
         "mep_mobile_bridge",
         "mep_business_apps",
     ],
-    "data": [],
+    "data": ["security.xml"],
     "installable": True,
     "application": True,
 }

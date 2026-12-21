@@ -23,7 +23,8 @@ type Row={id:number,name:string,state:string,date_deadline:string,project_id:[nu
 const metrics=[
  ['open','Open tasks',ListTodo],['overdue','Overdue',Clock3],['mine','Assigned to me',UserRoundCheck],['done','Completed',ClipboardCheck]
 ] as const
-const labels:Record<string,string>={projects:'Project',tasks:'Task',updates:'Daily log',punchlist:'Snag',rfis:'RFI',incidents:'Safety incident',documents:'PDF document'}
+const projectItems:Record<string,string>={'work-packages':'Work package',selections:'Selection',inspections:'Inspection','field-notes':'Field note',actions:'Action',decisions:'Decision'}
+const labels:Record<string,string>={...projectItems,projects:'Project',tasks:'Task',updates:'Daily log',punchlist:'Snag',rfis:'RFI',incidents:'Safety incident',documents:'PDF document',submittals:'Submittal',ncrs:'NCR',risks:'Risk',commissioning:'Commissioning check',handover:'Handover','site-instructions':'Site instruction'}
 const states:Record<string,string>={'01_in_progress':'In progress','02_changes_requested':'Changes requested','03_approved':'Approved','04_waiting_normal':'Waiting','1_done':'Completed','1_canceled':'Cancelled'}
 const display=(x:unknown)=>Array.isArray(x)?String(x[1]||'—'):x===false||x==null?'—':states[String(x)]||String(x)
 const column=(x:string)=>x==='mep_client'?'Legacy client text':x==='partner_id'?'Contact':x.replace(/^(mep_|display_|fieldhub_)/,'').replace(/_id$/,'').replaceAll('_',' ')
@@ -73,7 +74,7 @@ function SnagPhoto(){
    file.current.files=files.files
    setPreview(f?URL.createObjectURL(f):'')
  }
- return <><label>Priority<select name="priority" defaultValue="Normal">{['Low','Normal','High','Urgent'].map(p=><option key={p}>{p}</option>)}</select></label>
+ return <>
  <button className="primary" type="button" onClick={()=>camera.current?.click()}>Take photo</button>
  <input style={{display:'none'}} ref={camera} type="file" accept="image/*" capture="environment" onChange={e=>choose(e.target.files?.[0])}/>
  <label>Or upload a photo · JPEG, PNG or WebP up to 12 MB<input ref={file} type="file" name="photo" accept="image/jpeg,image/png,image/webp" onChange={e=>choose(e.target.files?.[0])}/></label>
@@ -125,7 +126,40 @@ function ProjectCustomer({client}:{client:string}){
  {options.map(p=><option key={p.id} value={p.id}>{p.display_name} (#{p.id})</option>)}</select></label>
  {error&&<p role="alert">Could not load contacts.</p>}</>
 }
+function Tools({tool,data,project,close,go}:{tool:string,data:Data,project:string,close:()=>void,go:(v:string)=>void}){
+ const [msg,message]=useState('')
+ const [sites,setSites]=useState<{id:number,name:string,project_id:[number,string]}[]>([])
+ const [history,setHistory]=useState<{id:number,date:string,author:string,text:string}[]>([])
+ const [site,select]=useState(''),[busy,wait]=useState(false)
+ useEffect(()=>{
+   if(tool==='punch-clock')api('clock').then(r=>{
+     setSites(r.sites);message(!r.employee?'Link your login to an employee in Odoo.':!r.sites.length?'No assigned sites.':r.employee)
+   }).catch(()=>message('Clock access requires an eligible role and site access.'))
+   if(tool==='audit'&&project)api('project-history?project='+project).then(rows=>{
+     setHistory(rows);if(!rows.length)message('No project messages yet.')
+   }).catch(()=>message('Project history unavailable.'))
+ },[tool,project])
+ async function punch(mode:string){
+   wait(true);message('Checking your location…')
+   try{
+     const pos=await new Promise<GeolocationPosition>((ok,no)=>navigator.geolocation.getCurrentPosition(ok,no,{enableHighAccuracy:true,timeout:15000}))
+     const {latitude,longitude,accuracy}=pos.coords
+     await api('clock',{method:'POST',body:new URLSearchParams({mode,site_id:site,lat:String(latitude),lng:String(longitude),accuracy:String(accuracy),csrf_token:data.csrf})})
+     message('Clocked '+mode+'.')
+   }catch{message('Check location permission, site boundary, current attendance and payroll locks.')}
+   finally{wait(false)}
+ }
+ return <div className="shade"><section className="panel dialog" role="dialog" aria-modal="true">
+ <div className="line"><h2>{ROUTE_ITEMS.find(r=>r.id===tool)?.label||'Accounting and payroll'}</h2><button aria-label="Close tool" disabled={busy} onClick={close}><X/></button></div>
+ {tool==='audit'&&<><p>{project?'Latest project messages and tracked events':'Choose a project from the header first.'}</p>{history.map(m=><div className="py-2" key={m.id}><small>{m.date} UTC · {m.author}</small>{m.text}</div>)}</>}
+ {tool==='punch-clock'&&<><p>Location is checked when you clock in or out.</p><select aria-label="Assigned site" value={site} onChange={e=>select(e.target.value)}><option value="">Select assigned site</option>{sites.map(s=><option key={s.id} value={s.id}>{s.project_id[1]} · {s.name}</option>)}</select>
+ <div className="tools">{['in','out'].map(m=><button key={m} className="primary" disabled={!site||busy} onClick={()=>punch(m)}>Clock {m}</button>)}</div></>}
+ {['setup-checklist','postings'].includes(tool)&&(tool==='postings'?['payroll','entries','payments','invoices','bills']:['users','workers','projects','sites','worker-assignments','warehouse','products']).filter(k=>data.registers[k]).map(k=><button className="quick" key={k} onClick={()=>{close();go(k)}}>{ROUTE_ITEMS.find(r=>r.id===k)?.label||businessRoutes.find(r=>r.id===k)?.label||k}</button>)}
+ {tool==='setup-checklist'&&<a href="/odoo/settings" target="_blank" rel="noopener">Company settings ↗</a>}
+ <p role="status">{msg}</p></section></div>
+}
 function App(){
+ const [tool,setTool]=useState('')
  const submission=React.useRef('')
  const [data,setData]=useState<Data>(),[list,setList]=useState<{rows:Row[],total:number}>({rows:[],total:0})
  const [view,setView]=useState('dashboard'),[project,setProject]=useState(''),[page,setPage]=useState(0),[filter,setFilter]=useState(''),[q,search]=useState('')
@@ -183,6 +217,9 @@ function App(){
  }
  if(!data)return <div className="p-8">{error||'Opening FieldHub…'} {error&&<button onClick={()=>reload(rev+1)}>Retry</button>}</div>
  const d=data
+ const nativeLinks:Record<string,string>={messages:project?'m-project.project/'+project:'discuss','octo-inbox':'discuss','admin-profile':'m-res.users/'+d.uid}
+ if(d.maintenance)nativeLinks.companies='companies'
+ const tools=['audit',...(d.registers.sites?['punch-clock']:[]),...(d.maintenance?['setup-checklist']:[])]
  const routes=[...ROUTE_ITEMS,...businessRoutes,{id:'incidents',domain:'technical',icon:ClipboardCheck,label:'Safety incidents'},{id:'reports',domain:'controls',icon:ListTodo,label:'Reports'},{id:'calendar',domain:'delivery',icon:CalendarDays,label:'Calendar'}].filter(r=>r.id==='dashboard'||d.registers[r.id==='calendar'?'tasks':r.id])
  const title=(id:string)=>routes.find(r=>r.id===id)?.label||id
  const name=d.projects.find(p=>String(p.id)===project)?.name||'All projects'
@@ -246,7 +283,8 @@ function App(){
    <nav>{domains.map(domain=>{
      const items=routes.filter(r=>r.domain===domain.id)
      return !!items.length&&<section key={domain.id}><small>{domain.label}</small>{items.map(r=><button title={r.label} data-view={r.id} className={view===r.id?'active':''} key={r.id} onClick={()=>go(r.id)}><r.icon size={17}/><span>{r.label}</span></button>)}</section>
-   })}</nav>
+   })}<section><small>Connected tools</small>{ROUTE_ITEMS.filter(r=>nativeLinks[r.id]||tools.includes(r.id)).map(r=><button key={r.id} onClick={()=>nativeLinks[r.id]?window.open('/odoo/'+nativeLinks[r.id],'_blank','noopener'):setTool(r.id)}><r.icon size={17}/><span>{r.label}{nativeLinks[r.id]?' ↗':''}</span></button>)}
+   {d.registers.entries&&<button onClick={()=>setTool('postings')}><Building2 size={17}/><span>Accounting and payroll</span></button>}</section></nav>
    <footer><strong>{d.user}</strong><small>{d.roles.join(' · ')||d.company}</small><a href="/web/session/logout?redirect=/fieldhub"><LogOut size={15}/> Sign out</a></footer>
  </aside>
  <div className="work">
@@ -258,6 +296,7 @@ function App(){
  <button aria-label="Theme" onClick={()=>apply({...appearance,theme:style.isDark?'blueprint':'dark'})}>{style.isDark?<Sun/>:<Moon/>}</button></header>
  <AppearanceModal isOpen={styles} settings={appearance} onClose={()=>customize(false)} onApply={apply} onReset={()=>apply(defaults)}/>
  <main aria-busy={busy}>
+ {tool&&<Tools tool={tool} data={d} project={project} close={()=>setTool('')} go={go}/>}
  <div className="line mb-6"><div><small>{d.company} / {name}</small><h1>{view==='dashboard'?'Project overview':title(view)}</h1></div>
  {view==='dashboard'?actions.length>0&&<button className="primary" onClick={()=>show('create')}><Plus/>Create</button>:reg?.create&&view!=='calendar'&&<button className="primary" onClick={()=>newItem(key)}><Plus/>New {labels[key].toLowerCase()}</button>}</div>
  {error&&!modal&&<p role="alert">{error}</p>}
@@ -286,14 +325,26 @@ function App(){
  {modal!=='projects'&&<label>Project<select required name="project" defaultValue={project}><option value="">Select a project</option>{d.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
  {modal==='documents'&&<><label>Revision<input name="detail" maxLength={200}/></label><label>Original PDF · up to 25 MB<input name="drawing" type="file" accept=".pdf,application/pdf" required/></label></>}
  {modal==='projects'&&<Contract data={d}/>}
- {modal==='punchlist'&&<SnagPhoto/>}
- {['updates','punchlist','incidents'].includes(modal)&&<label>{{updates:'Weather',punchlist:'Location',incidents:'Location'}[modal]}<input name="detail" maxLength={200}/></label>}
- {modal==='tasks'&&<label>Planned start<input name="start" type="date"/></label>}
- {['tasks','rfis'].includes(modal)&&<label>Due date<input name="due" type="date" min={dayKey()}/></label>}
+ {['risks','punchlist'].includes(modal)&&<label>Priority<select name="priority" defaultValue="Normal">{['Low','Normal','High','Urgent'].map(p=><option key={p}>{p}</option>)}</select></label>}
+ {['punchlist','field-notes','inspections'].includes(modal)&&<SnagPhoto/>}
+ {projectItems[modal]&&<label>Trade<input name="trade" maxLength={200}/></label>}
+ {modal==='inspections'&&<label>Result<select name="outcome"><option value="">Pending</option><option value="pass">Pass</option><option value="fail">Fail</option><option value="recheck">Reinspect</option></select></label>}
+ {modal==='selections'&&<><label>Allowance ({d.currency})<input type="number" step=".01" min="0" name="allowance"/></label><label>Selected cost ({d.currency})<input type="number" step=".01" min="0" name="selected_cost"/></label></>}
+ {(projectItems[modal]||['updates','punchlist','incidents','ncrs','commissioning'].includes(modal))&&<label>{modal==='updates'?'Weather':'Location'}<input name="detail" maxLength={200}/></label>}
+ {(modal==='tasks'||projectItems[modal])&&<label>Planned start<input name="start" type="date"/></label>}
+ {(projectItems[modal]||['tasks','rfis','submittals','risks','ncrs','handover','site-instructions'].includes(modal))&&<label>Due date<input name="due" type="date" min={dayKey()}/></label>}
  {!['projects','tasks'].includes(modal)&&<label>Notes<textarea name="notes" maxLength={5000}/></label>}
  {error&&<p role="alert">{error}</p>}<button disabled={saving} className="primary">{saving?'Saving…':'Save'}</button></form>}
  {record&&reg?.model&&<a className="primary inline-flex items-center gap-2" href={'/odoo/m-'+reg.model+'/'+record.id} target="_blank" rel="noopener">Open this record in Odoo <ArrowUpRight size={16}/></a>}
  {record&&key==='punchlist'&&<>{!!record.has_photo&&<img alt="Snag photo" src={'/web/image/mep.snag/'+record.id+'/photo'}/>}<a className="block my-4" href={'/fieldhub/api/snags/report?snag='+record.id}>Download snag report PDF</a></>}
+ {record&&projectItems[key]&&!!record.has_photo&&<img alt="Site evidence" src={'/web/image/mep.project.item/'+record.id+'/photo'}/>}
+ {record&&key==='selections'&&<p>Allowance remaining ({d.currency}) {(Number(record.allowance)-Number(record.selected_cost)).toFixed(2)}</p>}
+ {record&&!!record.can_stage&&<div className="tools">{['open','review','done'].filter(s=>s!==record.stage).map(s=><button key={s} disabled={saving} onClick={async()=>{
+   if(s==='done'&&key==='inspections'&&!record.outcome){fail('Enter the result in Odoo before closing this inspection.');return}
+   save(true)
+   try{await api('stage/'+key+'/'+record.id,{method:'POST',body:new URLSearchParams({csrf_token:d.csrf,stage:s})});inspect(undefined);show('');reload(n=>n+1)}
+   catch(e){fail((e as Error).message)}finally{save(false)}
+ }}>{s==='open'?'Reopen':s==='review'?'Send for review':'Mark done'}</button>)}</div>}
  {record&&key==='tasks'&&record.can_complete===true&&<button className="primary" disabled={saving} onClick={()=>finish(record.id)}>Complete task</button>}
  {record&&key==='documents'&&!!record.attachment_name&&<Drawing id={record.id} file={String(record.attachment_name)}/>}
  {record&&error&&<p role="alert">{error}</p>}

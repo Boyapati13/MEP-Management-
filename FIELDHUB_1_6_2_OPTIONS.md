@@ -8,69 +8,69 @@
 
 ## Scope of verification
 
-A local administrator opened Home, Calendar and 63 register endpoints on the isolated Windows preview. A read confirms a successful endpoint response, including empty results. It does not certify edit, approval, posting, reversal or offline behavior. A gap means the original option still needs a dedicated working path in this interface. Shared destinations are counted in both source lists.
+The QA administrator has 78 register endpoints. A read includes an empty result. Access depends on role, membership and company. Shared destinations appear in both source lists. Shortcuts and partial replacements are listed separately from working forms. Menu coverage does not certify complete 1.6.2 behavior.
 
 The workspace includes five appearance themes, grid toggle, three contrast settings, two densities, command search and current-page CSV export. Schedule includes board and Gantt views. Gantt uses recorded dates on the current page. Project documents support PDF upload, paginated preview and original download. Additional registers include incidents and reports.
 
 ## Application routes
 
-45 source entries, including 20 gaps.
+45 source entries.
 
 | Group | Original label | Key | Destination | Verified scope |
 |---|---|---|---|---|
 | dashboard | Home | dashboard | dashboard | Home |
-| dashboard | Projects | projects | projects | Read and create |
-| dashboard | Work Packages | work-packages | - | Gap |
+| dashboard | Projects | projects | projects | Create, contract autofill and customer link |
+| dashboard | Work Packages | work-packages | work-packages | Create and review. Resource planning incomplete |
 | commercial | BOQ & Costs | boq | boq | Read |
-| commercial | Selections & Allowances | selections | - | Gap |
+| commercial | Selections & Allowances | selections | selections | Create and review. Allowance and cost difference only |
 | commercial | Material Orders | procurement | procurement | Read |
 | commercial | Business ERP | erp | - | Grouped navigation |
 | commercial | Warehouse | warehouse | warehouse | Read |
 | commercial | Inventory | inventory | inventory | Read |
-| commercial | Delivery Risks | procurement-risk | - | Gap |
+| commercial | Delivery Risks | procurement-risk | procurement-risk | Late purchase receipts only |
 | commercial | Variations & Claims | change_orders | change_orders | Read |
 | commercial | Payroll & Timesheets | payroll | payroll | Read |
 | delivery | Schedule | tasks | tasks | Read, create and complete |
-| delivery | Messages | messages | - | Gap |
+| delivery | Messages | messages | Odoo | Native project chatter or Discuss |
 | delivery | Attendance | workforce | workforce | Read |
 | delivery | Employees | workers | workers | Read |
-| delivery | Assignments | worker-assignments | - | Gap |
-| delivery | Site Instructions | site-instructions | site-instructions | Read |
-| delivery | Clock In / Out | punch-clock | - | Gap |
-| delivery | Attendance Exceptions | attendance-exceptions | - | Gap |
-| delivery | Shifts | shift-templates | - | Gap |
+| delivery | Assignments | worker-assignments | worker-assignments | Site rosters, edit in Odoo |
+| delivery | Site Instructions | site-instructions | site-instructions | Create draft and read |
+| delivery | Clock In / Out | punch-clock | punch-clock | Assigned-site GPS controls. Physical device test pending |
+| delivery | Attendance Exceptions | attendance-exceptions | attendance-exceptions | Open punches and positive overtime only |
+| delivery | Shifts | shift-templates | shift-templates | Working calendars |
 | delivery | Leave | leave | leave | Read |
-| delivery | Leave Approvals | leave-approvals | - | Gap |
+| delivery | Leave Approvals | leave-approvals | leave-approvals | Pending requests, native approval form |
 | delivery | Daily Logs | updates | updates | Read and create |
-| delivery | Progress | progress | - | Gap |
+| delivery | Progress | progress | progress | Project task counts and dates |
 | delivery | Sites | sites | sites | Read |
 | delivery | Equipment | equipment | equipment | Read |
-| delivery | Inbox | octo-inbox | - | Gap |
+| delivery | Inbox | octo-inbox | Odoo | Native Discuss shortcut. Original Octo triage missing |
 | technical | Drawings & Documents | documents | documents | Read and PDF upload |
-| technical | Submittals | submittals | submittals | Read |
+| technical | Submittals | submittals | submittals | Create, read and send for review |
 | technical | RFIs | rfis | rfis | Read and create |
-| technical | Inspections | inspections | - | Gap |
-| technical | Non-Conformances | ncrs | ncrs | Read |
-| technical | Field Notes | field-notes | - | Gap |
-| technical | Snags | punchlist | punchlist | Read and create |
-| technical | Commissioning | commissioning | commissioning | Read |
-| technical | Handover | handover | handover | Read |
-| controls | Risks | risks | risks | Read |
-| controls | Actions | actions | - | Gap |
-| controls | Decisions | decisions | - | Gap |
-| settings | Profile | admin-profile | - | Gap |
-| settings | Setup | setup-checklist | - | Gap |
-| settings | Companies | companies | - | Gap |
-| settings | Users | users | - | Gap |
-| settings | Activity History | audit | - | Gap |
+| technical | Inspections | inspections | inspections | Create, photo, result and review |
+| technical | Non-Conformances | ncrs | ncrs | Create, read and send for review |
+| technical | Field Notes | field-notes | field-notes | Create, photo and review |
+| technical | Snags | punchlist | punchlist | Create, photo, PDF and review |
+| technical | Commissioning | commissioning | commissioning | Create, read and send for review |
+| technical | Handover | handover | handover | Create, read and send for review |
+| controls | Risks | risks | risks | Create, read and send for review |
+| controls | Actions | actions | actions | Create and review |
+| controls | Decisions | decisions | decisions | Create and review |
+| settings | Profile | admin-profile | Odoo | Native user form shortcut |
+| settings | Setup | setup-checklist | setup-checklist | Setup navigation only |
+| settings | Companies | companies | Odoo | Native company settings shortcut |
+| settings | Users | users | users | Current company users |
+| settings | Activity History | audit | audit | Latest 100 project messages only |
 
 ## ERP options
 
-53 source entries, including 4 gaps.
+53 source entries.
 
 | Group | Original label | Key | Destination | Verified scope |
 |---|---|---|---|---|
-| Workspace | Accounting and payroll | postings | - | Gap |
+| Workspace | Accounting and payroll | postings | postings | Navigation to payroll, journal entries and payments |
 | Workspace | Calendar | calendar | calendar | Calendar |
 | Workspace | Pipeline | pipeline | pipeline | Read |
 | Workspace | Customers | customers | customers | Read |
@@ -79,9 +79,9 @@ The workspace includes five appearance themes, grid toggle, three contrast setti
 | Operations | Vendors | vendors | vendors | Read |
 | Operations | Supplier RFQs | orders | procurement | Read |
 | Operations | Warehouse stock | inventory | inventory | Read |
-| Operations | Project stock | projectStock | - | Gap |
+| Operations | Project stock | projectStock | projectStock | Project transfers only, no allocated balance calculation |
 | Operations | Project orders | projectOrders | procurement | Read with project filter |
-| Operations | Project bills | projectBills | - | Gap |
+| Operations | Project bills | projectBills | projectBills | Vendor bills and refunds linked via PO lines. Totals cover the whole invoice |
 | Operations | Transfers | transfers | transfers | Read |
 | Operations | Manufacturing | manufacturing | manufacturing | Read |
 | Warehouse | Warehouses | warehouses | warehouse | Read |
@@ -116,9 +116,9 @@ The workspace includes five appearance themes, grid toggle, three contrast setti
 | Finance | Invoices | invoices | invoices | Read |
 | Finance | Vendor bills | bills | bills | Read |
 | Finance | Expenses | expenses | expenses | Read |
-| Delivery | Projects | projects | projects | Read and create |
+| Delivery | Projects | projects | projects | Create, contract autofill and customer link |
 | Delivery | Tasks | tasks | tasks | Read, create and complete |
-| Delivery | Work packages | packages | - | Gap |
+| Delivery | Work packages | packages | work-packages | Shared work package register |
 | Delivery | Employees | people | workers | Read |
 | Delivery | Leave | leave | leave | Read |
 | Delivery | Attendance | attendance | workforce | Read |

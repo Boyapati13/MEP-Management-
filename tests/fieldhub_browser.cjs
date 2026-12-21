@@ -36,6 +36,60 @@ async function run(){
  if(process.argv.includes('local-assets'))await tab.route('**/mep_core/static/workspace/app.*',r=>r.fulfill({path:path.resolve('custom_addons/mep_core/static/workspace',path.basename(new URL(r.request().url()).pathname))}))
  await view(host+'/','restored')
  await tab.locator('#fh-app aside').waitFor()
+ if(process.argv.includes('tools')){
+   const ws=await (await tab.request.get(host+'/fieldhub/api/workspace')).json()
+   assert.ok(ws.projects.length)
+   await tab.getByLabel('Project',{exact:true}).selectOption(String(ws.projects[0].id))
+   for(const [label,url] of [['Activity History','project-history'],['Clock In / Out','clock'],['Setup',''],['Accounting and payroll','']]){
+     const response=url&&tab.waitForResponse(r=>r.url().includes('/fieldhub/api/'+url),{timeout:15000})
+     await tab.locator('aside').getByRole('button',{name:label,exact:true}).click({timeout:15000})
+     if(response)assert.equal((await response).status(),200,label)
+     await tab.getByLabel('Close tool').click()
+     console.log(label,'loaded')
+   }
+   console.log('Registered',Object.keys(ws.registers).length)
+   return
+ }
+ if(process.argv.includes('registers')){
+   assert.equal(host,'http://127.0.0.1:8078')
+   assert.equal(process.env.ORBIT_DATABASE,'fh_ui_162')
+   tab.setDefaultTimeout(20000)
+   const ws=await (await tab.request.get(host+'/fieldhub/api/workspace')).json()
+   const projects=ws.projects.filter(p=>p.name.startsWith('QA '))
+   assert.ok(projects.length>=2)
+   const keys=['work-packages','selections','inspections','field-notes','actions','decisions','submittals','risks','ncrs','handover','commissioning','site-instructions']
+   for(const key of keys){
+     const title='QA '+key+' '+Date.now()
+     await tab.locator('aside [data-view="'+key+'"]').click()
+     await tab.getByRole('button',{name:/^New /}).first().click()
+     await tab.locator('form input[name=name]').fill(title)
+     await tab.locator('form select[name=project]').selectOption(String(projects[0].id))
+     if(key==='inspections')await tab.locator('[name=outcome]').selectOption('pass')
+     if(key==='selections')await tab.locator('[name=allowance]').fill('125.50')
+     const created=tab.waitForResponse(r=>r.url().endsWith('/create/'+key))
+     await tab.getByRole('button',{name:'Save',exact:true}).click()
+     const response=await created
+     assert.equal(response.status(),200,key)
+     const {id}=await response.json()
+     const row=tab.locator('tbody').getByRole('button',{name:title})
+     await row.waitFor()
+     const other=await tab.request.get(host+'/fieldhub/api/register/'+key+'?project='+projects[1].id)
+     assert.ok(!(await other.json()).rows.some(r=>r.id===id))
+     if(key==='work-packages'){
+       const wrong=await tab.request.post(host+'/fieldhub/api/stage/actions/'+id,{form:{stage:'done',csrf_token:ws.csrf}})
+       assert.equal(wrong.status(),403)
+     }
+     if(key!=='site-instructions'){
+       await row.click()
+       const changed=tab.waitForResponse(r=>r.url().includes('/stage/'+key+'/'))
+       await tab.getByRole('button',{name:'Send for review'}).click()
+       assert.equal((await changed).status(),200)
+       await tab.locator('tr').filter({hasText:title}).getByText('review',{exact:true}).waitFor()
+     }
+     console.log(key,'saved, scoped and read back')
+   }
+   return
+ }
  if(process.argv.includes('evidence')){
    assert.equal(host,'http://127.0.0.1:8078')
    assert.equal(process.env.ORBIT_DATABASE,'fh_ui_162')

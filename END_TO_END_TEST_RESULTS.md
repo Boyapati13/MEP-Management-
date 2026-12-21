@@ -18,3 +18,8 @@ Run tests/fieldhub_browser.cjs with Node and playwright-core, Edge and the ORBIT
 
 ## Windows 1.6.2 interface comparison
 Isolated QA passed six create/read flows, six replay rejections, repeated completion and concurrent submission yielding one task. Browser coverage includes six saves, scheduled task display in Gantt and Board, task completion, command search and navigation. Register checks require a successful response. PDF preview and byte-identical download passed on six and 67 pages. No customer migration tested.
+
+## Project registers and tools
+The isolated Windows QA database passed 28 Odoo tests. The browser registers test saved and read back 12 project forms, checked a second project and exercised 11 review transitions. An attempt to change a work package through the action endpoint was rejected. The rollback-only project_register_access.py checked engineer membership, commercial isolation, inspection outcomes and reassignment. The tools test opened the clock, history, setup and postings panels. No physical attendance was entered.
+
+The option inventory describes partial replacements. Original Octo processing, all legacy settings, allocation math, offline mobile behavior and full editing and approval parity remain unverified.

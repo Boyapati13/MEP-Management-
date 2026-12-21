@@ -12,6 +12,7 @@ import base64
 from datetime import date
 from html import escape
 from . import evidence
+from .items import KINDS
 
 class Landing(Website):
     @http.route()
@@ -20,6 +21,17 @@ class Landing(Website):
 
 # FieldHub route -> model, explicit columns. Native ACLs and record rules still apply.
 REGISTERS = {
+    **{kind: ('mep.project.item','name project_id stage owner_id trade location start_date due_date notes' +
+              {'selections':' allowance selected_cost currency_id','inspections':' outcome'}.get(kind,''))
+       for kind in KINDS},
+    'progress': ('project.project','name task_count closed_task_count date_start date'),
+    'procurement-risk': ('purchase.order','name partner_id project_id date_planned receipt_status state'),
+    'projectStock': ('stock.picking','name project_id location_id location_dest_id scheduled_date state'),
+    'projectBills': ('account.move','name partner_id invoice_date amount_total currency_id payment_state state'),
+    'shift-templates': ('resource.calendar','name hours_per_day tz'),
+    'worker-assignments': ('mep.site','name project_id employee_ids radius'),
+    'leave-approvals': ('hr.leave','employee_id holiday_status_id date_from date_to state'),
+    'users': ('res.users','name login state'),
     'projects': ('project.project', 'name partner_id mep_client mep_status'),
     'tasks': ('project.task', 'name project_id state fieldhub_planned_start date_deadline user_ids'),
     'updates': ('mep.dailylog', 'name project_id date stage weather crew notes'),
@@ -29,10 +41,10 @@ REGISTERS = {
     'boq': ('mep.boq.item', 'name project_id item_number unit tender_quantity installed_quantity claimed_quantity certified_quantity'),
     'change_orders': ('mep.change.order', 'name project_id number state notes'),
     'submittals': ('mep.submittal', 'name project_id stage notes'),
-    'ncrs': ('mep.ncr', 'name project_id stage notes'),
-    'risks': ('mep.risk', 'name project_id notes'),
-    'commissioning': ('mep.commissioning', 'name project_id notes'),
-    'handover': ('mep.handover', 'name project_id notes'),
+    'ncrs': ('mep.ncr', 'name project_id stage location due_date notes'),
+    'risks': ('mep.risk', 'name project_id stage priority due_date notes'),
+    'commissioning': ('mep.commissioning', 'name project_id stage location ready notes'),
+    'handover': ('mep.handover', 'name project_id stage due_date document_id notes'),
     'site-instructions': ('mep.instruction', 'name project_id state notes'),
     'sites': ('mep.site', 'name project_id radius'),
     'warehouse': ('stock.warehouse', 'name code'),
@@ -44,7 +56,8 @@ REGISTERS = {
     'incidents': ('mep.incident', 'name project_id date location stage notes'),
     'reports': ('mep.workbook', 'name project_id source date_start date_end generated_at file_name'),
 }
-CREATE = {'projects','tasks','updates','punchlist','rfis','incidents','documents'}
+CREATE = set(KINDS) | {'projects','tasks','updates','punchlist','rfis','incidents','documents',
+                       'ncrs','risks','commissioning','handover','submittals','site-instructions'}
 COMMERCIAL = {'boq','change_orders','warehouse','inventory','procurement','payroll'}
 ALIASES = {'attendance':'workforce'}
 # Existing FieldHub screens own these workflows. Never register another copy.
@@ -53,6 +66,8 @@ EXISTING = {'people','orders','warehouses','projects','tasks','inventory','equip
 
 def business_views(env):
     views = {**VIEWS, **dict(optional_views(env))}
+    views['attendance-exceptions']=('hr.attendance','employee_id check_in check_out worked_hours overtime_hours',
+                                    ['|',('check_out','=',False),('overtime_hours','>',0)])
     return {ALIASES.get(k,k): spec for k,spec in views.items()
             if k not in EXISTING and spec[0] in env and business_scope(env,spec[0])}
 ROLES = ('Admin','CommercialManager','ProjectManager','SiteEngineer','Worker','SiteSupervisor','SafetyOfficer','QAQC')
@@ -67,6 +82,10 @@ def scope():
              and user.has_group('mep_core.group_'+r)]
     available = {}
     for key, (model, columns) in REGISTERS.items():
+        if key in ('users','shift-templates','leave-approvals','worker-assignments') and 'Admin' not in roles:
+            continue
+        if key in ('projectBills','projectStock','procurement-risk','selections') and not {'Admin','CommercialManager','ProjectManager'}.intersection(roles):
+            continue
         if key in COMMERCIAL:
             allowed = {'Admin','CommercialManager'}
             if key != 'payroll':
@@ -112,6 +131,70 @@ def project_id(value):
 
 
 class Data(http.Controller):
+    @http.route('/fieldhub/api/project-history',type='http',auth='user',methods=['GET'])
+    def history(self,project='',**kw):
+        _, registers=scope()
+        pid=project_id(project)
+        if not pid or 'projects' not in registers:
+            raise Forbidden()
+        from odoo.tools import html2plaintext
+        env=request.env
+        messages=env['mail.message'].search([('model','=','project.project'),('res_id','=',pid)],
+                                             order='id desc',limit=100)
+        return reply([dict(id=m.id,author=m.author_id.display_name,date=m.date,
+                           text=html2plaintext(m.body or '')[:2000] or m.subject or m.message_type)
+                      for m in messages])
+
+    @http.route('/fieldhub/api/clock',type='http',auth='user',methods=['GET','POST'],csrf=True)
+    def clock(self,mode='',**kw):
+        from odoo.addons.mep_mobile_bridge.controllers.api import Bridge, ROLES
+        roles, registers=scope()
+        if len(roles)!=1 or 'attendance' not in ROLES.get(roles[0],{}).get('edit',[]) or 'sites' not in registers:
+            raise Forbidden()
+        env=request.env
+        employee=env.user.employee_id
+        if not employee or employee.company_id!=env.company:
+            return reply(dict(sites=[],employee=False))
+        sites=env['mep.site'].search([('company_id','=',env.company.id),('employee_ids','in',[employee.id])])
+        if request.httprequest.method=='GET':
+            return reply(dict(employee=employee.name,sites=sites.read(['name','project_id'])))
+        if mode not in ('in','out'):
+            raise BadRequest()
+        try:
+            site=sites.filtered(lambda s:s.id==int(kw['site_id']))
+            if not site or not -90<=float(kw['lat'])<=90 or not -180<=float(kw['lng'])<=180:
+                raise BadRequest()
+            if mode=='out':
+                opened=env['hr.attendance'].sudo().search([('employee_id','=',employee.id),('check_out','=',False)],limit=1)
+                if opened.mep_site_id!=site:
+                    raise BadRequest()
+            return Bridge()._punch('gps-punch-'+mode,dict(kw,project_id=site.project_id.id))
+        except (ValueError,TypeError,KeyError,ValidationError) as exc:
+            raise BadRequest() from exc
+        except AccessError as exc:
+            raise Forbidden() from exc
+
+    @http.route('/fieldhub/api/stage/<string:key>/<int:rid>',type='http',auth='user',methods=['POST'],csrf=True)
+    def stage(self,key,rid,stage='',**kw):
+        _, registers=scope()
+        if key not in registers or key not in CREATE or 'stage' not in registers[key]['columns']:
+            raise Forbidden()
+        if stage not in ('open','review','done'):
+            raise BadRequest()
+        env=request.env
+        domain=[('id','=',rid),('company_id','=',env.company.id)]
+        if key in KINDS:
+            domain.append(('kind','=',key))
+        row=env[REGISTERS[key][0]].search(domain,limit=1)
+        if not row or not row.has_access('write'):
+            raise Forbidden()
+        if row.stage!=stage:
+            try:
+                row.write({'stage':stage})
+            except ValidationError as exc:
+                raise BadRequest() from exc
+        return reply({'stage':row.stage})
+
     @http.route('/fieldhub/api/snags/report', type='http', auth='user', methods=['GET'])
     def snag_report(self, project='', snag='', **kw):
         _, registers = scope()
@@ -194,6 +277,20 @@ class Data(http.Controller):
             obj = env[REGISTERS[key][0]]
             domain = [('company_id','=',env.company.id)]
         pid = project_id(project)
+        if key in KINDS:
+            domain.append(('kind','=',key))
+        if key=='progress' and pid:
+            domain.append(('id','=',pid))
+        if key=='projectBills':
+            domain.extend([('move_type','in',['in_invoice','in_refund']),
+                           ('invoice_line_ids.purchase_line_id.order_id.project_id','=' if pid else '!=',pid or False)])
+        if key=='projectStock':
+            domain.append(('project_id','!=',False))
+        if key=='procurement-risk':
+            domain.extend([('state','in',['purchase','done']),('receipt_status','!=','full'),
+                           ('date_planned','<',fields.Datetime.now())])
+        if key=='leave-approvals':
+            domain.append(('state','in',['confirm','validate1']))
         if pid and 'project_id' in columns:
             domain.append(('project_id','=',pid))
         if key == 'inventory':
@@ -213,7 +310,10 @@ class Data(http.Controller):
         if not page.isdigit() or len(page)>6:
             raise BadRequest()
         rows = obj.search_read(domain, columns, limit=100, offset=int(page)*100, order='id desc')
-        if key=='punchlist':
+        if key in CREATE and 'stage' in columns:
+            for row in rows:
+                row['can_stage']=obj.browse(row['id']).has_access('write')
+        if key in ('punchlist','field-notes','inspections'):
             photos = {r['id'] for r in obj.with_context(bin_size=True).browse([r['id'] for r in rows]).read(['photo']) if r['photo']}
             for row in rows:
                 row['has_photo']=row['id'] in photos
@@ -289,6 +389,24 @@ class Data(http.Controller):
             if not pid:
                 raise BadRequest()
             vals['project_id']=pid
+            if key in KINDS:
+                vals.update(kind=key,trade=kw.get('trade','')[:200],location=detail[:200])
+                if key=='inspections' and kw.get('outcome'):
+                    if kw['outcome'] not in ('pass','fail','recheck'):
+                        raise BadRequest()
+                    vals['outcome']=kw['outcome']
+                if key=='selections':
+                    import re
+                    for field in ('allowance','selected_cost'):
+                        value=kw.get(field) or '0'
+                        if not re.fullmatch(r'\d{1,12}(\.\d{1,2})?',value):
+                            raise BadRequest()
+                        vals[field]=float(value)
+                if start:
+                    try:
+                        vals['start_date']=date.fromisoformat(start)
+                    except ValueError as exc:
+                        raise BadRequest() from exc
             if key=='documents':
                 upload = request.httprequest.files.get('drawing')
                 if not upload or not upload.filename.lower().endswith('.pdf'):
@@ -304,13 +422,13 @@ class Data(http.Controller):
                 vals['notes']=notes
             if key=='incidents':
                 vals['date']=fields.Date.context_today(env.user)
-            if key in ('punchlist','incidents'):
+            if key in ('punchlist','incidents','commissioning','ncrs'):
                 vals['location']=detail
-            if key=='punchlist':
+            if key in ('punchlist','field-notes','inspections','risks'):
                 image=request.httprequest.files.get('photo')
-                if image:
+                if image and key!='risks':
                     vals['photo']=evidence.photo(image)
-                if kw.get('priority') in ('Low','Normal','High','Urgent'):
+                if key in ('punchlist','risks') and kw.get('priority') in ('Low','Normal','High','Urgent'):
                     vals['priority']=kw['priority']
             if key=='updates':
                 vals.update(date=fields.Date.context_today(env.user),weather=detail)
@@ -323,7 +441,7 @@ class Data(http.Controller):
                             raise BadRequest()
                     except ValueError as exc:
                         raise BadRequest() from exc
-            if due and key in ('tasks','rfis'):
+            if due and (key in KINDS or key in ('tasks','rfis','submittals','ncrs','risks','handover','site-instructions')):
                 try:
                     day=date.fromisoformat(due)
                 except ValueError as exc:
